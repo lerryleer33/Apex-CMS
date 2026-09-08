@@ -5,11 +5,13 @@ import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import { INITIAL_COLLECTIONS, INITIAL_CONTENT_ITEMS } from './src/data/initialData';
-import { CollectionSchema, ContentItem, WebhookSubscription, WebhookDeliveryLog, WebhookEvent } from './src/types';
+import { INITIAL_MEDIA_ASSETS } from './src/data/initialMedia';
+import { CollectionSchema, ContentItem, ContentStatus, WebhookSubscription, WebhookDeliveryLog, WebhookEvent, MediaAsset } from './src/types';
 
 // In-memory persistent database for the server lifecycle
 let collections: CollectionSchema[] = [...INITIAL_COLLECTIONS];
 let contentItems: ContentItem[] = [...INITIAL_CONTENT_ITEMS];
+let mediaAssets: MediaAsset[] = [...INITIAL_MEDIA_ASSETS];
 
 // Webhook subscriptions & delivery logs in-memory store
 let webhooks: WebhookSubscription[] = [
@@ -53,7 +55,7 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   // CORS headers for local/external headless consumer frontends
   app.use((req, res, next) => {
@@ -404,6 +406,71 @@ async function startServer() {
       })();
     }
   }
+
+  // ==========================================
+  // REST API: BATCH OPERATIONS (BULK STATUS & DELETE)
+  // ==========================================
+  const handleBatchStatus = (req: express.Request, res: express.Response) => {
+    const { ids, status } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ success: false, error: 'Array of item IDs is required' });
+    }
+    if (!['draft', 'published', 'archived'].includes(status)) {
+      return res.status(400).json({ success: false, error: 'Invalid target status. Must be draft, published, or archived.' });
+    }
+
+    const now = new Date().toISOString();
+    const updatedItems: ContentItem[] = [];
+
+    contentItems = contentItems.map(item => {
+      if (ids.includes(item.id)) {
+        const isNowPublished = status === 'published' && item.status !== 'published';
+        const updated: ContentItem = {
+          ...item,
+          status: status as ContentStatus,
+          updatedAt: now,
+          publishedAt: isNowPublished ? now : item.publishedAt
+        };
+        updatedItems.push(updated);
+        dispatchWebhooks('content.update', item.collectionSlug, updated);
+        return updated;
+      }
+      return item;
+    });
+
+    res.json({
+      success: true,
+      updatedCount: updatedItems.length,
+      items: updatedItems,
+      message: `Successfully updated status of ${updatedItems.length} items to '${status}'`
+    });
+  };
+
+  const handleBatchDelete = (req: express.Request, res: express.Response) => {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ success: false, error: 'Array of item IDs is required' });
+    }
+
+    const toDelete = contentItems.filter(item => ids.includes(item.id));
+    contentItems = contentItems.filter(item => !ids.includes(item.id));
+
+    toDelete.forEach(item => {
+      dispatchWebhooks('content.delete', item.collectionSlug, item);
+    });
+
+    res.json({
+      success: true,
+      deletedCount: toDelete.length,
+      deletedIds: toDelete.map(i => i.id),
+      message: `Successfully deleted ${toDelete.length} content items`
+    });
+  };
+
+  app.post('/api/content-batch/status', requireRole(['Admin', 'Editor']), handleBatchStatus);
+  app.post('/api/content/batch/status', requireRole(['Admin', 'Editor']), handleBatchStatus);
+  app.post('/api/content-batch/delete', requireRole(['Admin', 'Editor']), handleBatchDelete);
+  app.post('/api/content/batch/delete', requireRole(['Admin', 'Editor']), handleBatchDelete);
 
   app.post('/api/content/:collection', requireRole(['Admin', 'Editor']), (req, res) => {
     const { collection } = req.params;
@@ -839,6 +906,523 @@ Return strictly valid JSON with this format:
         success: false,
         error: 'Failed to generate AI SEO metadata',
         details: err.message
+      });
+    }
+  });
+
+  // ==========================================
+  // AI CONTENT GENERATOR (GEMINI 3.8 FLASH)
+  // Generates initial article drafts, summaries, and SEO descriptions based on content title
+  // ==========================================
+  app.post('/api/ai/generate-content', requireRole(['Admin', 'Editor']), async (req, res) => {
+    const { title, collectionSlug, type = 'all', tone = 'engaging', focusKeyword, category } = req.body;
+
+    if (!title || !title.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'A content title or topic is required for AI generation.'
+      });
+    }
+
+    const cleanTitle = title.trim();
+    const ai = getAiClient();
+
+    // Fallback generator when Gemini API key is not configured or offline
+    const generateFallbackContent = () => {
+      const derivedKeyword = (focusKeyword || cleanTitle.split(' ').slice(0, 3).join(' ')).trim();
+      const metaTitle = `${cleanTitle} | Complete Guide (2026)`.slice(0, 60);
+      const metaDescription = `Discover key insights, best practices, and expert strategies for ${cleanTitle.toLowerCase()} to elevate your digital workflow.`.slice(0, 155);
+      const excerpt = `Explore comprehensive strategies and practical tips on ${cleanTitle.toLowerCase()} to drive measurable outcomes and boost reader engagement.`;
+      
+      const draftMarkdown = `## Introduction to ${cleanTitle}
+
+In today's fast-evolving digital landscape, mastering **${cleanTitle.toLowerCase()}** has become an essential priority for forward-thinking teams. Whether you are scaling an existing platform or launching fresh initiatives, having a clear roadmap ensures consistency, performance, and measurable impact.
+
+### Core Principles & Foundations
+
+To build an effective foundation, consider these key focal points:
+
+1. **User-Centric Architecture**: Prioritize clarity, speed, and seamless experiences across all touchpoints.
+2. **Actionable Workflows**: Streamline content delivery and ensure frictionless collaboration across team members.
+3. **Data-Informed Iteration**: Leverage analytical signals and audience feedback to continuously refine your approach.
+
+> "True excellence in digital craftsmanship comes from balancing deep technical discipline with clear, audience-focused storytelling."
+
+### Practical Implementation Steps
+
+- **Audit Baseline Assets**: Review current performance and identify bottlenecks before introducing new workflows.
+- **Implement Structured Metadata**: Ensure every entry maintains clean taxonomies, search directives, and rich structured data.
+- **Measure & Optimize**: Monitor key indicators and iterate based on real engagement data.
+
+## Conclusion
+
+By adopting these proven practices for **${cleanTitle.toLowerCase()}**, your team can deliver memorable experiences that resonate with users and perform reliably across modern platforms.`;
+
+      const wordCount = draftMarkdown.split(/\s+/).length;
+      const readTime = Math.max(1, Math.ceil(wordCount / 200));
+
+      return {
+        success: true,
+        source: 'smart_fallback',
+        title: cleanTitle,
+        type,
+        data: {
+          title: cleanTitle,
+          content: draftMarkdown,
+          excerpt,
+          seo: {
+            metaTitle,
+            metaDescription,
+            focusKeyword: derivedKeyword,
+            robots: 'index, follow',
+            schemaType: 'Article',
+            schemaJsonLd: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Article",
+              "headline": metaTitle,
+              "description": metaDescription,
+              "keywords": derivedKeyword,
+              "datePublished": new Date().toISOString()
+            }, null, 2)
+          },
+          readTime,
+          keyTakeaways: [
+            `Establish a solid architectural foundation tailored to user needs`,
+            `Focus on continuous optimization and actionable workflows`,
+            `Ensure clean metadata and structured formatting for maximum reach`
+          ]
+        }
+      };
+    };
+
+    if (!ai) {
+      return res.json(generateFallbackContent());
+    }
+
+    try {
+      const prompt = `You are an expert editorial writer, copywriter, and SEO specialist for high-performing modern digital publications.
+The user wants to generate initial content based on the following Title: "${cleanTitle}"
+Collection: "${collectionSlug || 'articles'}"
+Category: "${category || 'General'}"
+Requested Generation Scope: "${type}" (one of: 'all', 'draft', 'summary', 'seo')
+Tone: "${tone}"
+Target Focus Keyword (if provided): "${focusKeyword || 'Auto-detect best search keyword'}"
+
+Instructions:
+1. "content": Comprehensive, well-structured initial article draft in clean Markdown. Include:
+   - A compelling introductory hook explaining why "${cleanTitle}" matters
+   - Multiple H2 and H3 section headings (## and ###)
+   - Practical, actionable takeaways or numbered steps
+   - Clean formatting, illustrative examples, or markdown blockquotes/code snippets where relevant
+   - A concise conclusion or next-steps summary
+   (Target ~450-700 words of substantive, high-quality, professional content)
+2. "excerpt": A compelling, punchy 2-sentence summary/hook (between 110 and 160 characters) suitable for article card previews, RSS feeds, and social share descriptions.
+3. "metaTitle": Clickable, highly engaging SEO title strictly 50-60 characters, with the primary target keyword front-loaded.
+4. "metaDescription": Compelling search engine snippet description (strictly 120-155 characters) with a clear call-to-action.
+5. "focusKeyword": The best 2-4 word primary search intent keyword.
+6. "estimatedReadTime": Estimated reading time in minutes (number, e.g. 3, 4, 5).
+7. "keyTakeaways": An array of 3 concise key takeaways or highlights.
+
+Respond strictly in valid JSON format:
+{
+  "content": "...",
+  "excerpt": "...",
+  "metaTitle": "...",
+  "metaDescription": "...",
+  "focusKeyword": "...",
+  "estimatedReadTime": 4,
+  "keyTakeaways": ["...", "...", "..."]
+}`;
+
+      let responseText = '';
+      try {
+        const response = await ai.models.generateContent({
+          model: 'gemini-3.8-flash',
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json'
+          }
+        });
+        responseText = response.text || '{}';
+      } catch (firstErr: any) {
+        console.warn('gemini-3.8-flash temporary demand spike, retrying with gemini-flash-latest:', firstErr.message || firstErr);
+        const retryResponse = await ai.models.generateContent({
+          model: 'gemini-flash-latest',
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json'
+          }
+        });
+        responseText = retryResponse.text || '{}';
+      }
+
+      const parsed = JSON.parse(responseText);
+
+      const derivedKeyword = parsed.focusKeyword || focusKeyword || cleanTitle.split(' ').slice(0, 3).join(' ');
+      const metaTitle = parsed.metaTitle || `${cleanTitle} | Complete Guide`.slice(0, 60);
+      const metaDescription = parsed.metaDescription || parsed.excerpt || `${cleanTitle} overview and insights.`.slice(0, 155);
+
+      const jsonLd = {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": metaTitle,
+        "description": metaDescription,
+        "keywords": derivedKeyword,
+        "datePublished": new Date().toISOString()
+      };
+
+      res.json({
+        success: true,
+        source: 'gemini_ai',
+        title: cleanTitle,
+        type,
+        data: {
+          title: cleanTitle,
+          content: parsed.content || '',
+          excerpt: parsed.excerpt || '',
+          seo: {
+            metaTitle,
+            metaDescription,
+            focusKeyword: derivedKeyword,
+            robots: 'index, follow',
+            schemaType: 'Article',
+            schemaJsonLd: JSON.stringify(jsonLd, null, 2)
+          },
+          readTime: parsed.estimatedReadTime || 4,
+          keyTakeaways: parsed.keyTakeaways || []
+        }
+      });
+    } catch (err: any) {
+      console.error('AI Content Generation error:', err);
+      // If AI call throws (e.g. rate limit, network), fallback gracefully so user work is never blocked
+      const fallback: any = generateFallbackContent();
+      fallback.source = 'fallback_on_error';
+      fallback.errorDetails = err?.message || String(err);
+      res.json(fallback);
+    }
+  });
+
+  // ==========================================
+  // DIGITAL ASSET MANAGEMENT (DAM) & MEDIA API
+  // ==========================================
+
+  // Helper for computing aspect ratio
+  function computeAspectRatio(w?: number, h?: number): string | undefined {
+    if (!w || !h) return undefined;
+    const ratio = w / h;
+    if (Math.abs(ratio - 16 / 9) < 0.05) return '16:9';
+    if (Math.abs(ratio - 4 / 3) < 0.05) return '4:3';
+    if (Math.abs(ratio - 3 / 2) < 0.05) return '3:2';
+    if (Math.abs(ratio - 1) < 0.05) return '1:1';
+    if (Math.abs(ratio - 9 / 16) < 0.05) return '9:16';
+    if (Math.abs(ratio - 21 / 9) < 0.05) return '21:9';
+    return `${w}:${h}`;
+  }
+
+  // Calculate WebP savings recommendation
+  function computeWebpSavings(originalBytes: number, format: string) {
+    if (format === 'webp' || format === 'svg' || format === 'pdf') {
+      return undefined;
+    }
+    const ratio = format === 'png' ? 0.35 : 0.55;
+    const estimatedWebpBytes = Math.max(1024, Math.round(originalBytes * ratio));
+    const savingsBytes = Math.max(0, originalBytes - estimatedWebpBytes);
+    const savingsPercentage = Math.round((savingsBytes / originalBytes) * 100);
+
+    return {
+      originalBytes,
+      estimatedWebpBytes,
+      savingsBytes,
+      savingsPercentage,
+      recommendationMessage: `WebP format can reduce asset weight by ~${savingsPercentage}% (${Math.round(savingsBytes / 1024)} KB), boosting Core Web Vitals (LCP).`
+    };
+  }
+
+  // GET /api/media
+  app.get('/api/media', (req, res) => {
+    let result = [...mediaAssets];
+    const { search, folder, format, seoAudit, sortBy } = req.query;
+
+    if (folder && folder !== 'all') {
+      result = result.filter(a => a.folder === folder);
+    }
+
+    if (format && format !== 'all') {
+      result = result.filter(a => a.format.toLowerCase() === (format as string).toLowerCase());
+    }
+
+    if (seoAudit === 'missing_alt') {
+      result = result.filter(a => !a.altText || a.altText.trim() === '');
+    } else if (seoAudit === 'has_alt') {
+      result = result.filter(a => a.altText && a.altText.trim().length > 0);
+    } else if (seoAudit === 'needs_webp') {
+      result = result.filter(a => a.format !== 'webp' && a.format !== 'svg' && a.format !== 'pdf');
+    }
+
+    if (search && typeof search === 'string' && search.trim() !== '') {
+      const q = search.toLowerCase().trim();
+      result = result.filter(a =>
+        a.title.toLowerCase().includes(q) ||
+        a.filename.toLowerCase().includes(q) ||
+        (a.altText && a.altText.toLowerCase().includes(q)) ||
+        (a.caption && a.caption.toLowerCase().includes(q)) ||
+        a.tags.some(t => t.toLowerCase().includes(q))
+      );
+    }
+
+    // Sorting
+    if (sortBy === 'date_asc') {
+      result.sort((a, b) => new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime());
+    } else if (sortBy === 'size_desc') {
+      result.sort((a, b) => b.size - a.size);
+    } else if (sortBy === 'size_asc') {
+      result.sort((a, b) => a.size - b.size);
+    } else if (sortBy === 'name_asc') {
+      result.sort((a, b) => a.title.localeCompare(b.title));
+    } else {
+      // default: date_desc
+      result.sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
+    }
+
+    const totalBytes = mediaAssets.reduce((acc, a) => acc + a.size, 0);
+    const webpCount = mediaAssets.filter(a => a.format === 'webp').length;
+    const missingAltCount = mediaAssets.filter(a => !a.altText || a.altText.trim() === '').length;
+
+    res.json({
+      success: true,
+      data: result,
+      meta: {
+        total: result.length,
+        allAssetsCount: mediaAssets.length,
+        totalBytes,
+        webpCount,
+        missingAltCount
+      }
+    });
+  });
+
+  // POST /api/media
+  app.post('/api/media', requireRole(['Admin', 'Editor']), (req, res) => {
+    const {
+      filename,
+      title,
+      altText,
+      caption,
+      url,
+      thumbnailUrl,
+      mimeType,
+      size,
+      width,
+      height,
+      format,
+      folder,
+      tags
+    } = req.body;
+
+    if (!url || !filename) {
+      return res.status(400).json({ success: false, error: 'url and filename are required' });
+    }
+
+    const assetFormat = (format || filename.split('.').pop() || 'jpeg').toLowerCase();
+    const assetSize = Number(size) || 150000;
+    const assetWidth = width ? Number(width) : undefined;
+    const assetHeight = height ? Number(height) : undefined;
+
+    const newAsset: MediaAsset = {
+      id: `media_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      filename: filename.trim(),
+      title: (title || filename.replace(/[-_]/g, ' ').replace(/\.[^/.]+$/, '')).trim(),
+      altText: (altText || '').trim(),
+      caption: (caption || '').trim(),
+      url,
+      thumbnailUrl: thumbnailUrl || url,
+      mimeType: mimeType || `image/${assetFormat === 'jpg' ? 'jpeg' : assetFormat}`,
+      size: assetSize,
+      width: assetWidth,
+      height: assetHeight,
+      aspectRatio: computeAspectRatio(assetWidth, assetHeight),
+      format: assetFormat as any,
+      folder: (folder || 'general') as any,
+      tags: Array.isArray(tags) ? tags : [],
+      webpSavings: computeWebpSavings(assetSize, assetFormat),
+      isWebpConverted: assetFormat === 'webp',
+      uploadedAt: new Date().toISOString(),
+      uploadedBy: (req.headers['x-user-name'] as string) || 'Admin User',
+      usedInCount: 0
+    };
+
+    mediaAssets.unshift(newAsset);
+    res.status(201).json({ success: true, data: newAsset });
+  });
+
+  // PUT /api/media/:id
+  app.put('/api/media/:id', requireRole(['Admin', 'Editor']), (req, res) => {
+    const { id } = req.params;
+    const index = mediaAssets.findIndex(a => a.id === id);
+    if (index === -1) {
+      return res.status(404).json({ success: false, error: 'Asset not found' });
+    }
+
+    const current = mediaAssets[index];
+    mediaAssets[index] = {
+      ...current,
+      title: req.body.title !== undefined ? req.body.title.trim() : current.title,
+      altText: req.body.altText !== undefined ? req.body.altText.trim() : current.altText,
+      caption: req.body.caption !== undefined ? req.body.caption.trim() : current.caption,
+      folder: req.body.folder || current.folder,
+      tags: Array.isArray(req.body.tags) ? req.body.tags : current.tags
+    };
+
+    res.json({ success: true, data: mediaAssets[index] });
+  });
+
+  // DELETE /api/media/:id
+  app.delete('/api/media/:id', requireRole(['Admin', 'Editor']), (req, res) => {
+    const { id } = req.params;
+    const initialLen = mediaAssets.length;
+    mediaAssets = mediaAssets.filter(a => a.id !== id);
+
+    if (mediaAssets.length === initialLen) {
+      return res.status(404).json({ success: false, error: 'Asset not found' });
+    }
+
+    res.json({ success: true, message: 'Asset deleted successfully' });
+  });
+
+  // POST /api/media/:id/convert-webp
+  app.post('/api/media/:id/convert-webp', requireRole(['Admin', 'Editor']), (req, res) => {
+    const { id } = req.params;
+    const asset = mediaAssets.find(a => a.id === id);
+    if (!asset) {
+      return res.status(404).json({ success: false, error: 'Asset not found' });
+    }
+
+    if (asset.format === 'webp') {
+      return res.json({ success: true, message: 'Asset is already in WebP format', data: asset });
+    }
+
+    const { webpUrl, webpSize } = req.body;
+    const optimizedSize = webpSize || (asset.webpSavings ? asset.webpSavings.estimatedWebpBytes : Math.round(asset.size * 0.5));
+    const originalBytes = asset.size;
+    const savingsBytes = originalBytes - optimizedSize;
+    const savingsPercentage = Math.round((savingsBytes / originalBytes) * 100);
+
+    asset.format = 'webp';
+    asset.mimeType = 'image/webp';
+    asset.filename = asset.filename.replace(/\.[^/.]+$/, '') + '.webp';
+    asset.size = optimizedSize;
+    if (webpUrl) {
+      asset.url = webpUrl;
+      asset.thumbnailUrl = webpUrl;
+    }
+    asset.isWebpConverted = true;
+    asset.webpSavings = {
+      originalBytes,
+      estimatedWebpBytes: optimizedSize,
+      savingsBytes,
+      savingsPercentage,
+      recommendationMessage: `Successfully converted to modern WebP! Saved ${Math.round(savingsBytes / 1024)} KB (${savingsPercentage}% reduction).`
+    };
+
+    res.json({
+      success: true,
+      message: `Asset optimized to WebP successfully. Saved ${Math.round(savingsBytes / 1024)} KB.`,
+      data: asset
+    });
+  });
+
+  // POST /api/media/ai-alt-text
+  app.post('/api/media/ai-alt-text', requireRole(['Admin', 'Editor']), async (req, res) => {
+    const { filename, title, caption, context, imageBase64, mimeType } = req.body;
+    const ai = getAiClient();
+
+    if (!ai) {
+      // Fallback rule-based smart generator
+      const cleanName = (title || filename || 'Asset')
+        .replace(/[-_]/g, ' ')
+        .replace(/\.[^/.]+$/, '')
+        .trim();
+      const altText = `${cleanName} for modern digital content and web publishing`.slice(0, 100);
+      const editorialCaption = `High-resolution visual asset showcasing ${cleanName.toLowerCase()}.`;
+      const suggestedTags = cleanName.toLowerCase().split(' ').filter(w => w.length > 2).slice(0, 5);
+
+      return res.json({
+        success: true,
+        source: 'smart_fallback',
+        altText,
+        caption: editorialCaption,
+        suggestedTags,
+        seoAdvice: 'Ensure alt-text remains descriptive and under 125 characters to provide maximum accessibility and search index value.'
+      });
+    }
+
+    try {
+      const contents: any[] = [];
+      if (imageBase64 && typeof imageBase64 === 'string' && imageBase64.includes('base64,')) {
+        const rawData = imageBase64.split('base64,')[1];
+        contents.push({
+          inlineData: {
+            mimeType: mimeType || 'image/jpeg',
+            data: rawData
+          }
+        });
+      }
+
+      const promptText = `You are a Principal Accessibility (WCAG 2.1 AA) and Google Image Search Optimization expert.
+Asset context:
+- Filename: ${filename || 'image.jpg'}
+- Current Title: ${title || 'None'}
+- Context/Topic: ${context || 'Website editorial or product content'}
+${caption ? `- Caption draft: ${caption}` : ''}
+
+Generate:
+1. "altText": An accurate, descriptive, concise SEO Alt-Text (between 40 and 110 characters). Follow strict WCAG guidelines: NEVER say "Image of" or "Photo of", describe the subject, action, and key visual elements naturally for screen-readers and Google bot.
+2. "caption": An engaging editorial caption (1-2 sentences).
+3. "suggestedTags": An array of 3 to 5 relevant taxonomy tags.
+4. "seoAdvice": 1 concise sentence of performance advice (e.g., mention aspect ratio, WebP format, or LCP priority).
+
+Respond ONLY with valid JSON in this exact structure:
+{
+  "altText": "...",
+  "caption": "...",
+  "suggestedTags": ["...", "..."],
+  "seoAdvice": "..."
+}`;
+      contents.push(promptText);
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.8-flash',
+        contents,
+        config: {
+          responseMimeType: 'application/json'
+        }
+      });
+
+      const responseText = response.text || '{}';
+      const parsed = JSON.parse(responseText);
+
+      res.json({
+        success: true,
+        source: 'gemini-3.8-flash',
+        altText: parsed.altText || `${title || filename} illustration`,
+        caption: parsed.caption || '',
+        suggestedTags: parsed.suggestedTags || [],
+        seoAdvice: parsed.seoAdvice || 'Use WebP and descriptive alt attributes for optimal Google Image ranking.'
+      });
+    } catch (err: any) {
+      console.error('AI Alt-Text error:', err);
+      // Fallback on error
+      const cleanName = (title || filename || 'Asset')
+        .replace(/[-_]/g, ' ')
+        .replace(/\.[^/.]+$/, '')
+        .trim();
+      res.json({
+        success: true,
+        source: 'error_fallback',
+        altText: `${cleanName} high-resolution visual element`,
+        caption: `Visual asset representing ${cleanName.toLowerCase()}.`,
+        suggestedTags: cleanName.toLowerCase().split(' ').slice(0, 4),
+        seoAdvice: 'Alt text should describe the image purpose within the document.'
       });
     }
   });

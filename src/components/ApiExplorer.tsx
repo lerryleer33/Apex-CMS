@@ -272,6 +272,59 @@ print(content["data"])`;
           </pre>
         </div>
       </div>
+
+      {/* Batch Operations REST Endpoints Reference */}
+      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Layers className="w-5 h-5 text-indigo-600" />
+            <h3 className="text-sm font-bold text-slate-900">Batch Operations REST Endpoints</h3>
+          </div>
+          <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+            Bulk API v1.2
+          </span>
+        </div>
+        <p className="text-xs text-slate-500">
+          Execute multi-item status updates or atomic deletions programmatically across any collection. All batch actions trigger corresponding webhook dispatches.
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          {/* Batch Status */}
+          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <span className="px-1.5 py-0.5 rounded text-[10px] bg-indigo-100 text-indigo-800 font-bold uppercase">POST</span>
+                <span>/api/content-batch/status</span>
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">Roles: Admin, Editor</span>
+            </div>
+            <pre className="p-2.5 rounded-lg bg-slate-900 text-slate-300 text-[11px] font-mono overflow-x-auto">
+{`// Request Body:
+{
+  "ids": ["item_1", "item_2", "item_3"],
+  "status": "published" // "draft" | "published" | "archived"
+}`}
+            </pre>
+          </div>
+
+          {/* Batch Delete */}
+          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <span className="px-1.5 py-0.5 rounded text-[10px] bg-rose-100 text-rose-800 font-bold uppercase">POST</span>
+                <span>/api/content-batch/delete</span>
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">Roles: Admin, Editor</span>
+            </div>
+            <pre className="p-2.5 rounded-lg bg-slate-900 text-slate-300 text-[11px] font-mono overflow-x-auto">
+{`// Request Body:
+{
+  "ids": ["item_1", "item_2", "item_3"]
+}`}
+            </pre>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

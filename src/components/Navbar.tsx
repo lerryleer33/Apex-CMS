@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   FileText,
   Webhook,
+  Image as ImageIcon,
   Shield,
   ShieldCheck,
   Edit3,
@@ -21,7 +22,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
 
-export type ActiveTab = 'content' | 'schema' | 'seo' | 'api' | 'webhooks' | 'preview';
+export type ActiveTab = 'content' | 'schema' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -33,6 +34,7 @@ interface NavbarProps {
   collectionsCount: number;
   itemsCount: number;
   webhooksCount?: number;
+  mediaCount?: number;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -44,7 +46,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   setSearchQuery,
   collectionsCount,
   itemsCount,
-  webhooksCount = 0
+  webhooksCount = 0,
+  mediaCount = 0
 }) => {
   const { currentUser, role, permissions, setShowRoleModal, switchRole, allUsers } = useAuth();
   const [showRoleDropdown, setShowRoleDropdown] = useState(false);
@@ -139,6 +142,23 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200/70 text-slate-700">
                 {collectionsCount}
               </span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('media')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
+                activeTab === 'media'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Media DAM</span>
+              {mediaCount !== undefined && mediaCount > 0 && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200/70 text-slate-700">
+                  {mediaCount}
+                </span>
+              )}
             </button>
 
             <button

@@ -139,3 +139,46 @@ export interface RolePermissions {
   canUseAiOptimization: boolean;
   isReadOnly: boolean;
 }
+
+export type MediaFormat = 'jpeg' | 'jpg' | 'png' | 'webp' | 'svg' | 'gif' | 'pdf';
+
+export interface WebpSavingsEstimate {
+  originalBytes: number;
+  estimatedWebpBytes: number;
+  savingsBytes: number;
+  savingsPercentage: number;
+  recommendationMessage: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  filename: string;
+  title: string;
+  altText: string;
+  caption?: string;
+  url: string;
+  thumbnailUrl?: string;
+  mimeType: string;
+  size: number; // in bytes
+  width?: number; // in pixels
+  height?: number; // in pixels
+  aspectRatio?: string; // e.g. "16:9", "1:1", "4:3"
+  format: MediaFormat;
+  folder: 'articles' | 'products' | 'banners' | 'general';
+  tags: string[];
+  webpSavings?: WebpSavingsEstimate;
+  isWebpConverted?: boolean;
+  uploadedAt: string;
+  uploadedBy?: string;
+  usedInCount?: number;
+}
+
+export interface BatchOperationRecord {
+  id: string;
+  action: 'status_update' | 'delete';
+  targetStatus?: ContentStatus;
+  affectedCount: number;
+  itemIds: string[];
+  timestamp: string;
+  summary: string;
+}

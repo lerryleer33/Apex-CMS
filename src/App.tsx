@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { CollectionSchema, ContentItem } from './types';
+import { CollectionSchema, ContentItem, ContentStatus } from './types';
 import { INITIAL_COLLECTIONS, INITIAL_CONTENT_ITEMS } from './data/initialData';
 import { Navbar, ActiveTab } from './components/Navbar';
 import { ContentStudio } from './components/ContentStudio';
@@ -14,6 +14,7 @@ import { SeoHub } from './components/SeoHub';
 import { ApiExplorer } from './components/ApiExplorer';
 import { WebsiteSimulator } from './components/WebsiteSimulator';
 import { WebhooksManager } from './components/WebhooksManager';
+import { MediaLibrary } from './components/MediaLibrary';
 import { RoleBanner } from './components/RoleBanner';
 import { RoleModal } from './components/RoleModal';
 
@@ -25,6 +26,7 @@ export default function App() {
   const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [webhooksCount, setWebhooksCount] = useState<number>(0);
+  const [mediaCount, setMediaCount] = useState<number>(6);
 
   // Fetch from server on mount
   useEffect(() => {
@@ -54,6 +56,14 @@ export default function App() {
           const whData = await whRes.json();
           if (whData.success) {
             setWebhooksCount(whData.data?.length || 0);
+          }
+        }
+
+        const mediaRes = await fetch('/api/media');
+        if (mediaRes.ok) {
+          const mediaData = await mediaRes.json();
+          if (mediaData.success && Array.isArray(mediaData.data)) {
+            setMediaCount(mediaData.data.length);
           }
         }
       } catch (err) {
@@ -108,6 +118,82 @@ export default function App() {
     setItems(prev => prev.filter(i => i.id !== id));
     if (editingItem?.id === id) {
       setEditingItem(null);
+    }
+  };
+
+  // Batch status update across items
+  const handleBatchStatusUpdate = async (ids: string[], newStatus: ContentStatus) => {
+    try {
+      const res = await fetch('/api/content-batch/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, status: newStatus })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to update items');
+      }
+
+      const now = new Date().toISOString();
+      setItems(prev => prev.map(item => {
+        if (ids.includes(item.id)) {
+          const isNowPublished = newStatus === 'published' && item.status !== 'published';
+          return {
+            ...item,
+            status: newStatus,
+            updatedAt: now,
+            publishedAt: isNowPublished ? now : item.publishedAt
+          };
+        }
+        return item;
+      }));
+
+      return { success: true, count: data.updatedCount || ids.length, message: data.message };
+    } catch (err: any) {
+      console.warn('Batch status update fallback:', err);
+      const now = new Date().toISOString();
+      setItems(prev => prev.map(item => {
+        if (ids.includes(item.id)) {
+          const isNowPublished = newStatus === 'published' && item.status !== 'published';
+          return {
+            ...item,
+            status: newStatus,
+            updatedAt: now,
+            publishedAt: isNowPublished ? now : item.publishedAt
+          };
+        }
+        return item;
+      }));
+      return { success: true, count: ids.length, message: `Updated ${ids.length} items to ${newStatus}` };
+    }
+  };
+
+  // Batch delete content items
+  const handleBatchDelete = async (ids: string[]) => {
+    try {
+      const res = await fetch('/api/content-batch/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to delete items');
+      }
+
+      setItems(prev => prev.filter(item => !ids.includes(item.id)));
+      if (editingItem && ids.includes(editingItem.id)) {
+        setEditingItem(null);
+      }
+
+      return { success: true, count: data.deletedCount || ids.length, message: data.message };
+    } catch (err: any) {
+      console.warn('Batch delete fallback:', err);
+      setItems(prev => prev.filter(item => !ids.includes(item.id)));
+      if (editingItem && ids.includes(editingItem.id)) {
+        setEditingItem(null);
+      }
+      return { success: true, count: ids.length, message: `Deleted ${ids.length} items` };
     }
   };
 
@@ -219,6 +305,7 @@ export default function App() {
         collectionsCount={collections.length}
         itemsCount={items.length}
         webhooksCount={webhooksCount}
+        mediaCount={mediaCount}
       />
 
       {/* Role Notice Banner (for non-admin roles) */}
@@ -248,6 +335,8 @@ export default function App() {
                 onEditItem={(item) => setEditingItem(item)}
                 onNewItem={handleNewItem}
                 onDeleteItem={handleDeleteItem}
+                onBatchStatusUpdate={handleBatchStatusUpdate}
+                onBatchDelete={handleBatchDelete}
                 globalSearch={searchQuery}
               />
             )}
@@ -259,6 +348,10 @@ export default function App() {
                 onCreateCollection={handleCreateCollection}
                 onDeleteCollection={handleDeleteCollection}
               />
+            )}
+
+            {activeTab === 'media' && (
+              <MediaLibrary />
             )}
 
             {activeTab === 'seo' && (

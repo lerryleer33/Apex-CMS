@@ -16,12 +16,14 @@ import {
   Settings,
   RefreshCw,
   ExternalLink,
+  Image as ImageIcon,
   Lock
 } from 'lucide-react';
-import { CollectionSchema, ContentItem, ContentStatus, SeoMetadata } from '../types';
+import { CollectionSchema, ContentItem, ContentStatus, SeoMetadata, MediaAsset } from '../types';
 import { runSeoAudit } from '../utils/seoAuditor';
 import { GoogleSerpPreview } from './GoogleSerpPreview';
 import { SeoScoreBadge } from './SeoScoreBadge';
+import { MediaLibrary } from './MediaLibrary';
 import { useAuth } from '../context/AuthContext';
 
 interface ContentEditorProps {
@@ -60,6 +62,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   const [aiMessage, setAiMessage] = useState<string | null>(null);
   const [markdownPreview, setMarkdownPreview] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [mediaPickerFieldKey, setMediaPickerFieldKey] = useState<string | null>(null);
 
   // Sync title to slug if new
   const handleFieldChange = (key: string, value: any) => {
@@ -386,10 +389,20 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                 if (field.type === 'image') {
                   return (
                     <div key={field.id} className="bg-white p-5 rounded-xl border border-slate-200">
-                      <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-2">
-                        <span>{field.name}</span>
-                        {field.required && <span className="text-rose-500">*</span>}
-                      </label>
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <span>{field.name}</span>
+                          {field.required && <span className="text-rose-500">*</span>}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setMediaPickerFieldKey(field.key)}
+                          className="flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-700 font-semibold bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-lg border border-indigo-200 transition-colors cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          <span>Browse Media DAM</span>
+                        </button>
+                      </div>
                       <div className="flex gap-4 items-start">
                         <div className="flex-1">
                           <input
@@ -399,14 +412,21 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                               handleFieldChange(field.key, e.target.value);
                               if (!seo.ogImage) setSeo(prev => ({ ...prev, ogImage: e.target.value }));
                             }}
-                            placeholder={field.placeholder || 'https://images.unsplash.com/...'}
+                            placeholder={field.placeholder || 'https://images.unsplash.com/... or choose from DAM'}
                             className="w-full text-xs bg-slate-50/50 border border-slate-200 rounded-lg p-2.5 text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                           />
-                          <p className="text-[11px] text-slate-400 mt-1">Provide a high-resolution image URL for content and OpenGraph share card.</p>
+                          <p className="text-[11px] text-slate-400 mt-1">Provide a high-resolution image URL or select an optimized WebP asset from your DAM.</p>
                         </div>
                         {val && (
-                          <div className="w-20 h-16 rounded-lg border border-slate-200 overflow-hidden bg-slate-100 shrink-0">
+                          <div
+                            onClick={() => setMediaPickerFieldKey(field.key)}
+                            className="relative group w-20 h-16 rounded-lg border border-slate-200 overflow-hidden bg-slate-100 shrink-0 cursor-pointer shadow-2xs"
+                            title="Click to replace from Media DAM"
+                          >
                             <img src={val} alt="Thumbnail preview" className="w-full h-full object-cover" />
+                            <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                              <span className="text-[10px] text-white font-semibold">Change</span>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -799,6 +819,45 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
           </div>
         )}
       </div>
+
+      {/* Media DAM Picker Modal */}
+      {mediaPickerFieldKey && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+                  <ImageIcon className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900">Select Asset from Media DAM</h3>
+                  <p className="text-[11px] text-slate-400">Click &apos;Select&apos; on any asset to apply its URL and auto-link SEO metadata</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMediaPickerFieldKey(null)}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <MediaLibrary
+                isModalPicker={true}
+                onCloseModalPicker={() => setMediaPickerFieldKey(null)}
+                onSelectAsset={(asset: MediaAsset) => {
+                  handleFieldChange(mediaPickerFieldKey, asset.url);
+                  if (!seo.ogImage) {
+                    setSeo(prev => ({ ...prev, ogImage: asset.url }));
+                  }
+                  setMediaPickerFieldKey(null);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

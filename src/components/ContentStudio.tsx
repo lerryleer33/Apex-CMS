@@ -14,13 +14,22 @@ import {
   Tag,
   ShoppingBag,
   MoreVertical,
-  Code
+  Code,
+  CheckSquare,
+  Square,
+  MinusSquare,
+  Check,
+  X,
+  RefreshCw,
+  CheckCircle2,
+  AlertTriangle,
+  Lock
 } from 'lucide-react';
 import { CollectionSchema, ContentItem, ContentStatus } from '../types';
 import { runSeoAudit } from '../utils/seoAuditor';
 import { SeoScoreBadge } from './SeoScoreBadge';
 import { useAuth } from '../context/AuthContext';
-import { Lock } from 'lucide-react';
+import { BatchOperationsPanel } from './BatchOperationsPanel';
 
 interface ContentStudioProps {
   collections: CollectionSchema[];
@@ -30,6 +39,8 @@ interface ContentStudioProps {
   onEditItem: (item: ContentItem) => void;
   onNewItem: () => void;
   onDeleteItem: (id: string) => void;
+  onBatchStatusUpdate: (ids: string[], newStatus: ContentStatus) => Promise<{ success: boolean; count: number; message?: string }>;
+  onBatchDelete: (ids: string[]) => Promise<{ success: boolean; count: number; message?: string }>;
   globalSearch: string;
 }
 
@@ -41,11 +52,19 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
   onEditItem,
   onNewItem,
   onDeleteItem,
+  onBatchStatusUpdate,
+  onBatchDelete,
   globalSearch
 }) => {
   const { role, permissions, setShowRoleModal } = useAuth();
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [localSearch, setLocalSearch] = useState<string>('');
+
+  // Batch selection states
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
+  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+  const [quickBatchLoading, setQuickBatchLoading] = useState(false);
+  const [quickFeedback, setQuickFeedback] = useState<string | null>(null);
 
   const currentCollection = collections.find(c => c.slug === selectedCollectionSlug) || collections[0];
 
@@ -78,8 +97,179 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
     }
   };
 
+  // Selection toggle helpers
+  const handleToggleSelectItem = (id: string) => {
+    setSelectedItemIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const isAllFilteredSelected =
+    filteredItems.length > 0 && filteredItems.every(i => selectedItemIds.includes(i.id));
+  const isSomeFilteredSelected =
+    filteredItems.some(i => selectedItemIds.includes(i.id)) && !isAllFilteredSelected;
+
+  const handleToggleSelectAll = () => {
+    if (isAllFilteredSelected) {
+      const filteredIdsSet = new Set(filteredItems.map(i => i.id));
+      setSelectedItemIds(prev => prev.filter(id => !filteredIdsSet.has(id)));
+    } else {
+      const filteredIds = filteredItems.map(i => i.id);
+      setSelectedItemIds(prev => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  };
+
+  // Quick Action Handlers from Floating Dock
+  const handleQuickStatusUpdate = async (newStatus: ContentStatus) => {
+    if (selectedItemIds.length === 0) return;
+    if (!permissions.canWriteContent) {
+      setShowRoleModal(true);
+      return;
+    }
+
+    setQuickBatchLoading(true);
+    try {
+      const res = await onBatchStatusUpdate(selectedItemIds, newStatus);
+      if (res.success) {
+        setQuickFeedback(`Updated ${res.count} items to '${newStatus}'`);
+        setTimeout(() => setQuickFeedback(null), 3500);
+      }
+    } finally {
+      setQuickBatchLoading(false);
+    }
+  };
+
+  const handleQuickDelete = async () => {
+    if (selectedItemIds.length === 0) return;
+    if (!permissions.canDeleteContent) {
+      setShowRoleModal(true);
+      return;
+    }
+
+    if (
+      confirm(
+        `Are you sure you want to permanently delete ${selectedItemIds.length} content item(s)? This action cannot be reversed.`
+      )
+    ) {
+      setQuickBatchLoading(true);
+      try {
+        const res = await onBatchDelete(selectedItemIds);
+        if (res.success) {
+          setQuickFeedback(`Deleted ${res.count} items`);
+          setSelectedItemIds([]);
+          setTimeout(() => setQuickFeedback(null), 3500);
+        }
+      } finally {
+        setQuickBatchLoading(false);
+      }
+    }
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 relative">
+      {/* Batch Operations Studio Modal */}
+      <BatchOperationsPanel
+        isOpen={isBatchModalOpen}
+        onClose={() => setIsBatchModalOpen(false)}
+        collections={collections}
+        items={items}
+        selectedCollectionSlug={currentCollection?.slug}
+        initialSelectedIds={selectedItemIds}
+        onBatchStatusUpdate={onBatchStatusUpdate}
+        onBatchDelete={async (ids) => {
+          const res = await onBatchDelete(ids);
+          if (res.success) {
+            setSelectedItemIds(prev => prev.filter(id => !ids.includes(id)));
+          }
+          return res;
+        }}
+      />
+
+      {/* Quick Feedback Toast */}
+      {quickFeedback && (
+        <div className="fixed top-20 right-6 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-slate-700 text-xs font-semibold flex items-center gap-2 animate-in slide-in-from-top-3">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{quickFeedback}</span>
+        </div>
+      )}
+
+      {/* Floating Batch Actions Dock (Appears when items are selected) */}
+      {selectedItemIds.length > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 text-white px-4 py-2.5 rounded-2xl shadow-2xl border border-slate-700/80 flex flex-wrap items-center gap-3 backdrop-blur-md animate-in slide-in-from-bottom-5">
+          <div className="flex items-center gap-2 pr-2 border-r border-slate-700 text-xs font-bold">
+            <CheckSquare className="w-4 h-4 text-indigo-400 shrink-0" />
+            <span>
+              {selectedItemIds.length} <span className="hidden sm:inline font-normal text-slate-300">selected</span>
+            </span>
+          </div>
+
+          {/* Quick Publish */}
+          <button
+            type="button"
+            disabled={quickBatchLoading}
+            onClick={() => handleQuickStatusUpdate('published')}
+            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600/90 hover:bg-emerald-600 text-white transition-colors cursor-pointer disabled:opacity-50"
+            title="Publish all selected items"
+          >
+            Publish ({selectedItemIds.length})
+          </button>
+
+          {/* Quick Draft */}
+          <button
+            type="button"
+            disabled={quickBatchLoading}
+            onClick={() => handleQuickStatusUpdate('draft')}
+            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-600/90 hover:bg-amber-600 text-white transition-colors cursor-pointer disabled:opacity-50"
+            title="Move all selected to draft"
+          >
+            Draft ({selectedItemIds.length})
+          </button>
+
+          {/* Quick Archive */}
+          <button
+            type="button"
+            disabled={quickBatchLoading}
+            onClick={() => handleQuickStatusUpdate('archived')}
+            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition-colors cursor-pointer disabled:opacity-50 hidden md:inline-flex"
+            title="Archive all selected items"
+          >
+            Archive ({selectedItemIds.length})
+          </button>
+
+          {/* Quick Delete */}
+          <button
+            type="button"
+            disabled={quickBatchLoading}
+            onClick={handleQuickDelete}
+            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600/90 hover:bg-rose-600 text-white transition-colors cursor-pointer disabled:opacity-50"
+            title="Permanently delete selected items"
+          >
+            Delete ({selectedItemIds.length})
+          </button>
+
+          {/* Expand Full Batch Panel */}
+          <button
+            type="button"
+            onClick={() => setIsBatchModalOpen(true)}
+            className="px-3 py-1 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+            title="Open comprehensive batch manager"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Batch Studio</span>
+          </button>
+
+          {/* Deselect All */}
+          <button
+            type="button"
+            onClick={() => setSelectedItemIds([])}
+            className="p-1 text-slate-400 hover:text-white rounded-lg transition-colors cursor-pointer ml-1"
+            title="Deselect all"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         {/* Left Sidebar: Collections list (Directus style) */}
         <div className="lg:col-span-1 space-y-4">
@@ -101,7 +291,9 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                 return (
                   <button
                     key={col.id}
-                    onClick={() => setSelectedCollectionSlug(col.slug)}
+                    onClick={() => {
+                      setSelectedCollectionSlug(col.slug);
+                    }}
                     className={`w-full flex items-center justify-between p-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left ${
                       isActive
                         ? 'bg-indigo-50 text-indigo-700 font-semibold'
@@ -142,6 +334,18 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                 <span>Fields Defined</span>
                 <span className="font-semibold text-slate-700">{currentCollection.fields.length} fields</span>
               </div>
+
+              {/* Batch link from sidebar */}
+              <div className="pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsBatchModalOpen(true)}
+                  className="w-full flex items-center justify-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                >
+                  <Layers className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Batch Operations</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -162,7 +366,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5 flex-wrap">
               {/* Status filter pills */}
               <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
                 {(['all', 'published', 'draft'] as const).map((st) => (
@@ -177,6 +381,26 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                   </button>
                 ))}
               </div>
+
+              {/* Batch Operations Panel Trigger */}
+              <button
+                type="button"
+                onClick={() => setIsBatchModalOpen(true)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer shadow-xs ${
+                  selectedItemIds.length > 0
+                    ? 'bg-indigo-50 border-indigo-300 text-indigo-700 hover:bg-indigo-100'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+                title="Open Batch Operations Panel"
+              >
+                <Layers className="w-4 h-4 text-indigo-600" />
+                <span>Batch Actions</span>
+                {selectedItemIds.length > 0 && (
+                  <span className="bg-indigo-600 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">
+                    {selectedItemIds.length}
+                  </span>
+                )}
+              </button>
 
               {/* Add item button */}
               {permissions.canWriteContent ? (
@@ -203,6 +427,49 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
 
           {/* Table / List */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            {/* Selection Subheader Toolbar when items exist */}
+            {filteredItems.length > 0 && (
+              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleToggleSelectAll}
+                    className="p-0.5 text-slate-400 hover:text-indigo-600 cursor-pointer"
+                    title={isAllFilteredSelected ? 'Deselect all' : 'Select all'}
+                  >
+                    {isAllFilteredSelected ? (
+                      <CheckSquare className="w-4 h-4 text-indigo-600" />
+                    ) : isSomeFilteredSelected ? (
+                      <MinusSquare className="w-4 h-4 text-indigo-600" />
+                    ) : (
+                      <Square className="w-4 h-4 text-slate-300" />
+                    )}
+                  </button>
+                  <span className="font-semibold text-slate-700">
+                    {selectedItemIds.length > 0
+                      ? `${selectedItemIds.length} of ${filteredItems.length} selected`
+                      : `Select all (${filteredItems.length})`}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {selectedItemIds.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedItemIds([])}
+                      className="text-slate-400 hover:text-rose-600 text-[11px] font-medium transition-colors cursor-pointer"
+                    >
+                      Clear Selection
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-400 hidden sm:inline">
+                      Click checkboxes to enable bulk actions
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             {filteredItems.length === 0 ? (
               <div className="p-12 text-center">
                 <FileText className="w-10 h-10 text-slate-300 mx-auto mb-3" />
@@ -225,6 +492,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
             ) : (
               <div className="divide-y divide-slate-100">
                 {filteredItems.map((item) => {
+                  const isSelected = selectedItemIds.includes(item.id);
                   const audit = runSeoAudit(item);
                   const title = item.data?.title || item.data?.name || 'Untitled Document';
                   const excerpt = item.data?.excerpt || item.data?.summary || item.data?.description || '';
@@ -233,42 +501,65 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                     <div
                       key={item.id}
                       onClick={() => onEditItem(item)}
-                      className="p-4 sm:p-5 hover:bg-slate-50/80 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 group"
+                      className={`p-4 sm:p-5 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 group ${
+                        isSelected
+                          ? 'bg-indigo-50/40 hover:bg-indigo-50/60 border-l-4 border-l-indigo-600'
+                          : 'hover:bg-slate-50/80'
+                      }`}
                     >
-                      <div className="space-y-1.5 max-w-xl">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full ${
-                              item.status === 'published'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : item.status === 'draft'
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                : 'bg-slate-100 text-slate-600 border border-slate-200'
-                            }`}
-                          >
-                            {item.status}
-                          </span>
-
-                          {item.seo?.focusKeyword && (
-                            <span className="text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded font-mono">
-                              kw: {item.seo.focusKeyword}
-                            </span>
+                      <div className="flex items-start gap-3 min-w-0 max-w-xl">
+                        {/* Checkbox */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleSelectItem(item.id);
+                          }}
+                          className="mt-0.5 p-0.5 text-slate-300 hover:text-indigo-600 cursor-pointer shrink-0 transition-colors"
+                          title={isSelected ? 'Deselect item' : 'Select item for batch operation'}
+                        >
+                          {isSelected ? (
+                            <CheckSquare className="w-4 h-4 text-indigo-600" />
+                          ) : (
+                            <Square className="w-4 h-4 text-slate-300 hover:text-slate-400" />
                           )}
+                        </button>
 
-                          <span className="text-[11px] text-slate-400 font-mono">
-                            /{currentCollection.slug}/{item.slug}
-                          </span>
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full ${
+                                item.status === 'published'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : item.status === 'draft'
+                                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+
+                            {item.seo?.focusKeyword && (
+                              <span className="text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded font-mono">
+                                kw: {item.seo.focusKeyword}
+                              </span>
+                            )}
+
+                            <span className="text-[11px] text-slate-400 font-mono">
+                              /{currentCollection.slug}/{item.slug}
+                            </span>
+                          </div>
+
+                          <h3 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors truncate">
+                            {title}
+                          </h3>
+
+                          {excerpt && (
+                            <p className="text-xs text-slate-500 line-clamp-1">
+                              {excerpt}
+                            </p>
+                          )}
                         </div>
-
-                        <h3 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors">
-                          {title}
-                        </h3>
-
-                        {excerpt && (
-                          <p className="text-xs text-slate-500 line-clamp-1">
-                            {excerpt}
-                          </p>
-                        )}
                       </div>
 
                       {/* Right side: SEO Score & Quick Actions */}
@@ -312,3 +603,4 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
     </div>
   );
 };
+
