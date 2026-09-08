@@ -1,0 +1,141 @@
+export type FieldType = 
+  | 'text' 
+  | 'textarea' 
+  | 'markdown' 
+  | 'number' 
+  | 'boolean' 
+  | 'date' 
+  | 'select' 
+  | 'image' 
+  | 'slug'
+  | 'json';
+
+export interface FieldDefinition {
+  id: string;
+  name: string;
+  key: string;
+  type: FieldType;
+  required?: boolean;
+  defaultValue?: any;
+  placeholder?: string;
+  options?: string[]; // for select
+  helpText?: string;
+  isTitleField?: boolean;
+}
+
+export interface CollectionSchema {
+  id: string;
+  name: string;
+  slug: string; // e.g. "articles", "products"
+  description: string;
+  icon: string;
+  fields: FieldDefinition[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ContentStatus = 'draft' | 'published' | 'archived';
+
+export interface SeoMetadata {
+  metaTitle: string;
+  metaDescription: string;
+  focusKeyword: string;
+  canonicalUrl?: string;
+  ogImage?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  robots?: string; // e.g. "index, follow" | "noindex, follow"
+  schemaType?: 'Article' | 'BlogPosting' | 'Product' | 'WebPage' | 'FAQPage';
+  schemaJsonLd?: string;
+}
+
+export interface ContentItem {
+  id: string;
+  collectionSlug: string;
+  status: ContentStatus;
+  slug: string;
+  data: Record<string, any>;
+  seo: SeoMetadata;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt?: string;
+}
+
+export interface SeoAuditResult {
+  score: number; // 0 - 100
+  checks: {
+    id: string;
+    label: string;
+    passed: boolean;
+    status: 'good' | 'warning' | 'bad';
+    message: string;
+  }[];
+}
+
+export interface ApiResponse<T = any> {
+  success: boolean;
+  data?: T;
+  meta?: {
+    total?: number;
+    limit?: number;
+    page?: number;
+    collection?: string;
+  };
+  error?: string;
+}
+
+export type WebhookEvent = 'content.create' | 'content.update' | 'content.delete';
+
+export interface WebhookSubscription {
+  id: string;
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  collections: string[]; // ['*'] for all, or specific slugs ['articles', 'products']
+  secret?: string; // Optional HMAC-SHA256 signing secret
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastDeliveryStatus?: 'success' | 'failed' | 'idle';
+  lastDeliveryStatusCode?: number;
+  lastDeliveryAt?: string;
+}
+
+export interface WebhookDeliveryLog {
+  id: string;
+  webhookId: string;
+  webhookName: string;
+  event: WebhookEvent | 'test.ping';
+  url: string;
+  collection: string;
+  status: 'success' | 'failed';
+  statusCode?: number;
+  durationMs: number;
+  payload: Record<string, any>;
+  responseBody?: string;
+  error?: string;
+  signature?: string;
+  timestamp: string;
+}
+
+export type UserRole = 'Admin' | 'Editor' | 'Viewer';
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  avatar: string;
+  title: string;
+  bio?: string;
+}
+
+export interface RolePermissions {
+  canManageCollections: boolean;
+  canDeleteCollections: boolean;
+  canManageWebhooks: boolean;
+  canWriteContent: boolean;
+  canDeleteContent: boolean;
+  canUseAiOptimization: boolean;
+  isReadOnly: boolean;
+}
