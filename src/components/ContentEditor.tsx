@@ -17,7 +17,9 @@ import {
   RefreshCw,
   ExternalLink,
   Image as ImageIcon,
-  Lock
+  Lock,
+  Wand2,
+  SlidersHorizontal
 } from 'lucide-react';
 import { CollectionSchema, ContentItem, ContentStatus, SeoMetadata, MediaAsset } from '../types';
 import { runSeoAudit } from '../utils/seoAuditor';
@@ -63,6 +65,33 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   const [markdownPreview, setMarkdownPreview] = useState(false);
   const [copied, setCopied] = useState(false);
   const [mediaPickerFieldKey, setMediaPickerFieldKey] = useState<string | null>(null);
+
+  // AI Content Generator State (Draft, Summary, SEO)
+  const [aiDraftLoading, setAiDraftLoading] = useState(false);
+  const [aiGeneratingTarget, setAiGeneratingTarget] = useState<'all' | 'draft' | 'summary' | 'seo' | null>(null);
+  const [aiTone, setAiTone] = useState<'engaging' | 'professional' | 'technical' | 'casual'>('engaging');
+  const [showAiSettings, setShowAiSettings] = useState(false);
+  const [aiFeedbackToast, setAiFeedbackToast] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
+  const [generatedResultModal, setGeneratedResultModal] = useState<{
+    target: 'all' | 'draft' | 'summary' | 'seo';
+    title: string;
+    content?: string;
+    excerpt?: string;
+    seo?: {
+      metaTitle?: string;
+      metaDescription?: string;
+      focusKeyword?: string;
+      schemaType?: string;
+      schemaJsonLd?: string;
+    };
+    readTime?: number;
+    keyTakeaways?: string[];
+    source?: string;
+    applyDraft: boolean;
+    applySummary: boolean;
+    applySeo: boolean;
+    applySlug: boolean;
+  } | null>(null);
 
   // Sync title to slug if new
   const handleFieldChange = (key: string, value: any) => {
@@ -130,6 +159,136 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     } finally {
       setAiLoading(false);
     }
+  };
+
+  // Helper to extract content title
+  const currentTitle = String(formData.title || formData.name || '').trim();
+
+  // Unified AI Content Generator (Gemini 3.8 Flash)
+  const handleGenerateAiContent = async (target: 'all' | 'draft' | 'summary' | 'seo') => {
+    if (!permissions.canWriteContent) {
+      setShowRoleModal(true);
+      return;
+    }
+
+    if (!currentTitle) {
+      setAiFeedbackToast({
+        text: 'Please enter a content title or headline first to generate AI drafts or summaries.',
+        type: 'info'
+      });
+      return;
+    }
+
+    setAiDraftLoading(true);
+    setAiGeneratingTarget(target);
+    setAiFeedbackToast(null);
+
+    try {
+      const res = await fetch('/api/ai/generate-content', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-role': role
+        },
+        body: JSON.stringify({
+          title: currentTitle,
+          collectionSlug: collection.slug,
+          type: target,
+          tone: aiTone,
+          focusKeyword: seo.focusKeyword,
+          category: formData.category || collection.name
+        })
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to generate AI content');
+      }
+
+      setGeneratedResultModal({
+        target,
+        title: currentTitle,
+        content: json.data?.content,
+        excerpt: json.data?.excerpt,
+        seo: json.data?.seo,
+        readTime: json.data?.readTime,
+        keyTakeaways: json.data?.keyTakeaways,
+        source: json.source,
+        applyDraft: target === 'all' || target === 'draft',
+        applySummary: target === 'all' || target === 'summary',
+        applySeo: target === 'all' || target === 'seo',
+        applySlug: !slug || slug === 'untitled' || slug.startsWith('new-')
+      });
+    } catch (err: any) {
+      console.error('AI Generation error:', err);
+      setAiFeedbackToast({
+        text: `AI Generation error: ${err.message || 'Please check backend logs'}`,
+        type: 'error'
+      });
+    } finally {
+      setAiDraftLoading(false);
+      setAiGeneratingTarget(null);
+    }
+  };
+
+  // Apply selected items from AI generation
+  const handleApplyGeneratedContent = (mode: 'replace' | 'append' = 'replace') => {
+    if (!generatedResultModal) return;
+
+    const updates: Record<string, any> = {};
+
+    // 1. Article Draft / Markdown Content
+    if (generatedResultModal.applyDraft && generatedResultModal.content) {
+      const contentField = collection.fields.find(f => f.type === 'markdown' || f.key === 'content' || f.key === 'description');
+      const contentKey = contentField?.key || 'content';
+      const existingText = formData[contentKey] || '';
+      updates[contentKey] = mode === 'append' && existingText ? `${existingText}\n\n${generatedResultModal.content}` : generatedResultModal.content;
+
+      if (generatedResultModal.readTime && collection.fields.some(f => f.key === 'readTime')) {
+        updates['readTime'] = generatedResultModal.readTime;
+      }
+    }
+
+    // 2. Summary / Excerpt
+    if (generatedResultModal.applySummary && generatedResultModal.excerpt) {
+      const summaryField = collection.fields.find(f => f.key === 'excerpt' || f.key === 'summary' || f.key === 'shortSummary' || f.key === 'shortDescription');
+      const summaryKey = summaryField?.key || 'excerpt';
+      updates[summaryKey] = generatedResultModal.excerpt;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      setFormData(prev => ({ ...prev, ...updates }));
+    }
+
+    // 3. SEO Meta
+    if (generatedResultModal.applySeo && generatedResultModal.seo) {
+      setSeo(prev => ({
+        ...prev,
+        metaTitle: generatedResultModal.seo?.metaTitle || prev.metaTitle,
+        metaDescription: generatedResultModal.seo?.metaDescription || prev.metaDescription,
+        focusKeyword: generatedResultModal.seo?.focusKeyword || prev.focusKeyword,
+        schemaType: (generatedResultModal.seo?.schemaType as any) || prev.schemaType,
+        schemaJsonLd: generatedResultModal.seo?.schemaJsonLd || prev.schemaJsonLd
+      }));
+    }
+
+    // 4. Slug
+    if (generatedResultModal.applySlug && (!slug || slug === 'untitled' || slug.startsWith('new-'))) {
+      const cleanSlug = generatedResultModal.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+      setSlug(cleanSlug);
+    }
+
+    const appliedSummary: string[] = [];
+    if (generatedResultModal.applyDraft) appliedSummary.push('Article Draft');
+    if (generatedResultModal.applySummary) appliedSummary.push('Summary');
+    if (generatedResultModal.applySeo) appliedSummary.push('SEO Description');
+
+    setAiFeedbackToast({
+      text: `Successfully applied ${appliedSummary.join(', ')} to your document!`,
+      type: 'success'
+    });
+
+    setGeneratedResultModal(null);
   };
 
   const handleSave = async () => {
@@ -327,6 +486,130 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         {activeTab === 'content' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2 space-y-6">
+              {/* Feedback Toast */}
+              {aiFeedbackToast && (
+                <div
+                  className={`p-3.5 rounded-xl text-xs flex items-center justify-between border ${
+                    aiFeedbackToast.type === 'success'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : aiFeedbackToast.type === 'error'
+                      ? 'bg-rose-50 text-rose-800 border-rose-200'
+                      : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span className="font-medium">{aiFeedbackToast.text}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAiFeedbackToast(null)}
+                    className="text-slate-400 hover:text-slate-700 font-bold ml-2 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              {/* AI Content Studio & Draft Generator Card */}
+              <div className="bg-gradient-to-br from-indigo-50/90 via-purple-50/60 to-white rounded-2xl border border-indigo-200/80 p-5 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-start sm:items-center justify-between gap-3 border-b border-indigo-100 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+                      <Wand2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-xs font-bold text-slate-900">Gemini AI Editorial Assistant</h3>
+                        <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-mono text-[10px] font-semibold">
+                          gemini-3.8-flash
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Generate comprehensive article drafts, summaries, or SEO metadata based on your content title.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Tone selector toggle */}
+                  <div className="flex items-center gap-1.5 bg-white border border-indigo-200/80 rounded-lg p-1 text-[11px]">
+                    <span className="text-slate-400 px-1 font-medium">Tone:</span>
+                    {(['engaging', 'professional', 'technical', 'casual'] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setAiTone(t)}
+                        className={`capitalize px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                          aiTone === t
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Title context indicator */}
+                <div className="bg-white/80 border border-indigo-100 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Target Title:</span>
+                    <span className="text-xs font-semibold text-slate-800 truncate">
+                      {currentTitle ? `"${currentTitle}"` : <span className="italic text-slate-400">No title entered yet — type a title below first</span>}
+                    </span>
+                  </div>
+                  {currentTitle && (
+                    <span className="text-[10px] text-emerald-600 font-medium bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                      ✓ Ready to generate
+                    </span>
+                  )}
+                </div>
+
+                {/* Action Buttons Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateAiContent('all')}
+                    disabled={aiDraftLoading}
+                    className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-xs font-semibold shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 ${aiGeneratingTarget === 'all' ? 'animate-spin' : ''}`} />
+                    <span>{aiGeneratingTarget === 'all' ? 'Generating All...' : 'Auto-Fill All'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateAiContent('draft')}
+                    disabled={aiDraftLoading}
+                    className="flex items-center justify-center gap-2 bg-white hover:bg-indigo-50/80 text-indigo-700 border border-indigo-200 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <FileText className={`w-3.5 h-3.5 ${aiGeneratingTarget === 'draft' ? 'animate-spin' : ''}`} />
+                    <span>{aiGeneratingTarget === 'draft' ? 'Writing Draft...' : 'Draft Article'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateAiContent('summary')}
+                    disabled={aiDraftLoading}
+                    className="flex items-center justify-center gap-2 bg-white hover:bg-indigo-50/80 text-indigo-700 border border-indigo-200 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 ${aiGeneratingTarget === 'summary' ? 'animate-spin' : ''}`} />
+                    <span>{aiGeneratingTarget === 'summary' ? 'Summarizing...' : 'Generate Summary'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateAiContent('seo')}
+                    disabled={aiDraftLoading}
+                    className="flex items-center justify-center gap-2 bg-white hover:bg-indigo-50/80 text-indigo-700 border border-indigo-200 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <Globe className={`w-3.5 h-3.5 ${aiGeneratingTarget === 'seo' ? 'animate-spin' : ''}`} />
+                    <span>{aiGeneratingTarget === 'seo' ? 'Optimizing...' : 'Generate SEO'}</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Dynamic Field Form */}
               {collection.fields.map((field) => {
                 const val = formData[field.key] ?? field.defaultValue ?? '';
@@ -339,14 +622,26 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                           <span>{field.name}</span>
                           {field.required && <span className="text-rose-500">*</span>}
                         </label>
-                        <button
-                          type="button"
-                          onClick={() => setMarkdownPreview(!markdownPreview)}
-                          className="flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-700 font-medium px-2 py-1 rounded bg-indigo-50"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>{markdownPreview ? 'Edit Markdown' : 'Preview'}</span>
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateAiContent('draft')}
+                            disabled={aiDraftLoading}
+                            className="flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-700 font-semibold px-2.5 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 transition-colors cursor-pointer disabled:opacity-50"
+                            title="Generate a markdown draft from the article title"
+                          >
+                            <Sparkles className={`w-3 h-3 ${aiGeneratingTarget === 'draft' ? 'animate-spin' : ''}`} />
+                            <span>AI Draft</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMarkdownPreview(!markdownPreview)}
+                            className="flex items-center gap-1 text-xs text-slate-600 hover:text-slate-800 font-medium px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{markdownPreview ? 'Edit Markdown' : 'Preview'}</span>
+                          </button>
+                        </div>
                       </div>
 
                       {markdownPreview ? (
@@ -368,12 +663,27 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                 }
 
                 if (field.type === 'textarea') {
+                  const isSummaryField = ['excerpt', 'summary', 'shortSummary', 'shortDescription'].includes(field.key);
                   return (
                     <div key={field.id} className="bg-white p-5 rounded-xl border border-slate-200">
-                      <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-2">
-                        <span>{field.name}</span>
-                        {field.required && <span className="text-rose-500">*</span>}
-                      </label>
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <span>{field.name}</span>
+                          {field.required && <span className="text-rose-500">*</span>}
+                        </label>
+                        {isSummaryField && (
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateAiContent('summary')}
+                            disabled={aiDraftLoading}
+                            className="flex items-center gap-1 text-[11px] text-indigo-600 hover:text-indigo-700 font-semibold px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 transition-colors cursor-pointer disabled:opacity-50"
+                            title="Generate 2-sentence summary hook with AI"
+                          >
+                            <Sparkles className={`w-3 h-3 ${aiGeneratingTarget === 'summary' ? 'animate-spin' : ''}`} />
+                            <span>AI Summary</span>
+                          </button>
+                        )}
+                      </div>
                       <textarea
                         rows={3}
                         value={val}
@@ -474,12 +784,32 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                 }
 
                 // Default string / number / slug
+                const isTitle = field.isTitleField || field.key === 'title' || field.key === 'name';
                 return (
                   <div key={field.id} className="bg-white p-5 rounded-xl border border-slate-200">
-                    <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-2">
-                      <span>{field.name}</span>
-                      {field.required && <span className="text-rose-500">*</span>}
-                    </label>
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <span>{field.name}</span>
+                        {field.required && <span className="text-rose-500">*</span>}
+                        {isTitle && (
+                          <span className="text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-medium">
+                            AI Anchor
+                          </span>
+                        )}
+                      </label>
+                      {isTitle && (
+                        <button
+                          type="button"
+                          onClick={() => handleGenerateAiContent('all')}
+                          disabled={aiDraftLoading || !String(val).trim()}
+                          className="flex items-center gap-1 text-[11px] text-indigo-600 hover:text-indigo-700 font-semibold px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 transition-colors cursor-pointer disabled:opacity-40"
+                          title="Auto-fill Draft, Summary, and SEO from this title"
+                        >
+                          <Sparkles className={`w-3 h-3 ${aiGeneratingTarget === 'all' ? 'animate-spin' : ''}`} />
+                          <span>AI Auto-Fill All</span>
+                        </button>
+                      )}
+                    </div>
                     <input
                       type={field.type === 'number' ? 'number' : 'text'}
                       value={val}
@@ -819,6 +1149,166 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
           </div>
         )}
       </div>
+
+      {/* AI Generation Review & Apply Modal */}
+      {generatedResultModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-indigo-50/80 via-purple-50/40 to-white">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">Review & Apply AI Content</h3>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono text-[10px] font-semibold">
+                      {generatedResultModal.source === 'gemini_ai' ? 'Gemini 3.8 Flash' : 'Smart Fallback Engine'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Generated for: <span className="font-semibold text-slate-800">&quot;{generatedResultModal.title}&quot;</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGeneratedResultModal(null)}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Scrollable Content */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+              {/* 1. Article Draft Preview */}
+              {generatedResultModal.content && (
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="bg-slate-50 p-3 border-b border-slate-200 flex items-center justify-between">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={generatedResultModal.applyDraft}
+                        onChange={(e) => setGeneratedResultModal({ ...generatedResultModal, applyDraft: e.target.checked })}
+                        className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
+                      />
+                      <span>Apply Article Draft (Markdown)</span>
+                    </label>
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 font-mono">
+                      <span>{generatedResultModal.content.split(/\s+/).length} words</span>
+                      <span>•</span>
+                      <span>~{generatedResultModal.readTime || 4} min read</span>
+                    </div>
+                  </div>
+                  <div className="p-4 max-h-56 overflow-y-auto bg-slate-950 text-slate-200 text-xs font-mono leading-relaxed whitespace-pre-wrap">
+                    {generatedResultModal.content}
+                  </div>
+                </div>
+              )}
+
+              {/* 2. Summary / Excerpt Preview */}
+              {generatedResultModal.excerpt && (
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="bg-slate-50 p-3 border-b border-slate-200 flex items-center justify-between">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={generatedResultModal.applySummary}
+                        onChange={(e) => setGeneratedResultModal({ ...generatedResultModal, applySummary: e.target.checked })}
+                        className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
+                      />
+                      <span>Apply Summary / Excerpt</span>
+                    </label>
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      {generatedResultModal.excerpt.length} chars
+                    </span>
+                  </div>
+                  <div className="p-3.5 bg-slate-50/50 text-xs text-slate-700 leading-relaxed">
+                    {generatedResultModal.excerpt}
+                  </div>
+                </div>
+              )}
+
+              {/* 3. SEO Meta Preview */}
+              {generatedResultModal.seo && (
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="bg-slate-50 p-3 border-b border-slate-200 flex items-center justify-between">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={generatedResultModal.applySeo}
+                        onChange={(e) => setGeneratedResultModal({ ...generatedResultModal, applySeo: e.target.checked })}
+                        className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
+                      />
+                      <span>Apply SEO Title, Meta Description & Keywords</span>
+                    </label>
+                    {generatedResultModal.seo.focusKeyword && (
+                      <span className="text-[10px] bg-indigo-50 text-indigo-700 font-mono px-2 py-0.5 rounded border border-indigo-200">
+                        keyword: {generatedResultModal.seo.focusKeyword}
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-3.5 space-y-2 bg-white">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Meta Title:</span>
+                      <div className="text-xs font-semibold text-blue-700">{generatedResultModal.seo.metaTitle}</div>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Meta Description:</span>
+                      <div className="text-xs text-slate-600 leading-relaxed">{generatedResultModal.seo.metaDescription}</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Key Takeaways preview if present */}
+              {generatedResultModal.keyTakeaways && generatedResultModal.keyTakeaways.length > 0 && (
+                <div className="bg-indigo-50/50 rounded-xl p-3.5 border border-indigo-100 text-xs">
+                  <span className="font-bold text-indigo-950 block mb-1.5">Editorial Highlights:</span>
+                  <ul className="list-disc pl-4 space-y-1 text-indigo-900">
+                    {generatedResultModal.keyTakeaways.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div className="p-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setGeneratedResultModal(null)}
+                className="px-4 py-2 text-xs text-slate-600 hover:bg-slate-200/70 rounded-lg font-medium cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+
+              <div className="flex items-center gap-2">
+                {generatedResultModal.content && (
+                  <button
+                    type="button"
+                    onClick={() => handleApplyGeneratedContent('append')}
+                    className="px-3.5 py-2 text-xs text-indigo-700 hover:bg-indigo-100/60 bg-white border border-indigo-200 rounded-lg font-semibold cursor-pointer transition-colors"
+                  >
+                    Append to Existing Content
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleApplyGeneratedContent('replace')}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-xs cursor-pointer transition-colors"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Apply Selected Changes</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Media DAM Picker Modal */}
       {mediaPickerFieldKey && (

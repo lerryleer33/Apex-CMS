@@ -149,7 +149,7 @@ async function startServer() {
   });
 
   app.post('/api/collections', requireRole(['Admin']), (req, res) => {
-    const { name, slug, description, icon, fields } = req.body;
+    const { name, slug, description, icon, fields, seedItems } = req.body;
     if (!name || !slug) {
       return res.status(400).json({ success: false, error: 'Name and slug are required' });
     }
@@ -174,7 +174,12 @@ async function startServer() {
     };
 
     collections.push(newCollection);
-    res.status(201).json({ success: true, data: newCollection });
+
+    if (Array.isArray(seedItems) && seedItems.length > 0) {
+      contentItems.unshift(...seedItems);
+    }
+
+    res.status(201).json({ success: true, data: newCollection, seededCount: seedItems?.length || 0 });
   });
 
   app.put('/api/collections/:id', requireRole(['Admin']), (req, res) => {

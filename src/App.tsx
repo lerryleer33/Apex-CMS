@@ -228,7 +228,7 @@ export default function App() {
   };
 
   // Create collection
-  const handleCreateCollection = async (collectionData: Partial<CollectionSchema>) => {
+  const handleCreateCollection = async (collectionData: Partial<CollectionSchema> & { seedItems?: ContentItem[] }) => {
     try {
       const res = await fetch('/api/collections', {
         method: 'POST',
@@ -238,6 +238,9 @@ export default function App() {
       const resData = await res.json();
       if (resData.success && resData.data) {
         setCollections(prev => [...prev, resData.data]);
+        if (Array.isArray(collectionData.seedItems) && collectionData.seedItems.length > 0) {
+          setItems(prev => [...collectionData.seedItems!, ...prev]);
+        }
         setSelectedColSlug(resData.data.slug);
         return;
       }
@@ -256,6 +259,9 @@ export default function App() {
       updatedAt: new Date().toISOString()
     };
     setCollections(prev => [...prev, newCol]);
+    if (Array.isArray(collectionData.seedItems) && collectionData.seedItems.length > 0) {
+      setItems(prev => [...collectionData.seedItems!, ...prev]);
+    }
     setSelectedColSlug(newCol.slug);
   };
 
