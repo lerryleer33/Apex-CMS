@@ -78,7 +78,7 @@ All data lives in an **in-memory store** (`cms-go/internal/store`) seeded from e
 | Layer | Technology |
 |---|---|
 | Backend | Go 1.23+, [Gin](https://github.com/gin-gonic/gin) |
-| Frontend | React 19, TypeScript (zero `any`), Vite 6, Tailwind CSS 4 |
+| Frontend | React 19, TypeScript 7 (zero `any`), Vite 8, Tailwind CSS 4 |
 | Animation | Motion (Framer Motion) |
 | Icons | lucide-react |
 | AI | Google Gemini (`GEMINI_API_KEY`, optional) |
