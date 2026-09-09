@@ -1,0 +1,380 @@
+# Modern Headless CMS
+
+A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 + TypeScript** frontend. Dynamic collections, a template library, a Directus-style REST content API with per-key rate limiting, webhook delivery with HMAC signing, a media/DAM library, an SEO suite, and role-based access control — all in a single deployable binary.
+
+> ⚠️ **Development/demo status.** The API currently trusts a client-supplied role header and stores data in memory. See [Roadmap & Known Limitations](#roadmap--known-limitations) before using it for anything sensitive.
+
+---
+
+## Table of Contents
+
+- [Features](#features)
+- [Architecture](#architecture)
+- [Tech Stack](#tech-stack)
+- [Quick Start](#quick-start)
+- [API Reference](#api-reference)
+- [RBAC Roles](#rbac-roles)
+- [API Keys & Rate Limiting](#api-keys--rate-limiting)
+- [Webhooks](#webhooks)
+- [AI Features](#ai-features)
+- [SEO Suite](#seo-suite)
+- [Project Structure](#project-structure)
+- [Environment Variables](#environment-variables)
+- [Roadmap & Known Limitations](#roadmap--known-limitations)
+
+---
+
+## Features
+
+### Content Management
+- **Dynamic collections** — define schemas at runtime with 10 field types (text, textarea, markdown, number, boolean, date, select, image, slug, JSON), defaults, placeholders, and validation hints
+- **Directus-style REST API** — filtering by status, full-text search, sorting on any field, pagination, and sparse fieldsets (`?fields=title,seo`)
+- **Batch operations** — bulk status updates and atomic bulk deletes with a single request
+- **Template library** — ready-made collection blueprints (blog, products, docs, events) with seed content, one-click install
+- **Draft → published → archived** workflow with automatic `publishedAt` timestamping
+
+### API Infrastructure
+- **Per-key rate limiting** — independent minute/hour/day windows per API key, collection-level scoping, breach counting, a live quota simulator, and standard `X-RateLimit-*` / `Retry-After` response headers
+- **Webhooks** — subscribe endpoints to `content.create` / `content.update` / `content.delete` events filtered by collection; deliveries are signed with **HMAC-SHA256** (`X-CMS-Signature-256`), timeout-guarded, and fully logged (last 100 deliveries)
+- **Built-in mock receiver** — test webhook wiring instantly without an external endpoint
+
+### Media & SEO
+- **Media library (DAM)** — upload via drag-and-drop or URL, folders, tagging, aspect-ratio detection, missing-alt-text auditing, and WebP conversion with savings estimates
+- **SEO hub** — live SEO audit scoring, Google SERP preview, `sitemap.xml` and `robots.txt` generation, per-item JSON-LD structured data
+
+### Platform
+- **RBAC** — Admin / Editor / Viewer roles enforced on both client and server
+- **AI assistance** — Gemini-powered SEO metadata, content drafting, and media alt-text; every AI feature falls back to a rule-based generator when no API key is configured
+- **Single binary deployment** — the Go server serves the built SPA and the full API from one process
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────┐
+│  Production (one process)                           │
+│                                                     │
+│  cms-server (Go binary, port 3000)                  │
+│  ├── /api/*        REST API (Gin router)            │
+│  ├── /assets/*     built frontend (dist/)           │
+│  └── /*            SPA fallback (index.html)        │
+└─────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────┐
+│  Development (two processes)                        │
+│                                                     │
+│  Vite dev server (5173)  ──proxy /api──▶  cms-go    │
+│  HMR + fast refresh                        :3000    │
+└─────────────────────────────────────────────────────┘
+```
+
+All data lives in an **in-memory store** (`cms-go/internal/store`) seeded from embedded JSON. Dynamic content fields are stored as raw JSON (`json.RawMessage`), so the API accepts the same free-form payloads the React editor produces.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Go 1.23+, [Gin](https://github.com/gin-gonic/gin) |
+| Frontend | React 19, TypeScript (zero `any`), Vite 6, Tailwind CSS 4 |
+| Animation | Motion (Framer Motion) |
+| Icons | lucide-react |
+| AI | Google Gemini (`GEMINI_API_KEY`, optional) |
+
+---
+
+## Quick Start
+
+### Prerequisites
+- Go ≥ 1.23
+- Node.js ≥ 20
+
+### 1. Development (hot reload)
+
+```bash
+# Terminal 1 — Go API on :3000
+npm run server:dev          # or: cd cms-go && go run .
+
+# Terminal 2 — Vite dev server on :5173 (proxies /api → :3000)
+npm run dev
+```
+
+Open http://localhost:5173.
+
+### 2. Production (single binary)
+
+```bash
+npm run build               # builds the SPA into dist/
+npm run server:build        # compiles cms-go/cms-server
+npm run server:start        # serves API + SPA on :3000
+```
+
+Open http://localhost:3000.
+
+### 3. Optional: enable AI features
+
+```bash
+export GEMINI_API_KEY="your-key"
+```
+
+Without a key, all AI endpoints return deterministic rule-based results instead of erroring.
+
+---
+
+## API Reference
+
+Base URL: `http://localhost:3000/api`
+
+| Method | Endpoint | Role | Description |
+|---|---|---|---|
+| GET | `/health` | — | Health check + capability flags |
+| GET | `/auth/me` | — | Current role & permission set |
+| GET | `/collections` | — | List collection schemas |
+| POST | `/collections` | Admin | Create a collection (optionally with `seedItems`) |
+| PUT | `/collections/:id` | Admin | Update a collection |
+| DELETE | `/collections/:id` | Admin | Delete a collection **and its content** |
+| GET | `/content/:collection` | —¹ | List items — `?status=&search=&sort=&page=&limit=&fields=` |
+| GET | `/content/:collection/:idOrSlug` | —¹ | Fetch a single item |
+| POST | `/content/:collection` | Editor+ | Create an item |
+| PUT | `/content/:collection/:id` | Editor+ | Update an item (deep-merges `data` and `seo`) |
+| DELETE | `/content/:collection/:id` | Editor+ | Delete an item |
+| POST | `/content/batch/status` | Editor+ | Bulk status update `{ ids, status }` |
+| POST | `/content/batch/delete` | Editor+ | Bulk delete `{ ids }` |
+| POST | `/content-batch/*` | Editor+ | Legacy aliases for the batch endpoints |
+| GET | `/webhooks` | — | List webhook subscriptions |
+| POST | `/webhooks` | Admin | Register a webhook |
+| PUT | `/webhooks/:id` | Admin | Update a webhook |
+| DELETE | `/webhooks/:id` | Admin | Delete a webhook |
+| POST | `/webhooks/:id/test` | Admin | Send a signed test ping (synchronous) |
+| GET | `/webhooks/deliveries` | — | Recent delivery logs (last 100) |
+| DELETE | `/webhooks/deliveries` | Admin | Clear delivery logs |
+| POST | `/webhooks/mock-receiver` | — | Built-in test receiver |
+| GET | `/rate-limits/keys` | — | List API keys + live usage |
+| POST | `/rate-limits/keys` | Admin | Issue a new API key |
+| PUT | `/rate-limits/keys/:id` | Admin | Update limits/settings |
+| DELETE | `/rate-limits/keys/:id` | Admin | Revoke a key |
+| POST | `/rate-limits/keys/:id/reset` | Admin | Reset quota windows |
+| POST | `/rate-limits/simulate` | — | Replay N requests against a key to preview 429s |
+| GET | `/media` | — | List assets — `?search=&folder=&format=&seoAudit=&sortBy=` |
+| POST | `/media` | Editor+ | Register an asset |
+| PUT | `/media/:id` | Editor+ | Update title/alt/caption/folder/tags |
+| DELETE | `/media/:id` | Editor+ | Delete an asset |
+| POST | `/media/:id/convert-webp` | Editor+ | Mark/replace asset as WebP |
+| POST | `/media/ai-alt-text` | Editor+ | Generate alt text (AI or rule-based) |
+| GET | `/seo/sitemap.xml` | — | Sitemap of published, indexable items |
+| GET | `/seo/robots.txt` | — | robots.txt with sitemap pointer |
+| POST | `/ai/seo-optimize` | Editor+ | Generate SEO metadata for content |
+| POST | `/ai/generate-content` | Editor+ | Generate article draft/summary/SEO |
+
+¹ Public content reads accept an optional API key (`x-api-key` header, `?apiKey=` query, or `Authorization: Bearer`). When a key is present, rate limiting and collection scoping are enforced.
+
+### Example
+
+```bash
+# List published articles, newest first, sparse fields
+curl "http://localhost:3000/api/content/articles?status=published&sort=createdAt:desc&fields=title,excerpt,seo&limit=10"
+
+# Create an item (fires content.create webhooks)
+curl -X POST http://localhost:3000/api/content/articles \
+  -H "Content-Type: application/json" \
+  -H "x-user-role: Editor" \
+  -d '{"data": {"title": "Hello Go", "excerpt": "First post"}, "status": "published"}'
+
+# Batch publish
+curl -X POST http://localhost:3000/api/content/batch/status \
+  -H "Content-Type: application/json" \
+  -H "x-user-role: Admin" \
+  -d '{"ids": ["art_1", "art_2"], "status": "published"}'
+```
+
+All responses share a consistent envelope:
+
+```json
+{ "success": true, "data": ..., "meta": { "total": 1, "page": 1, "limit": 50, "pageCount": 1 } }
+```
+
+Errors: `{ "success": false, "error": "..." }` with proper HTTP status codes (400, 401, 403, 404, 409, 429, 502).
+
+---
+
+## RBAC Roles
+
+The role is resolved server-side per request from the `x-user-role` header (fallback: `Authorization` header; **default: Admin**). The frontend injects it automatically via `authFetch` and hides UI the active role cannot use.
+
+| Capability | Admin | Editor | Viewer |
+|---|---|---|---|
+| Read all content & settings | ✅ | ✅ | ✅ |
+| Create / edit / delete content | ✅ | ✅ | ❌ |
+| Batch operations | ✅ | ✅ | ❌ |
+| Media management | ✅ | ✅ | ❌ |
+| AI generation | ✅ | ✅ | ❌ |
+| Manage collections (schema) | ✅ | ❌ | ❌ |
+| Manage webhooks | ✅ | ❌ | ❌ |
+| Issue / revoke API keys | ✅ | ❌ | ❌ |
+
+```bash
+# Simulate a Viewer hitting an Admin-only route
+curl -X POST http://localhost:3000/api/collections \
+  -H "Content-Type: application/json" \
+  -H "x-user-role: Viewer" \
+  -d '{"name": "X", "slug": "x"}'
+# → 403 { "error": "Forbidden: Action requires Admin privileges. ..." }
+```
+
+---
+
+## API Keys & Rate Limiting
+
+Keys are prefixed by environment: `cms_live_*` (production) or `cms_test_*` (otherwise).
+
+Each key carries independent **minute / hour / day** request windows plus:
+
+- **Collection scope** — `["*"]` or an explicit allowlist; out-of-scope reads return `403`
+- **Breach counting** — every 429 increments the key's breach counter (visible in the UI)
+- **Lazy window resets** — counters reset automatically when their window elapses
+
+Responses on key-authenticated content reads include standard headers:
+
+```
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 117
+X-RateLimit-Reset: 2026-09-09T18:12:32Z
+Retry-After: 12          # only on 429
+```
+
+Use the **Rate Limits Studio** in the UI (or `POST /api/rate-limits/simulate`) to burst-test a key and watch 429 behavior live.
+
+---
+
+## Webhooks
+
+### Subscribing
+
+Register a webhook with an optional signing secret and event/collection filters:
+
+```bash
+curl -X POST http://localhost:3000/api/webhooks \
+  -H "Content-Type: application/json" \
+  -H "x-user-role: Admin" \
+  -d '{
+    "name": "Next.js ISR Revalidator",
+    "url": "https://mysite.com/api/revalidate",
+    "events": ["content.create", "content.update"],
+    "collections": ["articles"],
+    "secret": "whsec_my_shared_secret"
+  }'
+```
+
+### Payload
+
+```json
+{
+  "event": "content.create",
+  "timestamp": "2026-09-10T01:03:57Z",
+  "collection": "articles",
+  "data": { "id": "item_...", "slug": "hello-go", "data": { "title": "Hello Go" }, "...": "..." }
+}
+```
+
+### Verifying signatures
+
+Compute HMAC-SHA256 of the **raw request body** with your secret and compare it to `X-CMS-Signature-256`:
+
+```js
+const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+if (req.headers['x-cms-signature-256'] !== expected) return res.status(401).end();
+```
+
+Delivery metadata also arrives via `X-CMS-Event` and `X-CMS-Delivery` headers. Every attempt (success or failure, with status code, duration, and truncated response body) is recorded in `GET /api/webhooks/deliveries`.
+
+Relative URLs (e.g. `/api/webhooks/mock-receiver`) are resolved against the server itself — great for instant sandbox testing.
+
+---
+
+## AI Features
+
+All AI endpoints follow the same contract:
+
+- **With `GEMINI_API_KEY`** — content is sent to Gemini with a strict JSON response schema
+- **Without the key** — a deterministic rule-based generator produces sensible metadata/drafts, tagged `source: "smart_fallback"`
+- **On API failure** — graceful fallback, tagged `source: "fallback_on_error"`, so editorial work is never blocked
+
+| Endpoint | Generates |
+|---|---|
+| `POST /api/ai/seo-optimize` | Meta title (50–60 chars), meta description (120–155), focus keyword, JSON-LD, recommendations |
+| `POST /api/ai/generate-content` | Full markdown draft, excerpt, SEO meta, read time, key takeaways |
+| `POST /api/media/ai-alt-text` | WCAG-conscious alt text, editorial caption, tags, SEO advice |
+
+---
+
+## SEO Suite
+
+- **Live audit scoring** (0–100) in the editor — title/meta lengths, keyword presence, slug hygiene, robots directives
+- **Google SERP preview** — pixel-faithful search-result rendering with fallbacks to content fields
+- **`GET /api/seo/sitemap.xml`** — all published items; honors `noindex` in robots metadata, canonical URLs, and a `0.9` priority boost for featured content. Set `APP_URL` for absolute canonical links.
+- **`GET /api/seo/robots.txt`** — sensible defaults with a sitemap pointer
+
+---
+
+## Project Structure
+
+```
+.
+├── cms-go/                        # Go backend (module: moderncms)
+│   ├── main.go                    # Router wiring, CORS, static serving
+│   └── internal/
+│       ├── store/                 # Domain types + in-memory store
+│       │   └── seed/              # Embedded seed data (JSON)
+│       ├── middleware/            # RBAC role resolution & enforcement
+│       ├── ratelimit/             # Tiered window limiter
+│       ├── webhook/               # Signed delivery & dispatch
+│       └── handlers/              # HTTP handlers by domain
+│           ├── system.go          #   health, auth/me, collections
+│           ├── content.go         #   content CRUD + batch
+│           ├── webhooks.go        #   webhook CRUD, test ping, logs
+│           ├── ratelimits.go      #   API key management + simulator
+│           ├── media.go           #   DAM
+│           ├── seo.go             #   sitemap, robots, AI endpoints
+│           └── util.go            #   merge/coerce/projection helpers
+├── src/                           # React frontend
+│   ├── App.tsx                    # Shell, view routing, data orchestration
+│   ├── types.ts                   # Shared domain types (zero any)
+│   ├── utils/                     # seoAuditor, fieldValue coercion helpers
+│   ├── context/AuthContext.tsx    # Role state + authFetch
+│   ├── data/                      # Initial/collection template data
+│   └── components/                # 17 feature components (studio, editor,
+│                                  #   webhooks, media, SEO, API explorer, …)
+├── package.json                   # npm scripts for both stacks
+└── vite.config.ts                 # React + Tailwind, /api proxy → :3000
+```
+
+---
+
+## Environment Variables
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | No | Enables Gemini-powered AI endpoints; rule-based fallbacks used otherwise |
+| `APP_URL` | No | Public base URL used in `sitemap.xml` / `robots.txt`; derived from the request host if unset |
+
+---
+
+## Roadmap & Known Limitations
+
+This project is a feature-rich boilerplate, not yet a hardened production system:
+
+- **Authentication is simulated.** Roles come from a client-supplied header and unauthenticated requests default to Admin. Real auth (login + sessions/JWT, per-user roles) is the top roadmap item.
+- **Data is in-memory.** Everything resets on restart; SQLite or Postgres persistence is the next foundational step.
+- **Full API keys are readable** via `GET /api/rate-limits/keys` and key lookup also matches prefixes — both should be tightened before external use.
+- **No automated tests yet** for the Go handlers/limiter (`go test` harness planned).
+- **No pagination cap or query cost limits** on list endpoints.
+
+Contributions welcome — pick an item above or open an issue with your own idea.
+
+---
+
+## License
+
+SPDX-License-Identifier: Apache-2.0
