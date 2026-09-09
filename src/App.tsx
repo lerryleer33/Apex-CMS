@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { CollectionSchema, ContentItem, ContentStatus } from './types';
+import { ApiResponse, CollectionSchema, ContentItem, ContentStatus, FieldValue, WebhookSubscription } from './types';
 import { INITIAL_COLLECTIONS, INITIAL_CONTENT_ITEMS } from './data/initialData';
 import { Navbar, ActiveTab } from './components/Navbar';
 import { ContentStudio } from './components/ContentStudio';
@@ -35,7 +35,7 @@ export default function App() {
       try {
         const colRes = await fetch('/api/collections');
         if (colRes.ok) {
-          const colData = await colRes.json();
+          const colData: ApiResponse<CollectionSchema[]> = await colRes.json();
           if (colData.success && colData.data?.length) {
             setCollections(colData.data);
           }
@@ -43,7 +43,7 @@ export default function App() {
 
         const itemsRes = await fetch('/api/content/articles');
         if (itemsRes.ok) {
-          const itemsData = await itemsRes.json();
+          const itemsData: ApiResponse<ContentItem[]> = await itemsRes.json();
           if (itemsData.success && itemsData.data?.length) {
             // Merge with initial products to have full coverage
             const serverItems = itemsData.data;
@@ -54,7 +54,7 @@ export default function App() {
 
         const whRes = await fetch('/api/webhooks');
         if (whRes.ok) {
-          const whData = await whRes.json();
+          const whData: ApiResponse<WebhookSubscription[]> = await whRes.json();
           if (whData.success) {
             setWebhooksCount(whData.data?.length || 0);
           }
@@ -62,7 +62,7 @@ export default function App() {
 
         const mediaRes = await fetch('/api/media');
         if (mediaRes.ok) {
-          const mediaData = await mediaRes.json();
+          const mediaData: ApiResponse<ContentItem[]> = await mediaRes.json();
           if (mediaData.success && Array.isArray(mediaData.data)) {
             setMediaCount(mediaData.data.length);
           }
@@ -150,7 +150,7 @@ export default function App() {
       }));
 
       return { success: true, count: data.updatedCount || ids.length, message: data.message };
-    } catch (err: any) {
+    } catch (err) {
       console.warn('Batch status update fallback:', err);
       const now = new Date().toISOString();
       setItems(prev => prev.map(item => {
@@ -188,7 +188,7 @@ export default function App() {
       }
 
       return { success: true, count: data.deletedCount || ids.length, message: data.message };
-    } catch (err: any) {
+    } catch (err) {
       console.warn('Batch delete fallback:', err);
       setItems(prev => prev.filter(item => !ids.includes(item.id)));
       if (editingItem && ids.includes(editingItem.id)) {
@@ -201,7 +201,7 @@ export default function App() {
   // Create new content item
   const handleNewItem = () => {
     const currentCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
-    const initialData: Record<string, any> = {};
+    const initialData: Record<string, FieldValue> = {};
     currentCollection.fields.forEach(f => {
       if (f.defaultValue !== undefined) {
         initialData[f.key] = f.defaultValue;

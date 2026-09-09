@@ -1,8 +1,10 @@
+# Binaries
+cms-go/cms-server
+*.exe
+
+# Node
 node_modules/
-build/
 dist/
-coverage/
-.DS_Store
-*.log
-.env*
-!.env.example
+
+# Environment
+.env

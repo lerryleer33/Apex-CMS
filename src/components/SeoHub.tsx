@@ -14,6 +14,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { ContentItem } from '../types';
+import { fieldText } from '../utils/fieldValue';
 import { runSeoAudit } from '../utils/seoAuditor';
 import { SeoScoreBadge } from './SeoScoreBadge';
 
@@ -175,7 +176,7 @@ export const SeoHub: React.FC<SeoHubProps> = ({ items, onSelectItem }) => {
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-xs text-slate-900">
-                        {item.data?.title || item.data?.name || item.slug}
+                        {fieldText(item.data?.title || item.data?.name) || item.slug}
                       </span>
                       <span className="text-[10px] text-slate-400 font-mono">
                         /{item.collectionSlug}/{item.slug}
@@ -317,7 +318,7 @@ Sitemap: ${sitemapUrl}`}</pre>
               .filter(({ item }) => {
                 if (!searchSimQuery) return true;
                 const q = searchSimQuery.toLowerCase();
-                const title = (item.seo?.metaTitle || item.data?.title || '').toLowerCase();
+                const title = (item.seo?.metaTitle || fieldText(item.data?.title)).toLowerCase();
                 const kw = (item.seo?.focusKeyword || '').toLowerCase();
                 const desc = (item.seo?.metaDescription || '').toLowerCase();
                 return title.includes(q) || kw.includes(q) || desc.includes(q);
@@ -335,10 +336,10 @@ Sitemap: ${sitemapUrl}`}</pre>
                     onClick={() => onSelectItem(item)}
                     className="text-base text-[#1a0dab] hover:underline cursor-pointer font-medium leading-snug mb-1"
                   >
-                    {item.seo?.metaTitle || item.data?.title}
+                    {item.seo?.metaTitle || fieldText(item.data?.title)}
                   </h4>
                   <p className="text-xs text-[#4d5156] leading-relaxed">
-                    {item.seo?.metaDescription || item.data?.excerpt || 'Summary will appear here.'}
+                    {item.seo?.metaDescription || fieldText(item.data?.excerpt) || 'Summary will appear here.'}
                   </p>
                 </div>
               ))}

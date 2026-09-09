@@ -210,8 +210,8 @@ export const WebhooksManager: React.FC<WebhooksManagerProps> = ({ collections })
         setWebhooks(prev => [data.data, ...prev]);
       }
       setIsModalOpen(false);
-    } catch (err: any) {
-      setFormError(err.message || 'Failed to save webhook');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to save webhook');
     }
   };
 

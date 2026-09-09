@@ -1,0 +1,183 @@
+[
+  {
+    "id": "col_articles",
+    "name": "Articles & Posts",
+    "slug": "articles",
+    "description": "SEO-optimized blog articles and editorial content",
+    "icon": "FileText",
+    "createdAt": "2026-01-10T08:00:00Z",
+    "updatedAt": "2026-03-01T10:00:00Z",
+    "fields": [
+      {
+        "id": "f_title",
+        "name": "Title",
+        "key": "title",
+        "type": "text",
+        "required": true,
+        "isTitleField": true,
+        "placeholder": "Enter article headline..."
+      },
+      {
+        "id": "f_slug",
+        "name": "Slug",
+        "key": "slug",
+        "type": "slug",
+        "required": true,
+        "placeholder": "article-url-slug"
+      },
+      {
+        "id": "f_category",
+        "name": "Category",
+        "key": "category",
+        "type": "select",
+        "options": [
+          "Engineering",
+          "Design",
+          "SEO & Marketing",
+          "Product"
+        ],
+        "defaultValue": "Engineering"
+      },
+      {
+        "id": "f_cover",
+        "name": "Cover Image URL",
+        "key": "coverImage",
+        "type": "image",
+        "placeholder": "https://images.unsplash.com/..."
+      },
+      {
+        "id": "f_excerpt",
+        "name": "Excerpt",
+        "key": "excerpt",
+        "type": "textarea",
+        "placeholder": "Brief summary for previews and social feeds..."
+      },
+      {
+        "id": "f_content",
+        "name": "Content (Markdown)",
+        "key": "content",
+        "type": "markdown",
+        "placeholder": "# Write your article in Markdown..."
+      },
+      {
+        "id": "f_author",
+        "name": "Author",
+        "key": "author",
+        "type": "text",
+        "defaultValue": "Lerry Lee"
+      },
+      {
+        "id": "f_featured",
+        "name": "Featured Story",
+        "key": "featured",
+        "type": "boolean",
+        "defaultValue": false
+      },
+      {
+        "id": "f_readTime",
+        "name": "Read Time (minutes)",
+        "key": "readTime",
+        "type": "number",
+        "defaultValue": 5
+      }
+    ]
+  },
+  {
+    "id": "col_products",
+    "name": "Products & Services",
+    "slug": "products",
+    "description": "Catalog items with structured product data for Google Merchant and rich snippets",
+    "icon": "ShoppingBag",
+    "createdAt": "2026-01-15T09:00:00Z",
+    "updatedAt": "2026-02-20T11:30:00Z",
+    "fields": [
+      {
+        "id": "p_name",
+        "name": "Product Name",
+        "key": "name",
+        "type": "text",
+        "required": true,
+        "isTitleField": true
+      },
+      {
+        "id": "p_slug",
+        "name": "Slug",
+        "key": "slug",
+        "type": "slug",
+        "required": true
+      },
+      {
+        "id": "p_price",
+        "name": "Price (USD)",
+        "key": "price",
+        "type": "number",
+        "required": true,
+        "defaultValue": 49
+      },
+      {
+        "id": "p_currency",
+        "name": "Currency",
+        "key": "currency",
+        "type": "select",
+        "options": [
+          "USD",
+          "EUR",
+          "IDR",
+          "SGD"
+        ],
+        "defaultValue": "USD"
+      },
+      {
+        "id": "p_image",
+        "name": "Product Image",
+        "key": "image",
+        "type": "image"
+      },
+      {
+        "id": "p_summary",
+        "name": "Short Description",
+        "key": "summary",
+        "type": "textarea"
+      },
+      {
+        "id": "p_inStock",
+        "name": "In Stock",
+        "key": "inStock",
+        "type": "boolean",
+        "defaultValue": true
+      }
+    ]
+  },
+  {
+    "id": "col_categories",
+    "name": "Categories",
+    "slug": "categories",
+    "description": "Taxonomy and classification for content",
+    "icon": "Tag",
+    "createdAt": "2026-01-12T07:00:00Z",
+    "updatedAt": "2026-01-12T07:00:00Z",
+    "fields": [
+      {
+        "id": "c_name",
+        "name": "Category Name",
+        "key": "name",
+        "type": "text",
+        "required": true,
+        "isTitleField": true
+      },
+      {
+        "id": "c_slug",
+        "name": "Slug",
+        "key": "slug",
+        "type": "slug",
+        "required": true
+      },
+      {
+        "id": "c_desc",
+        "name": "Description",
+        "key": "description",
+        "type": "textarea"
+      }
+    ]
+  }
+]

@@ -1,0 +1,116 @@
+[
+  {
+    "id": "art_1",
+    "collectionSlug": "articles",
+    "status": "published",
+    "slug": "panduan-lengkap-headless-cms-seo-friendly-modern",
+    "createdAt": "2026-03-01T10:00:00Z",
+    "updatedAt": "2026-03-05T14:20:00Z",
+    "publishedAt": "2026-03-05T14:30:00Z",
+    "data": {
+      "title": "Panduan Lengkap Membangun Headless CMS Modern & SEO-Friendly",
+      "slug": "panduan-lengkap-headless-cms-seo-friendly-modern",
+      "category": "SEO & Marketing",
+      "coverImage": "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80",
+      "excerpt": "Pelajari arsitektur headless CMS modern yang memberikan kecepatan API instan, fleksibilitas schema, dan optimasi SEO teknis sempurna untuk Google.",
+      "content": "## Mengapa Memilih Headless CMS Modern?\n\nHeadless CMS memisahkan lapisan konten (*backend*) dari lapisan tampilan (*frontend*). Tidak seperti CMS tradisional yang kaku, arsitektur headless memungkinkan pengembang menghubungkan konten ke berbagai platform seperti Next.js, Astro, aplikasi seluler, maupun IoT display melalui REST API berkecepatan tinggi.\n\n### Keunggulan untuk SEO Modern\n\n1. **Kecepatan Muat Ekstrem**: Dengan framework modern seperti Astro atau Next.js SSG, halaman dapat dimuat di bawah 0.5 detik, menghasilkan skor Core Web Vitals 100/100.\n2. **Metadata Granular**: Setiap entri memiliki kontrol penuh atas Canonical URL, OpenGraph tags, dan Robots directives.\n3. **Structured Data Otomatis**: Schema.org JSON-LD disematkan langsung untuk memicu Google Rich Results.\n\n```json\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"Article\",\n  \"headline\": \"Panduan Lengkap Membangun Headless CMS Modern\",\n  \"author\": \"Lerry Lee\"\n}\n```\n\n### Kesimpulan\nDengan arsitektur headless, tim pemasaran dapat fokus membuat konten yang menarik sementara tim teknis mengontrol performa SEO dan pengalaman pengguna secara mutlak.",
+      "author": "Lerry Lee",
+      "featured": true,
+      "readTime": 6
+    },
+    "seo": {
+      "metaTitle": "Panduan Lengkap Headless CMS Modern & SEO Friendly (2026)",
+      "metaDescription": "Pelajari arsitektur headless CMS modern dengan REST API berkecepatan tinggi, optimasi Core Web Vitals, dan integrasi schema.org JSON-LD otomatis.",
+      "focusKeyword": "Headless CMS modern",
+      "canonicalUrl": "https://mysite.com/blog/panduan-lengkap-headless-cms-seo-friendly-modern",
+      "ogImage": "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80",
+      "ogTitle": "Panduan Lengkap Headless CMS Modern & SEO Friendly (2026)",
+      "ogDescription": "Pelajari arsitektur headless CMS modern dengan REST API berkecepatan tinggi dan optimasi Core Web Vitals.",
+      "robots": "index, follow",
+      "schemaType": "Article",
+      "schemaJsonLd": "{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"Article\",\n  \"headline\": \"Panduan Lengkap Membangun Headless CMS Modern & SEO-Friendly\",\n  \"image\": \"https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80\",\n  \"author\": {\n    \"@type\": \"Person\",\n    \"name\": \"Lerry Lee\"\n  },\n  \"datePublished\": \"2026-03-05T14:30:00Z\"\n}"
+    }
+  },
+  {
+    "id": "art_2",
+    "collectionSlug": "articles",
+    "status": "published",
+    "slug": "optimasi-core-web-vitals-dengan-nextjs-dan-directus-api",
+    "createdAt": "2026-02-14T09:15:00Z",
+    "updatedAt": "2026-02-18T16:45:00Z",
+    "publishedAt": "2026-02-18T17:00:00Z",
+    "data": {
+      "title": "Optimasi Core Web Vitals Menggunakan Next.js dan REST API Headless",
+      "slug": "optimasi-core-web-vitals-dengan-nextjs-dan-directus-api",
+      "category": "Engineering",
+      "coverImage": "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80",
+      "excerpt": "Strategi caching, ISR (Incremental Static Regeneration), dan optimasi gambar untuk mencapai ranking Google teratas.",
+      "content": "## Mengoptimalkan LCP, INP, dan CLS\n\nGoogle menjadikan Core Web Vitals sebagai faktor peringkat resmi. Dalam arsitektur headless, komunikasi API antara server dan frontend memainkan peranan penting.\n\n### 1. Incremental Static Regeneration (ISR)\nGunakan caching revalidasi untuk menyajikan HTML statis tanpa membebani server backend setiap kali pengunjung datang:\n\n```typescript\nexport async function getStaticProps() {\n  const res = await fetch('https://cms.example.com/api/content/articles?status=published');\n  const articles = await res.json();\n  return { props: { articles }, revalidate: 60 };\n}\n```\n\n### 2. Layout Stability (CLS)\nPastikan gambar artikel selalu menyertakan rasio dimensi eksplisit untuk mencegah pergeseran layout mendadak.",
+      "author": "Lerry Lee",
+      "featured": false,
+      "readTime": 4
+    },
+    "seo": {
+      "metaTitle": "Optimasi Core Web Vitals dengan Next.js & Headless API",
+      "metaDescription": "Cara praktis meraih skor Core Web Vitals sempurna (100) menggunakan Next.js dan headless CMS REST endpoints.",
+      "focusKeyword": "Core Web Vitals",
+      "canonicalUrl": "https://mysite.com/blog/optimasi-core-web-vitals-dengan-nextjs-dan-directus-api",
+      "ogImage": "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80",
+      "robots": "index, follow",
+      "schemaType": "Article"
+    }
+  },
+  {
+    "id": "art_3",
+    "collectionSlug": "articles",
+    "status": "draft",
+    "slug": "tren-ai-dalam-pembuatan-konten-seo-2026",
+    "createdAt": "2026-03-07T11:00:00Z",
+    "updatedAt": "2026-03-07T11:45:00Z",
+    "data": {
+      "title": "Evolusi AI & Search Intent di Era Gemini dan Search Generative Experience",
+      "slug": "tren-ai-dalam-pembuatan-konten-seo-2026",
+      "category": "Product",
+      "coverImage": "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80",
+      "excerpt": "Bagaimana cara menyeimbangkan asistensi AI dengan keaslian pengalaman pengguna (E-E-A-T) untuk mendominasi hasil pencarian.",
+      "content": "## Memahami Google E-E-A-T di Era AI\n\nExperience, Expertise, Authoritativeness, and Trustworthiness (E-E-A-T) tetap menjadi pedoman utama mesin pencari. Penggunaan AI untuk menyusun kerangka meta description dan structured data sangat membantu kecepatan produksi tim, asalkan isi konten tetap diverifikasi dan memiliki wawasan mendalam.",
+      "author": "Lerry Lee",
+      "featured": false,
+      "readTime": 3
+    },
+    "seo": {
+      "metaTitle": "Evolusi AI & Search Intent 2026 | Headless CMS Insights",
+      "metaDescription": "Menyeimbangkan kecerdasan buatan dan pedoman Google E-E-A-T untuk menghasilkan konten berkualitas tinggi.",
+      "focusKeyword": "Search Generative Experience",
+      "robots": "noindex, nofollow",
+      "schemaType": "Article"
+    }
+  },
+  {
+    "id": "prod_1",
+    "collectionSlug": "products",
+    "status": "published",
+    "slug": "headless-cms-pro-license",
+    "createdAt": "2026-02-01T10:00:00Z",
+    "updatedAt": "2026-02-01T10:00:00Z",
+    "publishedAt": "2026-02-01T10:00:00Z",
+    "data": {
+      "name": "Headless CMS Enterprise Suite",
+      "slug": "headless-cms-pro-license",
+      "price": 199,
+      "currency": "USD",
+      "image": "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&auto=format&fit=crop&q=80",
+      "summary": "Lisensi tahunan lengkap dengan API rate limit tinggi, live SEO audit, dan multi-channel webhook triggers.",
+      "inStock": true
+    },
+    "seo": {
+      "metaTitle": "Headless CMS Enterprise Suite - High Performance API",
+      "metaDescription": "Tingkatkan performa portal berita dan e-commerce Anda dengan headless CMS enterprise super cepat dan SEO-friendly.",
+      "focusKeyword": "Enterprise CMS",
+      "canonicalUrl": "https://mysite.com/products/headless-cms-pro-license",
+      "robots": "index, follow",
+      "schemaType": "Product",
+      "schemaJsonLd": "{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"Product\",\n  \"name\": \"Headless CMS Enterprise Suite\",\n  \"image\": \"https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&auto=format&fit=crop&q=80\",\n  \"offers\": {\n    \"@type\": \"Offer\",\n    \"price\": \"199\",\n    \"priceCurrency\": \"USD\",\n    \"availability\": \"https://schema.org/InStock\"\n  }\n}"
+    }
+  }
+]

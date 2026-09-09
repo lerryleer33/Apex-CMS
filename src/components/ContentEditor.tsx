@@ -21,8 +21,9 @@ import {
   Wand2,
   SlidersHorizontal
 } from 'lucide-react';
-import { CollectionSchema, ContentItem, ContentStatus, SeoMetadata, MediaAsset } from '../types';
+import { CollectionSchema, ContentItem, ContentStatus, FieldValue, SeoMetadata, MediaAsset } from '../types';
 import { runSeoAudit } from '../utils/seoAuditor';
+import { fieldText, fieldUrl } from '../utils/fieldValue';
 import { GoogleSerpPreview } from './GoogleSerpPreview';
 import { SeoScoreBadge } from './SeoScoreBadge';
 import { MediaLibrary } from './MediaLibrary';
@@ -45,7 +46,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
 }) => {
   const { role, permissions, setShowRoleModal } = useAuth();
   const [activeTab, setActiveTab] = useState<'content' | 'seo' | 'api'>('content');
-  const [formData, setFormData] = useState<Record<string, any>>(item.data || {});
+  const [formData, setFormData] = useState<Record<string, FieldValue>>(item.data || {});
   const [status, setStatus] = useState<ContentStatus>(item.status || 'draft');
   const [slug, setSlug] = useState<string>(item.slug || '');
   const [seo, setSeo] = useState<SeoMetadata>({
@@ -94,7 +95,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   } | null>(null);
 
   // Sync title to slug if new
-  const handleFieldChange = (key: string, value: any) => {
+  const handleFieldChange = (key: string, value: FieldValue) => {
     setFormData(prev => ({ ...prev, [key]: value }));
     if (key === 'title' || key === 'name') {
       if (!slug || slug === 'untitled') {
@@ -118,7 +119,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     data: formData,
     seo
   };
-  const audit = runSeoAudit(currentItemDraft, formData.content || formData.description || '');
+  const audit = runSeoAudit(currentItemDraft, fieldText(formData.content) || fieldText(formData.description));
 
   // AI SEO Optimizer handler
   const handleAiOptimize = async () => {
@@ -153,7 +154,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         }));
         setAiMessage(`AI generated SEO metadata optimized for search engine intent.`);
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
       setAiMessage('Failed to run AI optimizer.');
     } finally {
@@ -219,10 +220,11 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         applySeo: target === 'all' || target === 'seo',
         applySlug: !slug || slug === 'untitled' || slug.startsWith('new-')
       });
-    } catch (err: any) {
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Please check backend logs';
       console.error('AI Generation error:', err);
       setAiFeedbackToast({
-        text: `AI Generation error: ${err.message || 'Please check backend logs'}`,
+        text: `AI Generation error: ${message}`,
         type: 'error'
       });
     } finally {
@@ -235,7 +237,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   const handleApplyGeneratedContent = (mode: 'replace' | 'append' = 'replace') => {
     if (!generatedResultModal) return;
 
-    const updates: Record<string, any> = {};
+    const updates: Record<string, FieldValue> = {};
 
     // 1. Article Draft / Markdown Content
     if (generatedResultModal.applyDraft && generatedResultModal.content) {
@@ -267,7 +269,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         metaTitle: generatedResultModal.seo?.metaTitle || prev.metaTitle,
         metaDescription: generatedResultModal.seo?.metaDescription || prev.metaDescription,
         focusKeyword: generatedResultModal.seo?.focusKeyword || prev.focusKeyword,
-        schemaType: (generatedResultModal.seo?.schemaType as any) || prev.schemaType,
+        schemaType: (generatedResultModal.seo?.schemaType as SeoMetadata['schemaType']) || prev.schemaType,
         schemaJsonLd: generatedResultModal.seo?.schemaJsonLd || prev.schemaJsonLd
       }));
     }
@@ -336,7 +338,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                 {collection.name}
               </span>
               <h2 className="text-base font-bold text-slate-900 truncate max-w-xs sm:max-w-md">
-                {formData.title || formData.name || 'Untitled Document'}
+                {fieldText(formData.title || formData.name) || 'Untitled Document'}
               </h2>
             </div>
             <p className="text-[11px] text-slate-400 font-mono">
@@ -646,12 +648,12 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
 
                       {markdownPreview ? (
                         <div className="min-h-56 p-4 rounded-lg bg-slate-50 border border-slate-200 prose prose-sm max-w-none text-slate-800 whitespace-pre-wrap font-sans">
-                          {val || <span className="text-slate-400 italic">No content yet...</span>}
+                          {fieldText(val) || <span className="text-slate-400 italic">No content yet...</span>}
                         </div>
                       ) : (
                         <textarea
                           rows={12}
-                          value={val}
+                          value={fieldText(val)}
                           onChange={(e) => handleFieldChange(field.key, e.target.value)}
                           placeholder={field.placeholder || 'Type markdown content here...'}
                           className="w-full font-mono text-xs bg-slate-50/50 border border-slate-200 rounded-lg p-3 text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all leading-relaxed"
@@ -686,7 +688,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                       </div>
                       <textarea
                         rows={3}
-                        value={val}
+                        value={fieldText(val)}
                         onChange={(e) => handleFieldChange(field.key, e.target.value)}
                         placeholder={field.placeholder}
                         className="w-full text-xs bg-slate-50/50 border border-slate-200 rounded-lg p-3 text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
@@ -717,7 +719,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                         <div className="flex-1">
                           <input
                             type="url"
-                            value={val}
+                            value={fieldText(val)}
                             onChange={(e) => {
                               handleFieldChange(field.key, e.target.value);
                               if (!seo.ogImage) setSeo(prev => ({ ...prev, ogImage: e.target.value }));
@@ -733,7 +735,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                             className="relative group w-20 h-16 rounded-lg border border-slate-200 overflow-hidden bg-slate-100 shrink-0 cursor-pointer shadow-2xs"
                             title="Click to replace from Media DAM"
                           >
-                            <img src={val} alt="Thumbnail preview" className="w-full h-full object-cover" />
+                            <img src={fieldUrl(val)} alt="Thumbnail preview" className="w-full h-full object-cover" />
                             <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                               <span className="text-[10px] text-white font-semibold">Change</span>
                             </div>
@@ -752,7 +754,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                         {field.required && <span className="text-rose-500">*</span>}
                       </label>
                       <select
-                        value={val}
+                        value={fieldText(val)}
                         onChange={(e) => handleFieldChange(field.key, e.target.value)}
                         className="w-full text-xs bg-slate-50/50 border border-slate-200 rounded-lg p-2.5 text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                       >
@@ -812,7 +814,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                     </div>
                     <input
                       type={field.type === 'number' ? 'number' : 'text'}
-                      value={val}
+                      value={fieldText(val)}
                       onChange={(e) => handleFieldChange(field.key, field.type === 'number' ? Number(e.target.value) : e.target.value)}
                       placeholder={field.placeholder}
                       className="w-full text-xs bg-slate-50/50 border border-slate-200 rounded-lg p-2.5 text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
@@ -927,8 +929,8 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
               <GoogleSerpPreview
                 seo={seo}
                 slug={slug}
-                fallbackTitle={formData.title || formData.name}
-                fallbackDesc={formData.excerpt || formData.summary}
+                fallbackTitle={fieldText(formData.title || formData.name)}
+                fallbackDesc={fieldText(formData.excerpt || formData.summary)}
                 collectionSlug={collection.slug}
               />
 
@@ -1051,7 +1053,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                       <select
                         value={seo.schemaType || 'Article'}
                         onChange={(e) => {
-                          const type = e.target.value as any;
+                          const type = e.target.value as SeoMetadata['schemaType'];
                           const template = {
                             "@context": "https://schema.org",
                             "@type": type,

@@ -82,10 +82,10 @@ export const ApiExplorer: React.FC<ApiExplorerProps> = ({ collections }) => {
       setResponseStatus(res.status);
       setResponseTime(Math.round(end - start));
       setResponseJson(JSON.stringify(data, null, 2));
-    } catch (err: any) {
+    } catch (err) {
       setResponseStatus(500);
       setResponseHeaders({});
-      setResponseJson(JSON.stringify({ error: err.message }, null, 2));
+      setResponseJson(JSON.stringify({ error: err instanceof Error ? err.message : 'Request failed' }, null, 2));
     } finally {
       setLoading(false);
     }

@@ -1,13 +1,14 @@
 import { ContentItem, SeoAuditResult } from '../types';
+import { fieldText } from './fieldValue';
 
 export function runSeoAudit(item: ContentItem, contentText: string = ''): SeoAuditResult {
   const checks: SeoAuditResult['checks'] = [];
   const seo = item.seo || { metaTitle: '', metaDescription: '', focusKeyword: '' };
-  const title = (seo.metaTitle || item.data?.title || item.data?.name || '').trim();
-  const desc = (seo.metaDescription || item.data?.excerpt || item.data?.summary || '').trim();
+  const title = (seo.metaTitle || fieldText(item.data?.title) || fieldText(item.data?.name)).trim();
+  const desc = (seo.metaDescription || fieldText(item.data?.excerpt) || fieldText(item.data?.summary)).trim();
   const keyword = (seo.focusKeyword || '').trim().toLowerCase();
   const slug = (item.slug || '').trim().toLowerCase();
-  const bodyText = (contentText || item.data?.content || item.data?.description || '').toLowerCase();
+  const bodyText = (contentText || fieldText(item.data?.content) || fieldText(item.data?.description)).toLowerCase();
 
   // 1. Meta Title Length
   if (!title) {

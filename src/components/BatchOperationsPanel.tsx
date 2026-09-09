@@ -24,6 +24,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { CollectionSchema, ContentItem, ContentStatus, BatchOperationRecord } from '../types';
+import { fieldText } from '../utils/fieldValue';
 import { runSeoAudit } from '../utils/seoAuditor';
 import { SeoScoreBadge } from './SeoScoreBadge';
 import { useAuth } from '../context/AuthContext';
@@ -94,7 +95,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
       // Search query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const title = (item.data?.title || item.data?.name || '').toLowerCase();
+        const title = fieldText(item.data?.title || item.data?.name).toLowerCase();
         const slug = item.slug.toLowerCase();
         const kw = (item.seo?.focusKeyword || '').toLowerCase();
         if (!title.includes(q) && !slug.includes(q) && !kw.includes(q)) return false;
@@ -205,8 +206,8 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
       } else {
         showNotification('error', res.message || 'Batch update failed');
       }
-    } catch (err: any) {
-      showNotification('error', err.message || 'Failed to execute status update');
+    } catch (err) {
+      showNotification('error', err instanceof Error ? err.message : 'Failed to execute status update');
     } finally {
       setIsExecuting(false);
     }
@@ -243,8 +244,8 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
       } else {
         showNotification('error', res.message || 'Batch deletion failed');
       }
-    } catch (err: any) {
-      showNotification('error', err.message || 'Failed to execute batch deletion');
+    } catch (err) {
+      showNotification('error', err instanceof Error ? err.message : 'Failed to execute batch deletion');
     } finally {
       setIsExecuting(false);
     }
@@ -372,7 +373,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                   {/* Status Filter */}
                   <select
                     value={filterStatus}
-                    onChange={e => setFilterStatus(e.target.value as any)}
+                    onChange={e => setFilterStatus(e.target.value as typeof filterStatus)}
                     className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-hidden focus:ring-1 focus:ring-indigo-500 cursor-pointer capitalize"
                   >
                     <option value="all">Status: All</option>
@@ -472,7 +473,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
               ) : (
                 availableItems.map(item => {
                   const isSelected = selectedIds.includes(item.id);
-                  const title = item.data?.title || item.data?.name || 'Untitled Document';
+                  const title = fieldText(item.data?.title || item.data?.name) || 'Untitled Document';
                   const audit = runSeoAudit(item);
 
                   return (

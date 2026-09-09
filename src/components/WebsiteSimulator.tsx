@@ -11,6 +11,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { ContentItem } from '../types';
+import { fieldText, fieldUrl } from '../utils/fieldValue';
 
 interface WebsiteSimulatorProps {
   items: ContentItem[];
@@ -56,14 +57,14 @@ export const WebsiteSimulator: React.FC<WebsiteSimulatorProps> = ({ items }) => 
         <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs font-mono text-emerald-400 space-y-1">
           <div className="text-slate-400 mb-2 font-bold flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>Injected SEO & Social Meta tags for "{selectedArticle.data?.title}":</span>
+            <span>Injected SEO & Social Meta tags for "{fieldText(selectedArticle.data?.title)}":</span>
           </div>
-          <div>{`<title>${selectedArticle.seo?.metaTitle || selectedArticle.data?.title}</title>`}</div>
-          <div>{`<meta name="description" content="${selectedArticle.seo?.metaDescription || selectedArticle.data?.excerpt}" />`}</div>
+          <div>{`<title>${selectedArticle.seo?.metaTitle || fieldText(selectedArticle.data?.title)}</title>`}</div>
+          <div>{`<meta name="description" content="${selectedArticle.seo?.metaDescription || fieldText(selectedArticle.data?.excerpt)}" />`}</div>
           <div>{`<link rel="canonical" href="${selectedArticle.seo?.canonicalUrl || `https://mysite.com/articles/${selectedArticle.slug}`}" />`}</div>
           <div>{`<meta name="robots" content="${selectedArticle.seo?.robots || 'index, follow'}" />`}</div>
           <div>{`<meta property="og:title" content="${selectedArticle.seo?.metaTitle}" />`}</div>
-          <div>{`<meta property="og:image" content="${selectedArticle.seo?.ogImage || selectedArticle.data?.coverImage}" />`}</div>
+          <div>{`<meta property="og:image" content="${selectedArticle.seo?.ogImage || fieldUrl(selectedArticle.data?.coverImage) || ''}" />`}</div>
           {selectedArticle.seo?.schemaJsonLd && (
             <div className="text-indigo-400">{`<script type="application/ld+json">\n${selectedArticle.seo.schemaJsonLd}\n</script>`}</div>
           )}
@@ -101,7 +102,7 @@ export const WebsiteSimulator: React.FC<WebsiteSimulatorProps> = ({ items }) => 
               <header className="space-y-4">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full">
-                    {selectedArticle.data?.category || 'Article'}
+                    {fieldText(selectedArticle.data?.category) || 'Article'}
                   </span>
                   <span className="text-xs text-slate-400">•</span>
                   <span className="text-xs text-slate-500">
@@ -110,37 +111,37 @@ export const WebsiteSimulator: React.FC<WebsiteSimulatorProps> = ({ items }) => 
                   {selectedArticle.data?.readTime && (
                     <>
                       <span className="text-xs text-slate-400">•</span>
-                      <span className="text-xs text-slate-500">{selectedArticle.data.readTime} min read</span>
+                      <span className="text-xs text-slate-500">{fieldText(selectedArticle.data?.readTime)} min read</span>
                     </>
                   )}
                 </div>
 
                 <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight leading-tight">
-                  {selectedArticle.data?.title}
+                  {fieldText(selectedArticle.data?.title)}
                 </h1>
 
                 {selectedArticle.data?.excerpt && (
                   <p className="text-base text-slate-600 leading-relaxed font-normal">
-                    {selectedArticle.data.excerpt}
+                    {fieldText(selectedArticle.data?.excerpt)}
                   </p>
                 )}
 
                 <div className="flex items-center gap-3 pt-2 border-t border-slate-100">
                   <div className="w-9 h-9 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs">
-                    {(selectedArticle.data?.author || 'L')[0]}
+                    {fieldText(selectedArticle.data?.author).slice(0, 1) || 'L'}
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-slate-900">{selectedArticle.data?.author || 'Editorial Team'}</div>
+                    <div className="text-xs font-bold text-slate-900">{fieldText(selectedArticle.data?.author) || 'Editorial Team'}</div>
                     <div className="text-[11px] text-slate-400">Published Author</div>
                   </div>
                 </div>
               </header>
 
-              {selectedArticle.data?.coverImage && (
+              {fieldUrl(selectedArticle.data?.coverImage) && (
                 <div className="rounded-2xl overflow-hidden aspect-video bg-slate-100">
                   <img
-                    src={selectedArticle.data.coverImage}
-                    alt={selectedArticle.data.title}
+                    src={fieldUrl(selectedArticle.data?.coverImage)}
+                    alt={fieldText(selectedArticle.data?.title)}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -148,7 +149,7 @@ export const WebsiteSimulator: React.FC<WebsiteSimulatorProps> = ({ items }) => 
 
               {/* Body */}
               <div className="prose prose-slate max-w-none text-slate-800 text-sm sm:text-base leading-relaxed whitespace-pre-wrap">
-                {selectedArticle.data?.content || selectedArticle.data?.excerpt}
+                {fieldText(selectedArticle.data?.content) || fieldText(selectedArticle.data?.excerpt)}
               </div>
             </div>
           ) : (
@@ -173,11 +174,11 @@ export const WebsiteSimulator: React.FC<WebsiteSimulatorProps> = ({ items }) => 
                     onClick={() => setSelectedArticle(art)}
                     className="bg-white border border-slate-200 rounded-xl overflow-hidden hover:shadow-md transition-all cursor-pointer group flex flex-col"
                   >
-                    {art.data?.coverImage && (
+                    {fieldUrl(art.data?.coverImage) && (
                       <div className="h-44 bg-slate-100 overflow-hidden">
                         <img
-                          src={art.data.coverImage}
-                          alt={art.data.title}
+                          src={fieldUrl(art.data?.coverImage)}
+                          alt={fieldText(art.data?.title)}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                       </div>
@@ -186,22 +187,22 @@ export const WebsiteSimulator: React.FC<WebsiteSimulatorProps> = ({ items }) => 
                       <div>
                         <div className="flex items-center gap-2 mb-2">
                           <span className="text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
-                            {art.data?.category || 'General'}
+                            {fieldText(art.data?.category) || 'General'}
                           </span>
                           <span className="text-[11px] text-slate-400">
                             {new Date(art.publishedAt || art.createdAt).toLocaleDateString()}
                           </span>
                         </div>
                         <h3 className="text-base font-bold text-slate-900 group-hover:text-indigo-600 transition-colors leading-snug line-clamp-2">
-                          {art.data?.title}
+                          {fieldText(art.data?.title)}
                         </h3>
                         <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                          {art.data?.excerpt}
+                          {fieldText(art.data?.excerpt)}
                         </p>
                       </div>
 
                       <div className="flex items-center justify-between text-xs text-slate-500 pt-3 border-t border-slate-100">
-                        <span>By {art.data?.author || 'Editorial'}</span>
+                        <span>By {fieldText(art.data?.author) || 'Editorial'}</span>
                         <span className="text-indigo-600 font-semibold group-hover:translate-x-1 transition-transform">
                           Read article →
                         </span>

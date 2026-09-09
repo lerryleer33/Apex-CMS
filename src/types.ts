@@ -10,13 +10,21 @@ export type FieldType =
   | 'slug'
   | 'json';
 
+/**
+ * Runtime value of a content field. Mirrors the FieldType options:
+ * text/textarea/markdown/slug -> string, number -> number,
+ * boolean -> boolean, select -> string, date -> string (ISO),
+ * image -> string (URL), json -> arbitrary JSON structure.
+ */
+export type FieldValue = string | number | boolean | FieldValue[] | { [key: string]: FieldValue };
+
 export interface FieldDefinition {
   id: string;
   name: string;
   key: string;
   type: FieldType;
   required?: boolean;
-  defaultValue?: any;
+  defaultValue?: FieldValue;
   placeholder?: string;
   options?: string[]; // for select
   helpText?: string;
@@ -54,7 +62,7 @@ export interface ContentItem {
   collectionSlug: string;
   status: ContentStatus;
   slug: string;
-  data: Record<string, any>;
+  data: Record<string, FieldValue>;
   seo: SeoMetadata;
   createdAt: string;
   updatedAt: string;
@@ -72,7 +80,7 @@ export interface SeoAuditResult {
   }[];
 }
 
-export interface ApiResponse<T = any> {
+export interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
   meta?: {
@@ -111,7 +119,7 @@ export interface WebhookDeliveryLog {
   status: 'success' | 'failed';
   statusCode?: number;
   durationMs: number;
-  payload: Record<string, any>;
+  payload: WebhookPayload;
   responseBody?: string;
   error?: string;
   signature?: string;
@@ -119,6 +127,17 @@ export interface WebhookDeliveryLog {
 }
 
 export type UserRole = 'Admin' | 'Editor' | 'Viewer';
+
+export type ApiKeyEnvironment = 'production' | 'staging' | 'development';
+
+/** Standard JSON body delivered to webhook endpoints. */
+export interface WebhookPayload {
+  event: WebhookEvent | 'test.ping';
+  timestamp: string;
+  collection: string;
+  data: ContentItem | null;
+  message?: string;
+}
 
 export interface UserProfile {
   id: string;
@@ -192,7 +211,7 @@ export interface ApiKeyRateLimit {
   name: string;
   keyPrefix: string;
   fullKey?: string;
-  environment: 'production' | 'staging' | 'development';
+  environment: ApiKeyEnvironment;
   allowedCollections: string[]; // ['*'] or specific slugs
   
   // Rate limit thresholds configured by Admin

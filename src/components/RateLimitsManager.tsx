@@ -1238,7 +1238,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
                   <label className="text-xs font-bold text-slate-800 block mb-1">Environment</label>
                   <select
                     value={newKeyEnv}
-                    onChange={(e) => setNewKeyEnv(e.target.value as any)}
+                    onChange={(e) => setNewKeyEnv(e.target.value as typeof newKeyEnv)}
                     className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2 text-slate-900"
                   >
                     <option value="production">Production (cms_live_...)</option>

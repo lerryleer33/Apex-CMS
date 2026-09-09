@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Smartphone, Monitor, Globe, Share2, Twitter, ExternalLink } from 'lucide-react';
+import { Smartphone, Monitor, Globe, Share2, X, ExternalLink } from 'lucide-react';
 import { SeoMetadata } from '../types';
 
 interface GoogleSerpPreviewProps {
@@ -135,7 +135,7 @@ export const GoogleSerpPreview: React.FC<GoogleSerpPreviewProps> = ({
                 }}
               />
               <div className="absolute top-2 left-2 bg-slate-900/75 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur-xs flex items-center gap-1">
-                <Twitter className="w-3 h-3" />
+                <X className="w-3 h-3" />
                 <span>summary_large_image</span>
               </div>
             </div>

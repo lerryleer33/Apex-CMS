@@ -397,8 +397,8 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
           } else {
             setUploadError(json.error || 'Failed to upload asset');
           }
-        } catch (err: any) {
-          setUploadError(err.message || 'Network upload error');
+        } catch (err) {
+          setUploadError(err instanceof Error ? err.message : 'Network upload error');
         } finally {
           setIsUploading(false);
         }
@@ -428,8 +428,8 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
             setActiveAsset(json.data);
             showToast(`Uploaded file "${file.name}"`);
           }
-        } catch (err: any) {
-          setUploadError(err.message || 'Upload error');
+        } catch (err) {
+          setUploadError(err instanceof Error ? err.message : 'Upload error');
         } finally {
           setIsUploading(false);
         }
@@ -511,8 +511,8 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
         setActiveAsset(json.data);
         showToast(`Imported preset asset "${preset.name}"`);
       }
-    } catch (err: any) {
-      setUploadError(err.message);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to import preset asset');
     } finally {
       setIsUploading(false);
     }
@@ -556,8 +556,8 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
       } else {
         setUploadError(json.error || 'Import failed');
       }
-    } catch (err: any) {
-      setUploadError(err.message);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to import preset asset');
     } finally {
       setIsUploading(false);
     }
@@ -754,7 +754,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
               <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
               <select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                 className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-700 font-medium focus:outline-hidden focus:ring-1 focus:ring-indigo-500 cursor-pointer"
               >
                 <option value="date_desc">Newest Uploaded</option>
@@ -1414,7 +1414,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                       <label className="text-xs font-semibold text-slate-700 block mb-1">DAM Folder</label>
                       <select
                         value={editFolder}
-                        onChange={(e) => setEditFolder(e.target.value as any)}
+                        onChange={(e) => setEditFolder(e.target.value as typeof editFolder)}
                         className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-indigo-500 cursor-pointer"
                       >
                         <option value="articles">Articles</option>
@@ -1608,7 +1608,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                 </label>
                 <select
                   value={importFolder}
-                  onChange={(e) => setImportFolder(e.target.value as any)}
+                  onChange={(e) => setImportFolder(e.target.value as typeof importFolder)}
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                 >
                   <option value="articles">Articles (/articles)</option>

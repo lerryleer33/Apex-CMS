@@ -26,6 +26,7 @@ import {
   Lock
 } from 'lucide-react';
 import { CollectionSchema, ContentItem, ContentStatus } from '../types';
+import { fieldText } from '../utils/fieldValue';
 import { runSeoAudit } from '../utils/seoAuditor';
 import { SeoScoreBadge } from './SeoScoreBadge';
 import { useAuth } from '../context/AuthContext';
@@ -75,7 +76,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
     if (item.collectionSlug !== currentCollection?.slug) return false;
     if (statusFilter !== 'all' && item.status !== statusFilter) return false;
     if (searchKeyword) {
-      const title = (item.data?.title || item.data?.name || '').toLowerCase();
+      const title = fieldText(item.data?.title || item.data?.name).toLowerCase();
       const slug = (item.slug || '').toLowerCase();
       const keyword = (item.seo?.focusKeyword || '').toLowerCase();
       return title.includes(searchKeyword) || slug.includes(searchKeyword) || keyword.includes(searchKeyword);
@@ -494,8 +495,8 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                 {filteredItems.map((item) => {
                   const isSelected = selectedItemIds.includes(item.id);
                   const audit = runSeoAudit(item);
-                  const title = item.data?.title || item.data?.name || 'Untitled Document';
-                  const excerpt = item.data?.excerpt || item.data?.summary || item.data?.description || '';
+                  const title = fieldText(item.data?.title || item.data?.name) || 'Untitled Document';
+                  const excerpt = fieldText(item.data?.excerpt || item.data?.summary || item.data?.description);
 
                   return (
                     <div
