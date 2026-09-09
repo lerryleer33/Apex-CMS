@@ -15,6 +15,7 @@ import { ApiExplorer } from './components/ApiExplorer';
 import { WebsiteSimulator } from './components/WebsiteSimulator';
 import { WebhooksManager } from './components/WebhooksManager';
 import { MediaLibrary } from './components/MediaLibrary';
+import { TemplateLibrary } from './components/TemplateLibrary';
 import { RoleBanner } from './components/RoleBanner';
 import { RoleModal } from './components/RoleModal';
 
@@ -353,6 +354,20 @@ export default function App() {
                 onUpdateCollection={handleUpdateCollection}
                 onCreateCollection={handleCreateCollection}
                 onDeleteCollection={handleDeleteCollection}
+                onOpenTemplateLibrary={() => setActiveTab('templates')}
+              />
+            )}
+
+            {activeTab === 'templates' && (
+              <TemplateLibrary
+                collections={collections}
+                onCreateCollection={handleCreateCollection}
+                onNavigateTab={(tab, slug) => {
+                  if (slug) {
+                    setSelectedColSlug(slug);
+                  }
+                  setActiveTab(tab);
+                }}
               />
             )}
 

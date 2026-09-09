@@ -44,13 +44,15 @@ interface DataStudioProps {
   onUpdateCollection: (collection: CollectionSchema) => Promise<void>;
   onCreateCollection: (collectionData: Partial<CollectionSchema> & { seedItems?: ContentItem[] }) => Promise<void>;
   onDeleteCollection: (id: string) => Promise<void>;
+  onOpenTemplateLibrary?: () => void;
 }
 
 export const DataStudio: React.FC<DataStudioProps> = ({
   collections,
   onUpdateCollection,
   onCreateCollection,
-  onDeleteCollection
+  onDeleteCollection,
+  onOpenTemplateLibrary
 }) => {
   const { role, permissions, setShowRoleModal } = useAuth();
   const [selectedColId, setSelectedColId] = useState<string>(collections[0]?.id || '');
@@ -330,18 +332,29 @@ export const DataStudio: React.FC<DataStudioProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedTemplateForUse(null);
-              setPreviewTemplate(null);
-              setShowTemplateModal(true);
-            }}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-700 hover:to-purple-800 text-white px-3.5 py-2 rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 text-indigo-200" />
-            <span>Template Siap Pakai ({READY_TO_USE_TEMPLATES.length})</span>
-          </button>
+          {onOpenTemplateLibrary ? (
+            <button
+              type="button"
+              onClick={onOpenTemplateLibrary}
+              className="flex items-center gap-1.5 bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-700 hover:to-purple-800 text-white px-3.5 py-2 rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 text-indigo-200" />
+              <span>Blueprint Library ({READY_TO_USE_TEMPLATES.length})</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTemplateForUse(null);
+                setPreviewTemplate(null);
+                setShowTemplateModal(true);
+              }}
+              className="flex items-center gap-1.5 bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-700 hover:to-purple-800 text-white px-3.5 py-2 rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 text-indigo-200" />
+              <span>Blueprint Library ({READY_TO_USE_TEMPLATES.length})</span>
+            </button>
+          )}
 
           {permissions.canManageCollections ? (
             <button
@@ -411,13 +424,17 @@ export const DataStudio: React.FC<DataStudioProps> = ({
             <button
               type="button"
               onClick={() => {
-                setSelectedTemplateForUse(null);
-                setPreviewTemplate(null);
-                setShowTemplateModal(true);
+                if (onOpenTemplateLibrary) {
+                  onOpenTemplateLibrary();
+                } else {
+                  setSelectedTemplateForUse(null);
+                  setPreviewTemplate(null);
+                  setShowTemplateModal(true);
+                }
               }}
               className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-indigo-700 hover:text-indigo-800 bg-white hover:bg-indigo-50/80 py-2 px-3 rounded-lg border border-indigo-200 shadow-2xs transition-colors cursor-pointer"
             >
-              <span>Jelajahi Template</span>
+              <span>Buka Template Library</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

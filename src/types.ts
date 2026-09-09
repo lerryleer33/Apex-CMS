@@ -182,3 +182,42 @@ export interface BatchOperationRecord {
   timestamp: string;
   summary: string;
 }
+
+export type RateLimitStrategy = 'sliding_window' | 'fixed_window' | 'token_bucket';
+
+export type RateLimitActionOnBreach = 'reject_429' | 'throttle_delay';
+
+export interface ApiKeyRateLimit {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  fullKey?: string;
+  environment: 'production' | 'staging' | 'development';
+  allowedCollections: string[]; // ['*'] or specific slugs
+  
+  // Rate limit thresholds configured by Admin
+  requestsPerMinute: number;
+  requestsPerHour: number;
+  requestsPerDay: number;
+  burstLimit: number;
+  
+  strategy: RateLimitStrategy;
+  actionOnBreach: RateLimitActionOnBreach;
+  enabled: boolean;
+  
+  // Real-time tracking metrics
+  currentUsage: {
+    minuteCount: number;
+    hourCount: number;
+    dayCount: number;
+    lastRequestAt?: string;
+    resetMinuteAt: string;
+    resetHourAt: string;
+    resetDayAt: string;
+    breachCount: number;
+  };
+  
+  createdAt: string;
+  updatedAt: string;
+}
+

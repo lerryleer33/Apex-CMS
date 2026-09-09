@@ -17,12 +17,13 @@ import {
   Edit3,
   Eye,
   ChevronDown,
-  Lock
+  Lock,
+  LayoutTemplate
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
 
-export type ActiveTab = 'content' | 'schema' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview';
+export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -141,6 +142,21 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>Data Studio</span>
               <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200/70 text-slate-700">
                 {collectionsCount}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('templates')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
+                activeTab === 'templates'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <LayoutTemplate className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Blueprints</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-700 font-bold border border-indigo-200">
+                Library
               </span>
             </button>
 

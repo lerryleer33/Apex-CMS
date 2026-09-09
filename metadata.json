@@ -1,6 +1,6 @@
 {
   "name": "Modern Headless CMS",
-  "description": "A modern, lightweight headless CMS with dynamic collections, drag-and-drop schema field reordering, visual form structure builder, Batch Operations, REST API endpoints, Media Library, real-time SEO audit, webhook notifications, and RBAC.",
+  "description": "A modern, lightweight headless CMS with dynamic collections, Template Library blueprints, drag-and-drop schema reordering, REST API Explorer with per-key Rate Limits configuration, Media Library, SEO audit, and RBAC.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

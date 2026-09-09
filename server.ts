@@ -6,12 +6,14 @@ import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import { INITIAL_COLLECTIONS, INITIAL_CONTENT_ITEMS } from './src/data/initialData';
 import { INITIAL_MEDIA_ASSETS } from './src/data/initialMedia';
-import { CollectionSchema, ContentItem, ContentStatus, WebhookSubscription, WebhookDeliveryLog, WebhookEvent, MediaAsset } from './src/types';
+import { INITIAL_RATE_LIMITS } from './src/data/initialRateLimits';
+import { CollectionSchema, ContentItem, ContentStatus, WebhookSubscription, WebhookDeliveryLog, WebhookEvent, MediaAsset, ApiKeyRateLimit } from './src/types';
 
 // In-memory persistent database for the server lifecycle
 let collections: CollectionSchema[] = [...INITIAL_COLLECTIONS];
 let contentItems: ContentItem[] = [...INITIAL_CONTENT_ITEMS];
 let mediaAssets: MediaAsset[] = [...INITIAL_MEDIA_ASSETS];
+let apiRateLimits: ApiKeyRateLimit[] = [...INITIAL_RATE_LIMITS];
 
 // Webhook subscriptions & delivery logs in-memory store
 let webhooks: WebhookSubscription[] = [
@@ -211,11 +213,118 @@ async function startServer() {
   });
 
   // ==========================================
+  // API KEYS & RATE LIMITING INFRASTRUCTURE
+  // ==========================================
+  function checkAndRecordRateLimit(keyString: string, requestedCollection?: string): {
+    allowed: boolean;
+    status: number;
+    error?: string;
+    key?: ApiKeyRateLimit;
+    limit?: number;
+    remaining?: number;
+    reset?: string;
+    retryAfter?: number;
+  } {
+    const cleanKey = keyString.trim().replace(/^Bearer\s+/i, '');
+    const key = apiRateLimits.find(k => k.fullKey === cleanKey || k.keyPrefix === cleanKey || k.id === cleanKey);
+    if (!key) {
+      return { allowed: false, status: 401, error: 'Invalid API Key provided.' };
+    }
+    if (!key.enabled) {
+      return { allowed: false, status: 403, error: `API Key '${key.name}' has been disabled by an administrator.` };
+    }
+
+    // Check collection scope
+    if (requestedCollection && !key.allowedCollections.includes('*') && !key.allowedCollections.includes(requestedCollection)) {
+      return {
+        allowed: false,
+        status: 403,
+        error: `API Key '${key.name}' does not have permissions to access collection '${requestedCollection}'.`
+      };
+    }
+
+    const now = Date.now();
+    const resetMinTime = new Date(key.currentUsage.resetMinuteAt).getTime();
+    const resetHrTime = new Date(key.currentUsage.resetHourAt).getTime();
+    const resetDayTime = new Date(key.currentUsage.resetDayAt).getTime();
+
+    // Reset minute bucket if window elapsed
+    if (now >= resetMinTime) {
+      key.currentUsage.minuteCount = 0;
+      key.currentUsage.resetMinuteAt = new Date(now + 60000).toISOString();
+    }
+    // Reset hour bucket if window elapsed
+    if (now >= resetHrTime) {
+      key.currentUsage.hourCount = 0;
+      key.currentUsage.resetHourAt = new Date(now + 3600000).toISOString();
+    }
+    // Reset day bucket if window elapsed
+    if (now >= resetDayTime) {
+      key.currentUsage.dayCount = 0;
+      key.currentUsage.resetDayAt = new Date(now + 86400000).toISOString();
+    }
+
+    // Check threshold breach (per minute limit)
+    if (key.currentUsage.minuteCount >= key.requestsPerMinute) {
+      key.currentUsage.breachCount += 1;
+      const retryAfter = Math.max(1, Math.ceil((new Date(key.currentUsage.resetMinuteAt).getTime() - now) / 1000));
+      return {
+        allowed: false,
+        status: 429,
+        error: `Rate limit threshold exceeded: Maximum ${key.requestsPerMinute} requests/minute reached for key '${key.name}'.`,
+        limit: key.requestsPerMinute,
+        remaining: 0,
+        reset: key.currentUsage.resetMinuteAt,
+        retryAfter,
+        key
+      };
+    }
+
+    // Increment counters
+    key.currentUsage.minuteCount += 1;
+    key.currentUsage.hourCount += 1;
+    key.currentUsage.dayCount += 1;
+    key.currentUsage.lastRequestAt = new Date().toISOString();
+
+    const remaining = Math.max(0, key.requestsPerMinute - key.currentUsage.minuteCount);
+
+    return {
+      allowed: true,
+      status: 200,
+      limit: key.requestsPerMinute,
+      remaining,
+      reset: key.currentUsage.resetMinuteAt,
+      key
+    };
+  }
+
+  // ==========================================
   // REST API: CONTENT ITEMS (DIRECTUS-COMPATIBLE)
   // ==========================================
   app.get('/api/content/:collection', (req, res) => {
     const { collection } = req.params;
     const { status, search, sort, limit = '50', page = '1', fields } = req.query as Record<string, string>;
+
+    // Rate Limit enforcement if API Key header/query present
+    const apiKey = (req.headers['x-api-key'] as string) || (req.query.apiKey as string) || (req.headers['authorization'] as string);
+    if (apiKey && !apiKey.toLowerCase().includes('admin') && !apiKey.toLowerCase().includes('editor') && !apiKey.toLowerCase().includes('viewer')) {
+      const check = checkAndRecordRateLimit(apiKey, collection);
+      if (check.limit) res.setHeader('X-RateLimit-Limit', check.limit.toString());
+      if (check.remaining !== undefined) res.setHeader('X-RateLimit-Remaining', check.remaining.toString());
+      if (check.reset) res.setHeader('X-RateLimit-Reset', check.reset);
+
+      if (!check.allowed) {
+        if (check.retryAfter) res.setHeader('Retry-After', check.retryAfter.toString());
+        return res.status(check.status).json({
+          success: false,
+          error: check.error,
+          retryAfter: check.retryAfter,
+          limit: check.limit,
+          remaining: 0,
+          reset: check.reset
+        });
+      }
+    }
 
     let results = contentItems.filter(item => item.collectionSlug === collection);
 
@@ -764,6 +873,193 @@ async function startServer() {
       signatureHeader: signature,
       timestamp: new Date().toISOString(),
       summary: `Successfully consumed ${event} notification for collection "${req.body?.collection}"`
+    });
+  });
+
+  // ==========================================
+  // RATE LIMITS & API KEY MANAGEMENT (ADMIN)
+  // ==========================================
+  app.get('/api/rate-limits/keys', (req, res) => {
+    // Refresh reset timestamps if windows have expired
+    const now = Date.now();
+    apiRateLimits.forEach(k => {
+      if (now >= new Date(k.currentUsage.resetMinuteAt).getTime()) {
+        k.currentUsage.minuteCount = 0;
+        k.currentUsage.resetMinuteAt = new Date(now + 60000).toISOString();
+      }
+      if (now >= new Date(k.currentUsage.resetHourAt).getTime()) {
+        k.currentUsage.hourCount = 0;
+        k.currentUsage.resetHourAt = new Date(now + 3600000).toISOString();
+      }
+      if (now >= new Date(k.currentUsage.resetDayAt).getTime()) {
+        k.currentUsage.dayCount = 0;
+        k.currentUsage.resetDayAt = new Date(now + 86400000).toISOString();
+      }
+    });
+
+    res.json({
+      success: true,
+      data: apiRateLimits,
+      meta: { total: apiRateLimits.length }
+    });
+  });
+
+  app.post('/api/rate-limits/keys', requireRole(['Admin']), (req, res) => {
+    const {
+      name,
+      environment = 'production',
+      allowedCollections = ['*'],
+      requestsPerMinute = 60,
+      requestsPerHour = 1500,
+      requestsPerDay = 25000,
+      burstLimit = 15,
+      strategy = 'sliding_window',
+      actionOnBreach = 'reject_429',
+      enabled = true
+    } = req.body;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ success: false, error: 'API Key name is required.' });
+    }
+
+    const randomHex = crypto.randomBytes(12).toString('hex');
+    const envPrefix = environment === 'production' ? 'cms_live_' : 'cms_test_';
+    const fullKey = `${envPrefix}${randomHex}`;
+    const keyPrefix = `${envPrefix}${randomHex.slice(0, 6)}`;
+
+    const newKey: ApiKeyRateLimit = {
+      id: `key_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      name: name.trim(),
+      keyPrefix,
+      fullKey,
+      environment,
+      allowedCollections: Array.isArray(allowedCollections) && allowedCollections.length > 0 ? allowedCollections : ['*'],
+      requestsPerMinute: Math.max(1, parseInt(requestsPerMinute, 10) || 60),
+      requestsPerHour: Math.max(10, parseInt(requestsPerHour, 10) || 1500),
+      requestsPerDay: Math.max(100, parseInt(requestsPerDay, 10) || 25000),
+      burstLimit: Math.max(1, parseInt(burstLimit, 10) || 15),
+      strategy: strategy || 'sliding_window',
+      actionOnBreach: actionOnBreach || 'reject_429',
+      enabled: enabled !== false,
+      currentUsage: {
+        minuteCount: 0,
+        hourCount: 0,
+        dayCount: 0,
+        resetMinuteAt: new Date(Date.now() + 60000).toISOString(),
+        resetHourAt: new Date(Date.now() + 3600000).toISOString(),
+        resetDayAt: new Date(Date.now() + 86400000).toISOString(),
+        breachCount: 0
+      },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    apiRateLimits.unshift(newKey);
+    res.status(201).json({ success: true, data: newKey });
+  });
+
+  app.put('/api/rate-limits/keys/:id', requireRole(['Admin']), (req, res) => {
+    const { id } = req.params;
+    const index = apiRateLimits.findIndex(k => k.id === id);
+    if (index === -1) {
+      return res.status(404).json({ success: false, error: 'API Key rate limit configuration not found.' });
+    }
+
+    const current = apiRateLimits[index];
+    const {
+      name,
+      requestsPerMinute,
+      requestsPerHour,
+      requestsPerDay,
+      burstLimit,
+      strategy,
+      actionOnBreach,
+      enabled,
+      allowedCollections
+    } = req.body;
+
+    apiRateLimits[index] = {
+      ...current,
+      name: name !== undefined ? name.trim() : current.name,
+      requestsPerMinute: requestsPerMinute !== undefined ? Math.max(1, parseInt(requestsPerMinute, 10)) : current.requestsPerMinute,
+      requestsPerHour: requestsPerHour !== undefined ? Math.max(10, parseInt(requestsPerHour, 10)) : current.requestsPerHour,
+      requestsPerDay: requestsPerDay !== undefined ? Math.max(100, parseInt(requestsPerDay, 10)) : current.requestsPerDay,
+      burstLimit: burstLimit !== undefined ? Math.max(1, parseInt(burstLimit, 10)) : current.burstLimit,
+      strategy: strategy || current.strategy,
+      actionOnBreach: actionOnBreach || current.actionOnBreach,
+      enabled: enabled !== undefined ? !!enabled : current.enabled,
+      allowedCollections: allowedCollections || current.allowedCollections,
+      updatedAt: new Date().toISOString()
+    };
+
+    res.json({ success: true, data: apiRateLimits[index] });
+  });
+
+  app.delete('/api/rate-limits/keys/:id', requireRole(['Admin']), (req, res) => {
+    const { id } = req.params;
+    const target = apiRateLimits.find(k => k.id === id);
+    if (!target) {
+      return res.status(404).json({ success: false, error: 'API Key not found.' });
+    }
+
+    apiRateLimits = apiRateLimits.filter(k => k.id !== id);
+    res.json({ success: true, message: `API Key '${target.name}' and its rate limit threshold removed.` });
+  });
+
+  app.post('/api/rate-limits/keys/:id/reset', requireRole(['Admin']), (req, res) => {
+    const { id } = req.params;
+    const target = apiRateLimits.find(k => k.id === id);
+    if (!target) {
+      return res.status(404).json({ success: false, error: 'API Key not found.' });
+    }
+
+    const now = Date.now();
+    target.currentUsage = {
+      minuteCount: 0,
+      hourCount: 0,
+      dayCount: target.currentUsage.dayCount,
+      resetMinuteAt: new Date(now + 60000).toISOString(),
+      resetHourAt: new Date(now + 3600000).toISOString(),
+      resetDayAt: target.currentUsage.resetDayAt,
+      breachCount: 0,
+      lastRequestAt: target.currentUsage.lastRequestAt
+    };
+    target.updatedAt = new Date().toISOString();
+
+    res.json({ success: true, data: target, message: `Quota window counters reset for '${target.name}'.` });
+  });
+
+  app.post('/api/rate-limits/simulate', (req, res) => {
+    const { keyId, count = 1, collection = 'articles' } = req.body;
+    const key = apiRateLimits.find(k => k.id === keyId || k.fullKey === keyId || k.keyPrefix === keyId);
+    if (!key) {
+      return res.status(404).json({ success: false, error: 'API Key not found for simulation.' });
+    }
+
+    const iterations = Math.min(Math.max(1, parseInt(count, 10) || 1), 50);
+    let lastCheck: any = null;
+    let breached = false;
+
+    for (let i = 0; i < iterations; i++) {
+      lastCheck = checkAndRecordRateLimit(key.fullKey || key.id, collection);
+      if (!lastCheck.allowed) {
+        breached = true;
+        break;
+      }
+    }
+
+    res.status(lastCheck?.status || 200).json({
+      success: lastCheck?.allowed ?? false,
+      statusCode: lastCheck?.status || 200,
+      headers: {
+        'X-RateLimit-Limit': lastCheck?.limit ?? key.requestsPerMinute,
+        'X-RateLimit-Remaining': lastCheck?.remaining ?? 0,
+        'X-RateLimit-Reset': lastCheck?.reset ?? key.currentUsage.resetMinuteAt,
+        ...(lastCheck?.retryAfter ? { 'Retry-After': lastCheck.retryAfter.toString() } : {})
+      },
+      error: lastCheck?.error,
+      retryAfter: lastCheck?.retryAfter,
+      key
     });
   });
 

@@ -15,8 +15,79 @@ export interface CollectionTemplatePreset {
 
 export const READY_TO_USE_TEMPLATES: CollectionTemplatePreset[] = [
   {
+    id: 'tpl_blog',
+    name: 'Blog & Editorial Articles',
+    indonesianName: 'Blog & Artikel Publikasi',
+    slug: 'blog-posts',
+    description: 'Premier publishing blueprint for blogs, news magazines, and long-form thought leadership with rich Markdown, author profiles, categories, and SEO.',
+    indonesianDescription: 'Skema publikasi utama untuk blog, majalah berita, dan artikel opini dengan Markdown kaya, profil penulis, kategori, dan optimasi SEO.',
+    category: 'Editorial',
+    icon: 'PenTool',
+    fields: [
+      { id: 'f_title', name: 'Post Title', key: 'title', type: 'text', required: true, isTitleField: true, placeholder: 'e.g. Scaling Headless Architecture with Next.js & Edge Caching' },
+      { id: 'f_slug', name: 'Slug', key: 'slug', type: 'slug', required: true, placeholder: 'scaling-headless-architecture-with-nextjs' },
+      { id: 'f_author', name: 'Author Name', key: 'author', type: 'text', required: true, defaultValue: 'Arya Wijaya' },
+      { id: 'f_authorRole', name: 'Author Title / Role', key: 'authorRole', type: 'text', defaultValue: 'Principal Software Architect' },
+      { id: 'f_category', name: 'Category', key: 'category', type: 'select', options: ['Engineering', 'Product & Design', 'Tutorials', 'Architecture', 'Thought Leadership'], defaultValue: 'Engineering' },
+      { id: 'f_coverImage', name: 'Cover Image URL', key: 'coverImage', type: 'image', placeholder: 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1200' },
+      { id: 'f_excerpt', name: 'Summary / Excerpt', key: 'excerpt', type: 'textarea', required: true, placeholder: 'A compelling 2-sentence summary that appears on blog cards and search listings...' },
+      { id: 'f_content', name: 'Article Body (Markdown)', key: 'content', type: 'markdown', required: true, placeholder: '## Introduction\n\nStart writing your article here with rich Markdown formatting...' },
+      { id: 'f_readTime', name: 'Reading Time (Minutes)', key: 'readTime', type: 'number', defaultValue: 6 },
+      { id: 'f_tags', name: 'Taxonomy Tags', key: 'tags', type: 'text', placeholder: 'Headless, NextJS, Edge, TypeScript' },
+      { id: 'f_isFeatured', name: 'Featured Article (Hero Spotlight)', key: 'isFeatured', type: 'boolean', defaultValue: true }
+    ],
+    seedItems: [
+      {
+        id: 'seed_blog_1',
+        collectionSlug: 'blog-posts',
+        status: 'published',
+        slug: 'scaling-headless-architecture-with-nextjs',
+        data: {
+          title: 'Scaling Modern Headless Architecture with Next.js and Edge Caching',
+          author: 'Arya Wijaya',
+          authorRole: 'Principal Software Architect',
+          category: 'Architecture',
+          coverImage: 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1200',
+          excerpt: 'How modern engineering teams decouple presentation layers from content models to achieve sub-50ms TTFB and effortless global scaling.',
+          content: `## The Modern Headless Paradigm
+
+Decoupling the content repository from frontend presentation layers has transformed how digital products are conceived, designed, and maintained.
+
+### Key Architectural Benefits
+- **Zero Lock-In**: Deliver content simultaneously to web apps, mobile clients, and digital signage from a single unified API.
+- **Edge Cache Invalidation**: With cryptographic webhook signatures (\`HMAC SHA-256\`), your CDNs invalidate cached routes on-demand without waiting for overnight builds.
+- **Developer Productivity**: Frontend engineers work in modern frameworks like Next.js, Astro, or Nuxt while content creators use an intuitive visual studio.
+
+\`\`\`typescript
+// Fetching typed articles from our Headless API
+export async function getFeaturedPosts() {
+  const res = await fetch('https://cms.example.com/api/content/blog-posts?status=published');
+  return res.json();
+}
+\`\`\`
+
+### Looking Ahead
+As headless architectures incorporate real-time editorial AI and localized edge functions, content operations will continue to accelerate.`,
+          readTime: 6,
+          tags: 'Headless, NextJS, Edge, TypeScript',
+          isFeatured: true
+        },
+        seo: {
+          metaTitle: 'Scaling Modern Headless Architecture with Next.js & Edge | Tech Blog',
+          metaDescription: 'Explore how decoupled headless content operations empower engineering teams to achieve sub-50ms TTFB with Next.js edge caching.',
+          focusKeyword: 'headless architecture nextjs',
+          robots: 'index, follow',
+          schemaType: 'Article'
+        },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        publishedAt: new Date().toISOString()
+      }
+    ]
+  },
+  {
     id: 'tpl_ecommerce',
-    name: 'E-Commerce Products',
+    name: 'Product Catalog & Store',
     indonesianName: 'Katalog Produk E-Commerce',
     slug: 'ecommerce-products',
     description: 'Complete catalog schema for online store items, pricing, SKU tracking, stock status, and product specs.',
@@ -157,8 +228,8 @@ curl -X GET https://cms.example.com/api/content/articles \\
   },
   {
     id: 'tpl_events',
-    name: 'Events & Webinars',
-    indonesianName: 'Jadwal Event & Webinar',
+    name: 'Event Calendar & Webinars',
+    indonesianName: 'Kalender Event & Webinar',
     slug: 'events-schedule',
     description: 'Manage virtual webinars, in-person conferences, tech meetups, keynote speakers, and ticket bookings.',
     indonesianDescription: 'Kelola jadwal webinar online, konferensi offline, pembicara utama, dan reservasi tiket.',
@@ -432,6 +503,65 @@ Prior to co-founding the platform, he headed UX and design systems at prominent 
           metaTitle: 'Raden Arya Wijaya | Co-Founder & Chief Product Officer',
           metaDescription: 'Profile and executive background of Raden Arya Wijaya, Co-Founder and Chief Product Officer.',
           focusKeyword: 'raden arya wijaya product officer',
+          robots: 'index, follow',
+          schemaType: 'Article'
+        },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        publishedAt: new Date().toISOString()
+      }
+    ]
+  },
+  {
+    id: 'tpl_portfolio',
+    name: 'Portfolio & Project Showcases',
+    indonesianName: 'Portofolio & Studi Proyek',
+    slug: 'portfolio-projects',
+    description: 'Design and engineering case studies, live demo URLs, tech stack tags, client credits, and project galleries.',
+    indonesianDescription: 'Studi kasus desain dan rekayasa perangkat lunak, link demo langsung, daftar teknologi, dan galeri proyek.',
+    category: 'Editorial',
+    icon: 'Layers',
+    fields: [
+      { id: 'f_title', name: 'Project Title', key: 'title', type: 'text', required: true, isTitleField: true, placeholder: 'e.g. Fintech Mobile App Redesign & Design System' },
+      { id: 'f_slug', name: 'Slug', key: 'slug', type: 'slug', required: true, placeholder: 'fintech-mobile-app-redesign' },
+      { id: 'f_client', name: 'Client Name / Organization', key: 'client', type: 'text', placeholder: 'Aether Financial Labs' },
+      { id: 'f_year', name: 'Completion Year', key: 'year', type: 'number', defaultValue: 2026 },
+      { id: 'f_category', name: 'Discipline Category', key: 'category', type: 'select', options: ['Design System', 'Mobile App', 'Cloud Infrastructure', 'Web Platform', 'AI Integration'], defaultValue: 'Web Platform' },
+      { id: 'f_thumbnail', name: 'Cover Mockup Image', key: 'coverImage', type: 'image', placeholder: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800' },
+      { id: 'f_demoUrl', name: 'Live Showcase / Demo Link', key: 'demoUrl', type: 'text', placeholder: 'https://preview.project.com' },
+      { id: 'f_techStack', name: 'Tech Stack (Comma Separated)', key: 'techStack', type: 'text', defaultValue: 'React, Next.js, Tailwind, TypeScript, Headless CMS' },
+      { id: 'f_excerpt', name: 'Executive Summary', key: 'excerpt', type: 'textarea', placeholder: 'High-level business outcomes and technical impact...' },
+      { id: 'f_content', name: 'Full Case Study & Architecture (Markdown)', key: 'content', type: 'markdown', placeholder: '## The Challenge\n\nExplain the business context and technical requirements...' },
+      { id: 'f_isFeatured', name: 'Showcase in Hero Spotlight', key: 'isFeatured', type: 'boolean', defaultValue: true }
+    ],
+    seedItems: [
+      {
+        id: 'seed_port_1',
+        collectionSlug: 'portfolio-projects',
+        status: 'published',
+        slug: 'fintech-mobile-app-redesign',
+        data: {
+          title: 'Fintech Mobile Banking & Global Payment Gateway',
+          client: 'Aether Financial Labs',
+          year: 2026,
+          category: 'Web Platform',
+          coverImage: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800',
+          demoUrl: 'https://demo.aetherpay.io',
+          techStack: 'React 19, TypeScript, Tailwind CSS, Directus API, Edge Workers',
+          excerpt: 'Architecting a real-time cross-border currency conversion hub handling $4.2M daily transaction volume with sub-100ms API response latency.',
+          content: `## The Objective
+Aether Financial required a headless publishing pipeline allowing their financial operations squad to publish localized fee schedules, dynamic currency charts, and API compliance reports without redeploying microservices.
+
+### Solutions Delivered
+1. **Dynamic Content Models**: Configured custom Headless CMS schemas with type-safe REST payloads.
+2. **Automated On-Demand ISR**: Webhooks trigger instant edge-node cache refreshes whenever market regulations update.
+3. **Audited Security**: Strictly compliant RBAC policies ensuring marketing editors cannot alter core compliance terms.`,
+          isFeatured: true
+        },
+        seo: {
+          metaTitle: 'Case Study: Aether Financial Cross-Border Payment Hub',
+          metaDescription: 'Read how Aether Financial achieved sub-100ms API responses and effortless publishing using modern Headless CMS architecture.',
+          focusKeyword: 'fintech headless cms case study',
           robots: 'index, follow',
           schemaType: 'Article'
         },
