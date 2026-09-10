@@ -26,12 +26,14 @@ func (d *Deps) ListMedia(c *gin.Context) {
 	search := strings.ToLower(strings.TrimSpace(c.Query("search")))
 	sortBy := c.Query("sortBy")
 
-	d.Store.RLock()
-	result := make([]store.MediaAsset, len(d.Store.MediaAssets))
-	copy(result, d.Store.MediaAssets)
+	all, err := d.Queries.ListMedia(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
 	totalBytes := int64(0)
 	webpCount, missingAlt := 0, 0
-	for _, a := range d.Store.MediaAssets {
+	for _, a := range all {
 		totalBytes += a.Size
 		if a.Format == "webp" {
 			webpCount++
@@ -40,10 +42,9 @@ func (d *Deps) ListMedia(c *gin.Context) {
 			missingAlt++
 		}
 	}
-	d.Store.RUnlock()
 
-	filtered := result[:0]
-	for _, a := range result {
+	filtered := make([]store.MediaAsset, 0, len(all))
+	for _, a := range all {
 		if folder != "" && folder != "all" && a.Folder != folder {
 			continue
 		}
@@ -88,7 +89,7 @@ func (d *Deps) ListMedia(c *gin.Context) {
 
 	ok(c, filtered, gin.H{"meta": gin.H{
 		"total":         len(filtered),
-		"allAssetsCount": len(d.Store.MediaAssets),
+		"allAssetsCount": len(all),
 		"totalBytes":    totalBytes,
 		"webpCount":     webpCount,
 		"missingAltCount": missingAlt,
@@ -169,9 +170,10 @@ func (d *Deps) CreateMedia(c *gin.Context) {
 		UploadedAt:  now,
 		UploadedBy:  orDefault(c.GetHeader("x-user-name"), "Admin User"),
 	}
-	d.Store.Lock()
-	d.Store.MediaAssets = append([]store.MediaAsset{asset}, d.Store.MediaAssets...)
-	d.Store.Unlock()
+	if err := d.Queries.InsertMedia(c.Request.Context(), asset); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": asset})
 }
 
@@ -182,53 +184,32 @@ func (d *Deps) UpdateMedia(c *gin.Context) {
 	}
 	id := c.Param("id")
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	for i := range d.Store.MediaAssets {
-		a := &d.Store.MediaAssets[i]
-		if a.ID != id {
-			continue
-		}
-		var body map[string]interface{}
-		if err := c.ShouldBindJSON(&body); err != nil {
-			fail(c, http.StatusBadRequest, err.Error())
-			return
-		}
-		if v, has := body["title"]; has {
-			if s, ok := v.(string); ok {
-				a.Title = strings.TrimSpace(s)
-			}
-		}
-		if v, has := body["altText"]; has {
-			if s, ok := v.(string); ok {
-				a.AltText = strings.TrimSpace(s)
-			}
-		}
-		if v, has := body["caption"]; has {
-			if s, ok := v.(string); ok {
-				a.Caption = strings.TrimSpace(s)
-			}
-		}
-		if v, has := body["folder"]; has {
-			if s, ok := v.(string); ok && s != "" {
-				a.Folder = s
-			}
-		}
-		if v, has := body["tags"]; has {
-			if arr, ok := v.([]interface{}); ok {
-				tags := make([]string, 0, len(arr))
-				for _, e := range arr {
-					if s, ok := e.(string); ok {
-						tags = append(tags, s)
-					}
-				}
-				a.Tags = tags
-			}
-		}
-		ok(c, *a, nil)
+	var body map[string]interface{}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	fail(c, http.StatusNotFound, "Asset not found")
+	if v, has := body["title"]; has {
+		if s, ok := v.(string); ok {
+			body["title"] = strings.TrimSpace(s)
+		}
+	}
+	if v, has := body["altText"]; has {
+		if s, ok := v.(string); ok {
+			body["altText"] = strings.TrimSpace(s)
+		}
+	}
+	if v, has := body["caption"]; has {
+		if s, ok := v.(string); ok {
+			body["caption"] = strings.TrimSpace(s)
+		}
+	}
+	updated, err := d.Queries.UpdateMedia(c.Request.Context(), id, body)
+	if err != nil {
+		fail(c, http.StatusNotFound, "Asset not found")
+		return
+	}
+	ok(c, updated, nil)
 }
 
 // DeleteMedia mirrors DELETE /api/media/:id.
@@ -238,19 +219,11 @@ func (d *Deps) DeleteMedia(c *gin.Context) {
 	}
 	id := c.Param("id")
 
-	d.Store.Lock()
-	found := false
-	kept := d.Store.MediaAssets[:0]
-	for _, a := range d.Store.MediaAssets {
-		if a.ID == id {
-			found = true
-			continue
-		}
-		kept = append(kept, a)
+	found, err := d.Queries.DeleteMedia(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
 	}
-	d.Store.MediaAssets = kept
-	d.Store.Unlock()
-
 	if !found {
 		fail(c, http.StatusNotFound, "Asset not found")
 		return
@@ -270,44 +243,29 @@ func (d *Deps) ConvertWebP(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	for i := range d.Store.MediaAssets {
-		a := &d.Store.MediaAssets[i]
-		if a.ID != id {
-			continue
-		}
-		if a.Format == "webp" {
-			ok(c, *a, gin.H{"message": "Asset is already in WebP format"})
-			return
-		}
-		optimized := body.WebPSize
-		if optimized <= 0 {
-			optimized = a.Size / 2
-			if optimized < 1024 {
-				optimized = 1024
-			}
-		}
-		original := a.Size
-		savings := original - optimized
-		pct := int64(0)
-		if original > 0 {
-			pct = int64(math.Round(float64(savings) / float64(original) * 100))
-		}
-		_ = pct // computed for parity with previous message text
-		a.Format = "webp"
-		a.MimeType = "image/webp"
-		a.Filename = strings.TrimSuffix(a.Filename, extOf(a.Filename)) + ".webp"
-		a.Size = optimized
-		if body.WebPURL != "" {
-			a.URL = body.WebPURL
-			a.ThumbnailURL = body.WebPURL
-		}
-		a.IsWebPConverted = true
-		ok(c, *a, gin.H{"message": fmt.Sprintf("Asset optimized to WebP successfully. Saved %d KB.", savings/1024)})
+	a, err := d.Queries.GetMedia(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusNotFound, "Asset not found")
 		return
 	}
-	fail(c, http.StatusNotFound, "Asset not found")
+	if a.Format == "webp" {
+		ok(c, *a, gin.H{"message": "Asset is already in WebP format"})
+		return
+	}
+	optimized := body.WebPSize
+	if optimized <= 0 {
+		optimized = a.Size / 2
+		if optimized < 1024 {
+			optimized = 1024
+		}
+	}
+	updated, err := d.Queries.UpdateMediaWebP(c.Request.Context(), id, optimized, body.WebPURL)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	savings := a.Size - optimized
+	ok(c, updated, gin.H{"message": fmt.Sprintf("Asset optimized to WebP successfully. Saved %d KB.", savings/1024)})
 }
 
 // AIAltText mirrors POST /api/media/ai-alt-text with rule-based fallback.

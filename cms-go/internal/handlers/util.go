@@ -43,6 +43,16 @@ func contentSlugify(s string) string {
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
+// strIn reports whether the list contains v.
+func strIn(list []string, v string) bool {
+	for _, s := range list {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
 func jsonMarshalMust(v interface{}) []byte {
 	b, _ := json.Marshal(v)
 	return b

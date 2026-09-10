@@ -14,9 +14,15 @@ import (
 
 // ListWebhooks mirrors GET /api/webhooks.
 func (d *Deps) ListWebhooks(c *gin.Context) {
-	d.Store.RLock()
-	defer d.Store.RUnlock()
-	ok(c, d.Store.Webhooks, gin.H{"meta": gin.H{"total": len(d.Store.Webhooks)}})
+	webhooks, err := d.Queries.ListWebhooks(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if webhooks == nil {
+		webhooks = []store.WebhookSubscription{}
+	}
+	ok(c, webhooks, gin.H{"meta": gin.H{"total": len(webhooks)}})
 }
 
 // CreateWebhook mirrors POST /api/webhooks.
@@ -67,9 +73,10 @@ func (d *Deps) CreateWebhook(c *gin.Context) {
 		LastDeliveryStatus: "idle",
 	}
 
-	d.Store.Lock()
-	d.Store.Webhooks = append([]store.WebhookSubscription{wh}, d.Store.Webhooks...)
-	d.Store.Unlock()
+	if err := d.Queries.InsertWebhook(c.Request.Context(), wh); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
 
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": wh})
 }
@@ -83,58 +90,22 @@ func (d *Deps) UpdateWebhook(c *gin.Context) {
 		return
 	}
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	for i := range d.Store.Webhooks {
-		wh := &d.Store.Webhooks[i]
-		if wh.ID != id {
-			continue
-		}
-		// Events/collections default to current values when omitted,
-		// matching the Express merge behavior.
-		if _, has := body["events"]; !has {
-			body["events"] = wh.Events
-		}
-		if _, has := body["collections"]; !has {
-			body["collections"] = wh.Collections
-		}
-		patchRaw, _ := json.Marshal(body)
-		merged, err := mergeJSON(jsonMarshalMust(*wh), patchRaw)
-		if err != nil {
-			fail(c, http.StatusBadRequest, err.Error())
-			return
-		}
-		var updated store.WebhookSubscription
-		if err := json.Unmarshal(merged, &updated); err != nil {
-			fail(c, http.StatusBadRequest, err.Error())
-			return
-		}
-		updated.ID = wh.ID
-		updated.CreatedAt = wh.CreatedAt
-		updated.UpdatedAt = time.Now().UTC()
-		d.Store.Webhooks[i] = updated
-		ok(c, updated, nil)
+	updated, err := d.Queries.UpdateWebhook(c.Request.Context(), id, body)
+	if err != nil {
+		fail(c, http.StatusNotFound, "Webhook not found")
 		return
 	}
-	fail(c, http.StatusNotFound, "Webhook not found")
+	ok(c, updated, nil)
 }
 
 // DeleteWebhook mirrors DELETE /api/webhooks/:id.
 func (d *Deps) DeleteWebhook(c *gin.Context) {
 	id := c.Param("id")
-	d.Store.Lock()
-	found := false
-	kept := d.Store.Webhooks[:0]
-	for _, wh := range d.Store.Webhooks {
-		if wh.ID == id {
-			found = true
-			continue
-		}
-		kept = append(kept, wh)
+	found, err := d.Queries.DeleteWebhook(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
 	}
-	d.Store.Webhooks = kept
-	d.Store.Unlock()
-
 	if !found {
 		fail(c, http.StatusNotFound, "Webhook not found")
 		return
@@ -149,46 +120,35 @@ func (d *Deps) TestWebhook(c *gin.Context) {
 	}
 	id := c.Param("id")
 
-	d.Store.RLock()
-	var wh *store.WebhookSubscription
-	for i := range d.Store.Webhooks {
-		if d.Store.Webhooks[i].ID == id {
-			wh = &d.Store.Webhooks[i]
-			break
-		}
-	}
-	var testItem store.ContentItem
-	fallback := store.ContentItem{
-		ID: "item_sample_test", CollectionSlug: "articles", Slug: "sample-test-article",
-		Status: store.StatusPublished,
-		Data: map[string]json.RawMessage{
-			"title":   json.RawMessage(`"Test Webhook Verification Payload"`),
-			"excerpt": json.RawMessage(`"Verifying network reception."`),
-		},
-		SEO: store.SeoMetadata{MetaTitle: "Test Article"},
-	}
-	if wh != nil {
-		for _, item := range d.Store.ContentItems {
-			if containsStr(wh.Collections, "*") || containsStr(wh.Collections, item.CollectionSlug) {
-				testItem = item
-				break
-			}
-		}
-		if testItem.ID == "" {
-			if len(d.Store.ContentItems) > 0 {
-				testItem = d.Store.ContentItems[0]
-			} else {
-				testItem = fallback
-			}
-		}
-	}
-	whCopy := *wh
-	d.Store.RUnlock()
-
-	if wh == nil {
+	wh, err := d.Queries.GetWebhook(c.Request.Context(), id)
+	if err != nil {
 		fail(c, http.StatusNotFound, "Webhook not found")
 		return
 	}
+
+	var testItem store.ContentItem
+	items, _ := d.Queries.ListAllContent(c.Request.Context())
+	for _, item := range items {
+		if strIn(wh.Collections, "*") || strIn(wh.Collections, item.CollectionSlug) {
+			testItem = item
+			break
+		}
+	}
+	if testItem.ID == "" && len(items) > 0 {
+		testItem = items[0]
+	}
+	if testItem.ID == "" {
+		testItem = store.ContentItem{
+			ID: "item_sample_test", CollectionSlug: "articles", Slug: "sample-test-article",
+			Status: store.StatusPublished,
+			Data: map[string]json.RawMessage{
+				"title":   json.RawMessage(`"Test Webhook Verification Payload"`),
+				"excerpt": json.RawMessage(`"Verifying network reception."`),
+			},
+			SEO: store.SeoMetadata{MetaTitle: "Test Article"},
+		}
+	}
+	whCopy := *wh
 
 	collection := testItem.CollectionSlug
 	if collection == "" {
@@ -198,16 +158,8 @@ func (d *Deps) TestWebhook(c *gin.Context) {
 		gin.H{"message": "Test notification triggered manually from Modern Headless CMS", "item": testItem},
 		"del_test_")
 
-	// Persist last-delivery status back into the store.
-	d.Store.Lock()
-	for i := range d.Store.Webhooks {
-		if d.Store.Webhooks[i].ID == id {
-			d.Store.Webhooks[i].LastDeliveryStatus = whCopy.LastDeliveryStatus
-			d.Store.Webhooks[i].LastDeliveryStatusCode = whCopy.LastDeliveryStatusCode
-			d.Store.Webhooks[i].LastDeliveryAt = whCopy.LastDeliveryAt
-		}
-	}
-	d.Store.Unlock()
+	// Persist last-delivery status into PostgreSQL.
+	_ = d.Queries.UpdateWebhookDeliveryStatus(c.Request.Context(), id, whCopy.LastDeliveryStatus, whCopy.LastDeliveryStatusCode, whCopy.LastDeliveryAt)
 
 	if log.Status == "failed" && log.StatusCode == 0 {
 		c.JSON(http.StatusBadGateway, gin.H{"success": false, "error": log.Error, "delivery": log})
@@ -218,9 +170,15 @@ func (d *Deps) TestWebhook(c *gin.Context) {
 
 // ListDeliveries mirrors GET /api/webhooks/deliveries.
 func (d *Deps) ListDeliveries(c *gin.Context) {
-	d.Store.RLock()
-	defer d.Store.RUnlock()
-	ok(c, d.Store.WebhookDeliveries, gin.H{"meta": gin.H{"total": len(d.Store.WebhookDeliveries)}})
+	logs, err := d.Queries.ListDeliveries(c.Request.Context(), 100)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if logs == nil {
+		logs = []store.WebhookDeliveryLog{}
+	}
+	ok(c, logs, gin.H{"meta": gin.H{"total": len(logs)}})
 }
 
 // ClearDeliveries mirrors DELETE /api/webhooks/deliveries.
@@ -228,9 +186,10 @@ func (d *Deps) ClearDeliveries(c *gin.Context) {
 	if blocked := requireAdmin(c); blocked {
 		return
 	}
-	d.Store.Lock()
-	d.Store.WebhookDeliveries = nil
-	d.Store.Unlock()
+	if err := d.Queries.ClearDeliveries(c.Request.Context()); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
 	ok(c, nil, gin.H{"message": "Webhook delivery logs cleared"})
 }
 

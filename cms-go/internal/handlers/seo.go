@@ -26,8 +26,12 @@ func (d *Deps) Sitemap(c *gin.Context) {
 	}
 
 	var urls strings.Builder
-	d.Store.RLock()
-	for _, item := range d.Store.ContentItems {
+	items, err := d.Queries.ListAllContent(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for _, item := range items {
 		if item.Status != store.StatusPublished {
 			continue
 		}
@@ -46,7 +50,6 @@ func (d *Deps) Sitemap(c *gin.Context) {
 		urls.WriteString(fmt.Sprintf("  <url>\n    <loc>%s</loc>\n    <lastmod>%s</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>%s</priority>\n  </url>\n",
 			loc, lastMod, priority))
 	}
-	d.Store.RUnlock()
 
 	sitemap := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

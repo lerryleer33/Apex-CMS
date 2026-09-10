@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# E2E suite runner: builds the server, optionally serves dist/, runs all suites
+# (with a restart before the persistence suite), and reports pass/fail.
+#
+# Usage:  ./run.sh [--with-dist]
+#   --with-dist  build the frontend, serve it from the binary, and test SPA routes
+set -uo pipefail
+cd "$(dirname "$0")"
+
+GREEN='\033[0;32m'; RED='\033[0;31m'; BOLD='\033[1m'; NC='\033[0m'
+printf '%b━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%b\n' "$BOLD" "$NC"
+printf '%b Modern Headless CMS — E2E Test Suite %b\n' "$BOLD" "$NC"
+printf '%b━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%b\n\n' "$BOLD" "$NC"
+
+for tool in curl jq; do
+  command -v "$tool" >/dev/null || { echo "missing dependency: $tool"; exit 1; }
+done
+
+WITH_DIST=0
+[ "${1:-}" = "--with-dist" ] && WITH_DIST=1
+
+# --- preflight: PostgreSQL must be reachable --------------------------------
+if ! pg_isready -h localhost -p "${PGPORT:-5432}" >/dev/null 2>&1; then
+  echo "PostgreSQL is not running (pg_isready failed)."
+  echo "Start it with: brew services start postgresql@16"
+  exit 1
+fi
+
+# --- build ------------------------------------------------------------------
+echo "Building server..."
+(cd .. && go build -o e2e/cms-server .) || exit 1
+
+if [ "$WITH_DIST" = 1 ]; then
+  if [ ! -f ../dist/index.html ]; then
+    echo "dist/ not found — building frontend first..."
+    (cd .. && npm run build) || exit 1
+  fi
+  export SERVE_DIST=1
+  export RESTART_CMD="( cd .. && ./e2e/cms-server > /tmp/e2e-server.log 2>&1 ) & sleep 1"
+fi
+
+# --- server lifecycle --------------------------------------------------------
+SERVER_PID=""
+wait_for_server() {
+  for _ in $(seq 1 40); do
+    if curl -s -o /dev/null "http://localhost:3000/api/health"; then return 0; fi
+    sleep 0.3
+  done
+  echo "server failed to start"; tail -20 /tmp/e2e-server.log 2>/dev/null; return 1
+}
+
+start_server() {
+  ( cd .. && ./e2e/cms-server > /tmp/e2e-server.log 2>&1 ) &
+  SERVER_PID=$!
+  wait_for_server || exit 1
+}
+
+stop_server() {
+  [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null
+  pkill -f "e2e/cms-server" 2>/dev/null
+  sleep 0.5
+  pkill -9 -f "e2e/cms-server" 2>/dev/null
+}
+trap stop_server EXIT
+
+start_server
+
+# --- run suites ---------------------------------------------------------------
+# Suite 07 (persistence/SPA) restarts the server itself via RESTART_CMD;
+# the restart kills the pkill-tracked process, so re-arm afterwards.
+SUITES=(01_system_collections.sh 02_content.sh 03_webhooks.sh 04_ratelimit.sh 05_media.sh 06_seo_ai.sh)
+[ "$WITH_DIST" = 1 ] && SUITES+=(07_persistence_spa.sh)
+
+FAILED_SUITES=()
+for suite in "${SUITES[@]}"; do
+  echo
+  printf '%b▶ %s%b\n' "$BOLD" "$suite" "$NC"
+  if bash "$suite"; then
+    :
+  else
+    FAILED_SUITES+=("$suite")
+  fi
+done
+
+echo
+printf '%b━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%b\n' "$BOLD" "$NC"
+if [ ${#FAILED_SUITES[@]} -eq 0 ]; then
+  printf '  %b✓ ALL SUITES PASSED%b\n' "$GREEN" "$NC"
+  exit 0
+else
+  printf '  %b✗ FAILED SUITES:%b\n' "$RED" "$NC"
+  for s in "${FAILED_SUITES[@]}"; do printf '    %b•%b %s\n' "$RED" "$NC" "$s"; done
+  exit 1
+fi

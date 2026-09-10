@@ -17,10 +17,16 @@ import (
 
 // ListAPIKeys mirrors GET /api/rate-limits/keys.
 func (d *Deps) ListAPIKeys(c *gin.Context) {
-	ratelimit.RefreshExpiredWindows(d.Store)
-	d.Store.RLock()
-	defer d.Store.RUnlock()
-	ok(c, d.Store.APIKeys, gin.H{"meta": gin.H{"total": len(d.Store.APIKeys)}})
+	d.Limiter.RefreshExpiredWindows(c.Request.Context())
+	keys, err := d.Queries.ListAPIKeys(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if keys == nil {
+		keys = []store.APIKey{}
+	}
+	ok(c, keys, gin.H{"meta": gin.H{"total": len(keys)}})
 }
 
 // CreateAPIKey mirrors POST /api/rate-limits/keys.
@@ -92,9 +98,10 @@ func (d *Deps) CreateAPIKey(c *gin.Context) {
 		UpdatedAt: now,
 	}
 
-	d.Store.Lock()
-	d.Store.APIKeys = append([]store.APIKey{key}, d.Store.APIKeys...)
-	d.Store.Unlock()
+	if err := d.Queries.InsertAPIKey(c.Request.Context(), key); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
 
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": key})
 }
@@ -111,55 +118,68 @@ func (d *Deps) UpdateAPIKey(c *gin.Context) {
 		return
 	}
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	for i := range d.Store.APIKeys {
-		k := &d.Store.APIKeys[i]
-		if k.ID != id {
-			continue
-		}
-		if v, has := body["name"]; has {
-			if s, ok := v.(string); ok {
-				k.Name = strings.TrimSpace(s)
-			}
-		}
-		k.RequestsPerMinute = intFrom(body["requestsPerMinute"], k.RequestsPerMinute, 1)
-		k.RequestsPerHour = intFrom(body["requestsPerHour"], k.RequestsPerHour, 10)
-		k.RequestsPerDay = intFrom(body["requestsPerDay"], k.RequestsPerDay, 100)
-		k.BurstLimit = intFrom(body["burstLimit"], k.BurstLimit, 1)
-		if v, has := body["strategy"]; has {
-			if s, ok := v.(string); ok && s != "" {
-				k.Strategy = s
-			}
-		}
-		if v, has := body["actionOnBreach"]; has {
-			if s, ok := v.(string); ok && s != "" {
-				k.ActionOnBreach = s
-			}
-		}
-		if v, has := body["enabled"]; has {
-			if b, ok := v.(bool); ok {
-				k.Enabled = b
-			}
-		}
-		if v, has := body["allowedCollections"]; has {
-			if arr, ok := v.([]interface{}); ok && len(arr) > 0 {
-				list := make([]string, 0, len(arr))
-				for _, e := range arr {
-					if s, ok := e.(string); ok {
-						list = append(list, s)
-					}
-				}
-				if len(list) > 0 {
-					k.AllowedCollections = list
-				}
-			}
-		}
-		k.UpdatedAt = time.Now().UTC()
-		ok(c, *k, nil)
+	// Load current key, apply the patch, persist.
+	ctx := c.Request.Context()
+	keys, err := d.Queries.ListAPIKeys(ctx)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	fail(c, http.StatusNotFound, "API Key rate limit configuration not found.")
+	var cur *store.APIKey
+	for i := range keys {
+		if keys[i].ID == id {
+			cur = &keys[i]
+			break
+		}
+	}
+	if cur == nil {
+		fail(c, http.StatusNotFound, "API Key rate limit configuration not found.")
+		return
+	}
+
+	if v, has := body["name"]; has {
+		if s, ok := v.(string); ok {
+			cur.Name = strings.TrimSpace(s)
+		}
+	}
+	cur.RequestsPerMinute = intFrom(body["requestsPerMinute"], cur.RequestsPerMinute, 1)
+	cur.RequestsPerHour = intFrom(body["requestsPerHour"], cur.RequestsPerHour, 10)
+	cur.RequestsPerDay = intFrom(body["requestsPerDay"], cur.RequestsPerDay, 100)
+	cur.BurstLimit = intFrom(body["burstLimit"], cur.BurstLimit, 1)
+	if v, has := body["strategy"]; has {
+		if s, ok := v.(string); ok && s != "" {
+			cur.Strategy = s
+		}
+	}
+	if v, has := body["actionOnBreach"]; has {
+		if s, ok := v.(string); ok && s != "" {
+			cur.ActionOnBreach = s
+		}
+	}
+	if v, has := body["enabled"]; has {
+		if b, ok := v.(bool); ok {
+			cur.Enabled = b
+		}
+	}
+	if v, has := body["allowedCollections"]; has {
+		if arr, ok := v.([]interface{}); ok && len(arr) > 0 {
+			list := make([]string, 0, len(arr))
+			for _, e := range arr {
+				if s, ok := e.(string); ok {
+					list = append(list, s)
+				}
+			}
+			if len(list) > 0 {
+				cur.AllowedCollections = list
+			}
+		}
+	}
+	cur.UpdatedAt = time.Now().UTC()
+	if err := d.Queries.InsertAPIKeyUpdate(ctx, *cur); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, cur, nil)
 }
 
 // DeleteAPIKey mirrors DELETE /api/rate-limits/keys/:id.
@@ -169,21 +189,11 @@ func (d *Deps) DeleteAPIKey(c *gin.Context) {
 	}
 	id := c.Param("id")
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	var name string
-	found := false
-	kept := d.Store.APIKeys[:0]
-	for _, k := range d.Store.APIKeys {
-		if k.ID == id {
-			found = true
-			name = k.Name
-			continue
-		}
-		kept = append(kept, k)
+	name, found, err := d.Queries.DeleteAPIKey(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
 	}
-	d.Store.APIKeys = kept
-
 	if !found {
 		fail(c, http.StatusNotFound, "API Key not found.")
 		return
@@ -198,24 +208,12 @@ func (d *Deps) ResetAPIKey(c *gin.Context) {
 	}
 	id := c.Param("id")
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	for i := range d.Store.APIKeys {
-		k := &d.Store.APIKeys[i]
-		if k.ID != id {
-			continue
-		}
-		now := time.Now().UTC()
-		k.CurrentUsage.MinuteCount = 0
-		k.CurrentUsage.HourCount = 0
-		k.CurrentUsage.BreachCount = 0
-		k.CurrentUsage.ResetMinuteAt = now.Add(time.Minute)
-		k.CurrentUsage.ResetHourAt = now.Add(time.Hour)
-		k.UpdatedAt = now
-		ok(c, *k, gin.H{"message": "Quota window counters reset for '" + k.Name + "'."})
+	k, err := d.Queries.ResetAPIKey(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusNotFound, "API Key not found.")
 		return
 	}
-	fail(c, http.StatusNotFound, "API Key not found.")
+	ok(c, k, gin.H{"message": "Quota window counters reset for '" + k.Name + "'."})
 }
 
 // SimulateRateLimit mirrors POST /api/rate-limits/simulate.
@@ -233,24 +231,26 @@ func (d *Deps) SimulateRateLimit(c *gin.Context) {
 		body.Collection = "articles"
 	}
 
-	d.Store.RLock()
+	// Resolve the key by any identifier (id, prefix, or full key).
+	keys, err := d.Queries.ListAPIKeys(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
 	var fullKey string
 	found := false
 	var snapshot store.APIKey
-	for i := range d.Store.APIKeys {
-		k := &d.Store.APIKeys[i]
+	for _, k := range keys {
 		if k.ID == body.KeyID || k.FullKey == body.KeyID || k.KeyPrefix == body.KeyID {
 			fullKey = k.FullKey
 			if fullKey == "" {
 				fullKey = k.ID
 			}
-			snapshot = *k
+			snapshot = k
 			found = true
 			break
 		}
 	}
-	d.Store.RUnlock()
-
 	if !found {
 		fail(c, http.StatusNotFound, "API Key not found for simulation.")
 		return
@@ -266,7 +266,7 @@ func (d *Deps) SimulateRateLimit(c *gin.Context) {
 
 	var last ratelimit.Result
 	for i := 0; i < count; i++ {
-		last = ratelimit.Check(d.Store, fullKey, body.Collection)
+		last = d.Limiter.Check(c.Request.Context(), fullKey, body.Collection)
 		if !last.Allowed {
 			break
 		}

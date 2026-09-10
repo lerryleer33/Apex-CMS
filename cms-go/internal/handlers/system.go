@@ -3,6 +3,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/middleware"
+	"moderncms/internal/ratelimit"
 	"moderncms/internal/store"
 	"moderncms/internal/webhook"
 )
@@ -18,8 +20,10 @@ const cmsVersion = "1.2.0"
 
 // Deps bundles shared dependencies for all handlers.
 type Deps struct {
-	Store      *store.Store
-	Dispatcher *webhook.Dispatcher
+	Store      *store.Store          // legacy in-memory seed source (deprecated)
+	Queries    *store.Queries        // PostgreSQL data access
+	Limiter    *ratelimit.Limiter    // PostgreSQL-backed rate limiter
+	Dispatcher *webhook.Dispatcher   // webhook delivery
 }
 
 func nowPtr() *time.Time {
@@ -70,18 +74,24 @@ func (d *Deps) Health(c *gin.Context) {
 
 // ListCollections mirrors GET /api/collections.
 func (d *Deps) ListCollections(c *gin.Context) {
-	d.Store.RLock()
-	defer d.Store.RUnlock()
-	ok(c, d.Store.Collections, gin.H{"meta": gin.H{"total": len(d.Store.Collections)}})
+	cols, err := d.Queries.ListCollections(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if cols == nil {
+		cols = []store.CollectionSchema{}
+	}
+	ok(c, cols, gin.H{"meta": gin.H{"total": len(cols)}})
 }
 
 // CreateCollection mirrors POST /api/collections.
 func (d *Deps) CreateCollection(c *gin.Context) {
 	var body struct {
-		Name        string             `json:"name"`
-		Slug        string             `json:"slug"`
-		Description string             `json:"description"`
-		Icon        string             `json:"icon"`
+		Name        string                  `json:"name"`
+		Slug        string                  `json:"slug"`
+		Description string                  `json:"description"`
+		Icon        string                  `json:"icon"`
 		Fields      []store.FieldDefinition `json:"fields"`
 		SeedItems   []store.ContentItem     `json:"seedItems"`
 	}
@@ -91,14 +101,11 @@ func (d *Deps) CreateCollection(c *gin.Context) {
 	}
 
 	cleanSlug := slugify(body.Slug)
+	ctx := c.Request.Context()
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	for _, col := range d.Store.Collections {
-		if col.Slug == cleanSlug {
-			fail(c, http.StatusConflict, "Collection slug already exists")
-			return
-		}
+	if _, err := d.Queries.GetCollectionBySlugOrID(ctx, cleanSlug); err == nil {
+		fail(c, http.StatusConflict, "Collection slug already exists")
+		return
 	}
 
 	now := time.Now().UTC()
@@ -122,11 +129,23 @@ func (d *Deps) CreateCollection(c *gin.Context) {
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	d.Store.Collections = append(d.Store.Collections, col)
+	if err := d.Queries.InsertCollection(ctx, col); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
 	seeded := 0
-	if len(body.SeedItems) > 0 {
-		d.Store.ContentItems = append(body.SeedItems, d.Store.ContentItems...)
-		seeded = len(body.SeedItems)
+	for _, it := range body.SeedItems {
+		if it.ID == "" {
+			it.ID = fmt.Sprintf("item_%d_%s", now.UnixMilli(), randomHex5())
+		}
+		if it.CreatedAt.IsZero() {
+			it.CreatedAt = now
+		}
+		it.UpdatedAt = now
+		it.CollectionSlug = cleanSlug
+		if err := d.Queries.InsertContent(ctx, it); err == nil {
+			seeded++
+		}
 	}
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": col, "seededCount": seeded})
 }
@@ -139,47 +158,50 @@ func (d *Deps) UpdateCollection(c *gin.Context) {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	ctx := c.Request.Context()
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	for i := range d.Store.Collections {
-		if d.Store.Collections[i].ID == id || d.Store.Collections[i].Slug == id {
-			updated, err := mergeCollection(d.Store.Collections[i], body)
-			if err != nil {
-				fail(c, http.StatusBadRequest, err.Error())
-				return
-			}
-			updated.UpdatedAt = time.Now().UTC()
-			d.Store.Collections[i] = updated
-			ok(c, updated, nil)
-			return
-		}
+	cur, err := d.Queries.GetCollectionBySlugOrID(ctx, id)
+	if err != nil {
+		fail(c, http.StatusNotFound, "Collection not found")
+		return
 	}
-	fail(c, http.StatusNotFound, "Collection not found")
+	patchRaw, _ := json.Marshal(body)
+	merged, err := mergeJSON(jsonMarshalMust(*cur), patchRaw)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	var updated store.CollectionSchema
+	if err := json.Unmarshal(merged, &updated); err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	updated.ID = cur.ID
+	updated.CreatedAt = cur.CreatedAt
+	updated.UpdatedAt = time.Now().UTC()
+	if err := d.Queries.UpsertCollection(ctx, updated); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, updated, nil)
 }
 
 // DeleteCollection mirrors DELETE /api/collections/:id.
+// Content cascades via the FK ON DELETE CASCADE.
 func (d *Deps) DeleteCollection(c *gin.Context) {
 	id := c.Param("id")
+	ctx := c.Request.Context()
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	for i := range d.Store.Collections {
-		if d.Store.Collections[i].ID == id || d.Store.Collections[i].Slug == id {
-			target := d.Store.Collections[i]
-			d.Store.Collections = append(d.Store.Collections[:i], d.Store.Collections[i+1:]...)
-			kept := d.Store.ContentItems[:0]
-			for _, item := range d.Store.ContentItems {
-				if item.CollectionSlug != target.Slug {
-					kept = append(kept, item)
-				}
-			}
-			d.Store.ContentItems = kept
-			ok(c, nil, gin.H{"message": "Collection " + target.Name + " deleted"})
-			return
-		}
+	target, err := d.Queries.GetCollectionBySlugOrID(ctx, id)
+	if err != nil {
+		fail(c, http.StatusNotFound, "Collection not found")
+		return
 	}
-	fail(c, http.StatusNotFound, "Collection not found")
+	if err := d.Queries.DeleteCollection(ctx, target.ID); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, nil, gin.H{"message": "Collection " + target.Name + " deleted"})
 }
 
 func mergeCollection(cur store.CollectionSchema, body map[string]interface{}) (store.CollectionSchema, error) {

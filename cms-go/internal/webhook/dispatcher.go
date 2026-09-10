@@ -4,6 +4,7 @@ package webhook
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,23 +18,25 @@ import (
 )
 
 const (
-	timeout     = 6 * time.Second
-	logLimit    = 100
-	userAgent   = "Modern-Headless-CMS-Webhooks/1.0"
-	baseURL     = "http://127.0.0.1:3000"
+	timeout   = 6 * time.Second
+	logLimit  = 100
+	userAgent = "Modern-Headless-CMS-Webhooks/1.0"
+	baseURL   = "http://127.0.0.1:3000"
 )
 
 // Dispatcher delivers webhooks for a shared store.
 type Dispatcher struct {
-	Store *store.Store
-	Client *http.Client
+	Store   *store.Store
+	Queries *store.Queries
+	Client  *http.Client
 }
 
 // NewDispatcher builds a Dispatcher with a timeout-guarded HTTP client.
-func NewDispatcher(s *store.Store) *Dispatcher {
+func NewDispatcher(s *store.Store, q *store.Queries) *Dispatcher {
 	return &Dispatcher{
-		Store: s,
-		Client: &http.Client{Timeout: timeout},
+		Store:   s,
+		Queries: q,
+		Client:  &http.Client{Timeout: timeout},
 	}
 }
 
@@ -113,18 +116,18 @@ func (d *Dispatcher) Deliver(wh *store.WebhookSubscription, event store.WebhookE
 // Dispatch asynchronously delivers to every enabled webhook matching
 // the event and collection. Fire-and-forget, never blocks the caller.
 func (d *Dispatcher) Dispatch(event store.WebhookEvent, collectionSlug string, item interface{}) {
-	d.Store.RLock()
-	eligible := make([]*store.WebhookSubscription, 0)
-	for i := range d.Store.Webhooks {
-		wh := &d.Store.Webhooks[i]
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	_ = cancel
+
+	webhooks, err := d.Queries.ListWebhooks(ctx)
+	if err != nil {
+		return
+	}
+	for i := range webhooks {
+		wh := &webhooks[i]
 		if !wh.Enabled || !matches(wh, event, collectionSlug) {
 			continue
 		}
-		eligible = append(eligible, wh)
-	}
-	d.Store.RUnlock()
-
-	for _, wh := range eligible {
 		go d.Deliver(wh, event, collectionSlug, item, "del_")
 	}
 }
@@ -148,12 +151,14 @@ func matches(wh *store.WebhookSubscription, event store.WebhookEvent, collection
 }
 
 func (d *Dispatcher) record(log store.WebhookDeliveryLog) {
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	d.Store.WebhookDeliveries = append([]store.WebhookDeliveryLog{log}, d.Store.WebhookDeliveries...)
-	if len(d.Store.WebhookDeliveries) > logLimit {
-		d.Store.WebhookDeliveries = d.Store.WebhookDeliveries[:logLimit]
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = d.Queries.InsertDelivery(ctx, log)
+	// Enforce a rolling window of recent deliveries.
+	_, _ = d.Queries.Pool.Exec(ctx, `
+		DELETE FROM webhook_deliveries WHERE id IN (
+			SELECT id FROM webhook_deliveries ORDER BY timestamp DESC OFFSET $1
+		)`, logLimit)
 }
 
 func statusOf(code int) string {

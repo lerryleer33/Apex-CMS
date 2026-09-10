@@ -12,8 +12,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"moderncms/internal/middleware"
-	"moderncms/internal/ratelimit"
 	"moderncms/internal/store"
 )
 
@@ -31,7 +29,7 @@ func (d *Deps) ListContent(c *gin.Context) {
 	}
 	lower := strings.ToLower(apiKey)
 	if apiKey != "" && !strings.Contains(lower, "admin") && !strings.Contains(lower, "editor") && !strings.Contains(lower, "viewer") {
-		res := ratelimit.Check(d.Store, apiKey, collection)
+		res := d.Limiter.Check(c.Request.Context(), apiKey, collection)
 		if res.Limit > 0 {
 			c.Header("X-RateLimit-Limit", strconv.Itoa(res.Limit))
 		}
@@ -59,31 +57,35 @@ func (d *Deps) ListContent(c *gin.Context) {
 	page := atoiDefault(c.Query("page"), 1)
 	fieldsParam := c.Query("fields")
 
-	d.Store.RLock()
-	results := make([]store.ContentItem, 0, len(d.Store.ContentItems))
-	for _, item := range d.Store.ContentItems {
-		if item.CollectionSlug != collection {
-			continue
-		}
+	results, err := d.Queries.ListContentByCollection(c.Request.Context(), collection)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if results == nil {
+		results = []store.ContentItem{}
+	}
+
+	filtered := make([]store.ContentItem, 0, len(results))
+	for _, item := range results {
 		if status != "" && string(item.Status) != status {
 			continue
 		}
 		if search != "" && !matchesSearch(item, search) {
 			continue
 		}
-		results = append(results, item)
+		filtered = append(filtered, item)
 	}
-	d.Store.RUnlock()
 
 	if sortExpr != "" {
-		sortItems(results, sortExpr)
+		sortItems(filtered, sortExpr)
 	} else {
-		sort.Slice(results, func(i, j int) bool {
-			return results[i].CreatedAt.After(results[j].CreatedAt)
+		sort.Slice(filtered, func(i, j int) bool {
+			return filtered[i].CreatedAt.After(filtered[j].CreatedAt)
 		})
 	}
 
-	total := len(results)
+	total := len(filtered)
 	start := (page - 1) * limit
 	if start > total {
 		start = total
@@ -92,7 +94,7 @@ func (d *Deps) ListContent(c *gin.Context) {
 	if end > total {
 		end = total
 	}
-	paginated := results[start:end]
+	paginated := filtered[start:end]
 
 	var data interface{} = paginated
 	if fieldsParam != "" {
@@ -149,10 +151,9 @@ func sortValue(item store.ContentItem, field string) interface{} {
 		return item.CreatedAt.Format(time.RFC3339Nano)
 	case "updatedAt":
 		return item.UpdatedAt.Format(time.RFC3339Nano)
-	case "status", "slug":
-		if field == "status" {
-			return string(item.Status)
-		}
+	case "status":
+		return string(item.Status)
+	case "slug":
 		return item.Slug
 	}
 	if raw, ok := item.Data[field]; ok {
@@ -167,15 +168,12 @@ func sortValue(item store.ContentItem, field string) interface{} {
 // GetContent mirrors GET /api/content/:collection/:idOrSlug.
 func (d *Deps) GetContent(c *gin.Context) {
 	collection, idOrSlug := c.Param("collection"), c.Param("idOrSlug")
-	d.Store.RLock()
-	defer d.Store.RUnlock()
-	for _, item := range d.Store.ContentItems {
-		if item.CollectionSlug == collection && (item.ID == idOrSlug || item.Slug == idOrSlug) {
-			ok(c, item, nil)
-			return
-		}
+	item, err := d.Queries.GetContent(c.Request.Context(), collection, idOrSlug)
+	if err != nil {
+		fail(c, http.StatusNotFound, "Content item not found")
+		return
 	}
-	fail(c, http.StatusNotFound, "Content item not found")
+	ok(c, item, nil)
 }
 
 // CreateContent mirrors POST /api/content/:collection.
@@ -183,9 +181,9 @@ func (d *Deps) CreateContent(c *gin.Context) {
 	collection := c.Param("collection")
 	var body struct {
 		Data   map[string]json.RawMessage `json:"data"`
-		SEO    *store.SeoMetadata          `json:"seo"`
-		Status store.ContentStatus         `json:"status"`
-		Slug   string                      `json:"slug"`
+		SEO    *store.SeoMetadata         `json:"seo"`
+		Status store.ContentStatus        `json:"status"`
+		Slug   string                     `json:"slug"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
@@ -195,16 +193,8 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		body.Status = store.StatusDraft
 	}
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	found := false
-	for _, col := range d.Store.Collections {
-		if col.Slug == collection {
-			found = true
-			break
-		}
-	}
-	if !found {
+	ctx := c.Request.Context()
+	if _, err := d.Queries.GetCollectionBySlugOrID(ctx, collection); err != nil {
 		fail(c, http.StatusNotFound, "Collection does not exist")
 		return
 	}
@@ -246,7 +236,10 @@ func (d *Deps) CreateContent(c *gin.Context) {
 	if body.Status == store.StatusPublished {
 		item.PublishedAt = nowPtr()
 	}
-	d.Store.ContentItems = append([]store.ContentItem{item}, d.Store.ContentItems...)
+	if err := d.Queries.InsertContent(ctx, item); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
 
 	go d.Dispatcher.Dispatch(store.EventCreate, collection, item)
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": item})
@@ -258,80 +251,68 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 
 	var patch struct {
 		Data   map[string]json.RawMessage `json:"data"`
-		SEO    map[string]interface{}      `json:"seo"`
-		Status store.ContentStatus         `json:"status"`
-		Slug   string                      `json:"slug"`
+		SEO    map[string]interface{}     `json:"seo"`
+		Status store.ContentStatus        `json:"status"`
+		Slug   string                     `json:"slug"`
 	}
 	if err := c.ShouldBindJSON(&patch); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	d.Store.Lock()
-	defer d.Store.Unlock()
-	for i := range d.Store.ContentItems {
-		item := &d.Store.ContentItems[i]
-		if item.CollectionSlug != collection || item.ID != id {
-			continue
-		}
-		incomingStatus := item.Status
-		if patch.Status != "" {
-			incomingStatus = patch.Status
-		}
-		wasPublished := item.Status == store.StatusPublished
-
-		if patch.Data != nil {
-			for k, v := range patch.Data {
-				item.Data[k] = v
-			}
-		}
-		if patch.SEO != nil {
-			merged, err := mergeJSON(jsonMarshalMust(item.SEO), jsonMarshalMust(patch.SEO))
-			if err == nil {
-				_ = json.Unmarshal(merged, &item.SEO)
-			}
-		}
-		if patch.Slug != "" {
-			item.Slug = patch.Slug
-		}
-		if patch.Status != "" {
-			item.Status = patch.Status
-		}
-		item.UpdatedAt = time.Now().UTC()
-		if incomingStatus == store.StatusPublished && !wasPublished {
-			item.PublishedAt = nowPtr()
-		}
-
-		updated := *item
-		go d.Dispatcher.Dispatch(store.EventUpdate, collection, updated)
-		ok(c, updated, nil)
+	// Verify the item exists in this collection.
+	cur, err := d.Queries.GetContent(c.Request.Context(), collection, id)
+	if err != nil {
+		fail(c, http.StatusNotFound, "Item not found")
 		return
 	}
-	fail(c, http.StatusNotFound, "Item not found")
+
+	var statusPtr, slugPtr *string
+	if patch.Status != "" {
+		s := string(patch.Status)
+		statusPtr = &s
+	}
+	if patch.Slug != "" {
+		s := patch.Slug
+		slugPtr = &s
+	}
+	var dataPatch, seoPatch []byte
+	if patch.Data != nil {
+		dataPatch, _ = json.Marshal(patch.Data)
+	}
+	if patch.SEO != nil {
+		seoPatch, _ = json.Marshal(patch.SEO)
+	}
+	var publishedAt *time.Time
+	if statusPtr != nil && *statusPtr == string(store.StatusPublished) && cur.Status != store.StatusPublished {
+		publishedAt = nowPtr()
+	}
+
+	updated, err := d.Queries.UpdateContent(c.Request.Context(), cur.ID, statusPtr, slugPtr, dataPatch, seoPatch, publishedAt)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	go d.Dispatcher.Dispatch(store.EventUpdate, collection, *updated)
+	ok(c, updated, nil)
 }
 
 // DeleteContent mirrors DELETE /api/content/:collection/:id.
 func (d *Deps) DeleteContent(c *gin.Context) {
 	collection, id := c.Param("collection"), c.Param("id")
 
-	d.Store.Lock()
-	var deleted *store.ContentItem
-	kept := make([]store.ContentItem, 0, len(d.Store.ContentItems))
-	for _, item := range d.Store.ContentItems {
-		if item.CollectionSlug == collection && item.ID == id {
-			itemCopy := item
-			deleted = &itemCopy
-			continue
-		}
-		kept = append(kept, item)
-	}
-	d.Store.ContentItems = kept
-	d.Store.Unlock()
-
-	if deleted == nil {
+	// Verify it belongs to the given collection.
+	if _, err := d.Queries.GetContent(c.Request.Context(), collection, id); err != nil {
 		fail(c, http.StatusNotFound, "Item not found")
 		return
 	}
+	deleted, err := d.Queries.DeleteContent(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
 	go d.Dispatcher.Dispatch(store.EventDelete, collection, *deleted)
 	ok(c, nil, gin.H{"message": "Item deleted successfully"})
 }
@@ -351,24 +332,23 @@ func (d *Deps) BatchStatus(c *gin.Context) {
 		return
 	}
 
-	now := time.Now().UTC()
 	updatedItems := make([]store.ContentItem, 0)
-
-	d.Store.Lock()
-	for i := range d.Store.ContentItems {
-		item := &d.Store.ContentItems[i]
-		if !containsStr(body.IDs, item.ID) {
+	statusStr := string(body.Status)
+	for _, id := range body.IDs {
+		cur, err := d.Queries.GetContentByID(c.Request.Context(), id)
+		if err != nil {
 			continue
 		}
-		wasPublished := item.Status == store.StatusPublished
-		item.Status = body.Status
-		item.UpdatedAt = now
-		if body.Status == store.StatusPublished && !wasPublished {
-			item.PublishedAt = nowPtr()
+		var publishedAt *time.Time
+		if body.Status == store.StatusPublished && cur.Status != store.StatusPublished {
+			publishedAt = nowPtr()
 		}
-		updatedItems = append(updatedItems, *item)
+		updated, err := d.Queries.UpdateContent(c.Request.Context(), id, &statusStr, nil, nil, nil, publishedAt)
+		if err != nil {
+			continue
+		}
+		updatedItems = append(updatedItems, *updated)
 	}
-	d.Store.Unlock()
 
 	for _, item := range updatedItems {
 		go d.Dispatcher.Dispatch(store.EventUpdate, item.CollectionSlug, item)
@@ -392,18 +372,13 @@ func (d *Deps) BatchDelete(c *gin.Context) {
 	}
 
 	deletedItems := make([]store.ContentItem, 0)
-
-	d.Store.Lock()
-	kept := make([]store.ContentItem, 0, len(d.Store.ContentItems))
-	for _, item := range d.Store.ContentItems {
-		if containsStr(body.IDs, item.ID) {
-			deletedItems = append(deletedItems, item)
-		} else {
-			kept = append(kept, item)
+	for _, id := range body.IDs {
+		item, err := d.Queries.DeleteContent(c.Request.Context(), id)
+		if err != nil {
+			continue
 		}
+		deletedItems = append(deletedItems, *item)
 	}
-	d.Store.ContentItems = kept
-	d.Store.Unlock()
 
 	deletedIDs := make([]string, len(deletedItems))
 	for i, item := range deletedItems {
@@ -416,15 +391,6 @@ func (d *Deps) BatchDelete(c *gin.Context) {
 		"deletedIds":   deletedIDs,
 		"message":      fmt.Sprintf("Successfully deleted %d content items", len(deletedItems)),
 	})
-}
-
-func containsStr(list []string, v string) bool {
-	for _, s := range list {
-		if s == v {
-			return true
-		}
-	}
-	return false
 }
 
 func atoiDefault(s string, def int) int {
@@ -448,5 +414,3 @@ func randomHex5() string {
 	}
 	return string(b)
 }
-
-var _ = middleware.RoleAdmin // keep import if unused after edits

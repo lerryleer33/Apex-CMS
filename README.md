@@ -69,7 +69,7 @@ A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 
 └─────────────────────────────────────────────────────┘
 ```
 
-All data lives in an **in-memory store** (`cms-go/internal/store`) seeded from embedded JSON. Dynamic content fields are stored as raw JSON (`json.RawMessage`), so the API accepts the same free-form payloads the React editor produces.
+All data lives in **PostgreSQL** (`cms-go/internal/store`): the schema is created automatically on first run and seed data is inserted only when tables are empty — never overwriting your content. Dynamic content fields are stored as `jsonb`, so the API accepts the same free-form payloads the React editor produces.
 
 ---
 
@@ -77,7 +77,8 @@ All data lives in an **in-memory store** (`cms-go/internal/store`) seeded from e
 
 | Layer | Technology |
 |---|---|
-| Backend | Go 1.23+, [Gin](https://github.com/gin-gonic/gin) |
+| Backend | Go 1.27, [Gin](https://github.com/gin-gonic/gin), [pgx/v5](https://github.com/jackc/pgx) |
+| Database | PostgreSQL 14+ (JSONB for dynamic fields) |
 | Frontend | React 19, TypeScript (zero `any`), Vite 6, Tailwind CSS 4 |
 | Animation | Motion (Framer Motion) |
 | Icons | lucide-react |
@@ -113,7 +114,18 @@ npm run server:start        # serves API + SPA on :3000
 
 Open http://localhost:3000.
 
-### 3. Optional: enable AI features
+### 3. PostgreSQL
+
+The API needs a Postgres database. Defaults to `postgres://cms:cms_dev_password@localhost:5432/cms` (see [Environment Variables](#environment-variables)):
+
+```sql
+CREATE USER cms WITH PASSWORD 'cms_dev_password' CREATEDB;
+CREATE DATABASE cms OWNER cms;
+```
+
+Schema + seed data are applied automatically on first start.
+
+### 4. Optional: enable AI features
 
 ```bash
 export GEMINI_API_KEY="your-key"
@@ -358,6 +370,11 @@ All AI endpoints follow the same contract:
 |---|---|---|
 | `GEMINI_API_KEY` | No | Enables Gemini-powered AI endpoints; rule-based fallbacks used otherwise |
 | `APP_URL` | No | Public base URL used in `sitemap.xml` / `robots.txt`; derived from the request host if unset |
+| `PGHOST` | No | PostgreSQL host (default `localhost`) |
+| `PGPORT` | No | PostgreSQL port (default `5432`) |
+| `PGUSER` | No | Database user (default `cms`) |
+| `PGPASSWORD` | No | Database password (default `cms_dev_password`) |
+| `PGDATABASE` | No | Database name (default `cms`) |
 
 ---
 
@@ -366,8 +383,6 @@ All AI endpoints follow the same contract:
 This project is a feature-rich boilerplate, not yet a hardened production system:
 
 - **Authentication is simulated.** Roles come from a client-supplied header and unauthenticated requests default to Admin. Real auth (login + sessions/JWT, per-user roles) is the top roadmap item.
-- **Data is in-memory.** Everything resets on restart; SQLite or Postgres persistence is the next foundational step.
-- **Full API keys are readable** via `GET /api/rate-limits/keys` and key lookup also matches prefixes — both should be tightened before external use.
 - **No automated tests yet** for the Go handlers/limiter (`go test` harness planned).
 - **No pagination cap or query cost limits** on list endpoints.
 

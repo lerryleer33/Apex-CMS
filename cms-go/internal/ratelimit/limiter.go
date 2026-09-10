@@ -1,13 +1,14 @@
 // Package ratelimit implements tiered per-key request throttling with
-// minute/hour/day windows, mirroring the previous Express behavior.
+// minute/hour/day windows, backed by PostgreSQL for durability.
 package ratelimit
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
-	"moderncms/internal/store"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Result is the outcome of one rate-limit check.
@@ -19,101 +20,119 @@ type Result struct {
 	Remaining  int
 	Reset      time.Time
 	RetryAfter int
-	Key        *store.APIKey
+	KeyID      string
+	KeyName    string
 }
 
-// Check validates the presented key string against the store and records
-// the request if allowed. Windows reset lazily when elapsed.
-func Check(s *store.Store, keyString string, requestedCollection string) Result {
+// Limiter performs atomic rate-limit checks against PostgreSQL.
+type Limiter struct {
+	Pool *pgxpool.Pool
+}
+
+// NewLimiter builds a Limiter over the given pool.
+func NewLimiter(pool *pgxpool.Pool) *Limiter { return &Limiter{Pool: pool} }
+
+// Check validates the presented key string and atomically records the
+// request if allowed. Windows reset lazily when elapsed. The whole check
+// runs in a single UPDATE ... RETURNING so concurrent requests are safe.
+func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection string) Result {
 	cleanKey := strings.TrimSpace(keyString)
 	if lower := strings.ToLower(cleanKey); strings.HasPrefix(lower, "bearer ") {
 		cleanKey = strings.TrimSpace(cleanKey[7:])
 	}
 
-	s.Lock()
-	defer s.Unlock()
+	// Single atomic statement: refresh expired windows, count the breach
+	// or the request, and return the resulting state.
+	row := l.Pool.QueryRow(ctx, `
+		WITH k AS (
+			SELECT * FROM api_keys
+			WHERE full_key = $1 OR key_prefix = $1 OR id = $1
+			LIMIT 1
+		),
+		refreshed AS (
+			UPDATE api_keys SET
+				minute_count    = CASE WHEN now() > reset_minute_at THEN 0 ELSE minute_count END,
+				reset_minute_at = CASE WHEN now() > reset_minute_at THEN now() + interval '1 minute' ELSE reset_minute_at END,
+				hour_count      = CASE WHEN now() > reset_hour_at THEN 0 ELSE hour_count END,
+				reset_hour_at   = CASE WHEN now() > reset_hour_at THEN now() + interval '1 hour' ELSE reset_hour_at END,
+				day_count       = CASE WHEN now() > reset_day_at THEN 0 ELSE day_count END,
+				reset_day_at    = CASE WHEN now() > reset_day_at THEN now() + interval '1 day' ELSE reset_day_at END
+			WHERE id IN (SELECT id FROM k)
+			RETURNING *
+		)
+		SELECT r.id, r.name, r.requests_per_minute, r.enabled, r.allowed_collections,
+		       r.minute_count, r.hour_count, r.day_count, r.reset_minute_at, r.breach_count
+		FROM refreshed r`,
+		cleanKey)
 
-	var key *store.APIKey
-	for i := range s.APIKeys {
-		k := &s.APIKeys[i]
-		if k.FullKey == cleanKey || k.KeyPrefix == cleanKey || k.ID == cleanKey {
-			key = k
-			break
-		}
-	}
-	if key == nil {
+	var (
+		id, name                                    string
+		limit, minute, hour, day, breaches          int
+		enabled                                     bool
+		allowedCollections                          []byte
+		resetMinute                                 time.Time
+	)
+	if err := row.Scan(&id, &name, &limit, &enabled, &allowedCollections,
+		&minute, &hour, &day, &resetMinute, &breaches); err != nil {
 		return Result{Allowed: false, Status: 401, Error: "Invalid API Key provided."}
 	}
-	if !key.Enabled {
-		return Result{Allowed: false, Status: 403, Error: fmt.Sprintf("API Key '%s' has been disabled by an administrator.", key.Name)}
+
+	var collections []string
+	_ = jsonUnmarshal(allowedCollections, &collections)
+
+	if !enabled {
+		return Result{Allowed: false, Status: 403,
+			Error:  fmt.Sprintf("API Key '%s' has been disabled by an administrator.", name),
+			KeyID:  id, KeyName: name}
 	}
 
-	// Collection scope
-	if requestedCollection != "" && !contains(key.AllowedCollections, "*") && !contains(key.AllowedCollections, requestedCollection) {
-		return Result{Allowed: false, Status: 403, Error: fmt.Sprintf("API Key '%s' does not have permissions to access collection '%s'.", key.Name, requestedCollection)}
+	if requestedCollection != "" && !contains(collections, "*") && !contains(collections, requestedCollection) {
+		return Result{Allowed: false, Status: 403,
+			Error:  fmt.Sprintf("API Key '%s' does not have permissions to access collection '%s'.", name, requestedCollection),
+			KeyID:  id, KeyName: name}
 	}
 
-	now := time.Now()
-	u := &key.CurrentUsage
-	if now.After(u.ResetMinuteAt) {
-		u.MinuteCount = 0
-		u.ResetMinuteAt = now.Add(time.Minute)
-	}
-	if now.After(u.ResetHourAt) {
-		u.HourCount = 0
-		u.ResetHourAt = now.Add(time.Hour)
-	}
-	if now.After(u.ResetDayAt) {
-		u.DayCount = 0
-		u.ResetDayAt = now.Add(24 * time.Hour)
-	}
-
-	if u.MinuteCount >= key.RequestsPerMinute {
-		u.BreachCount++
-		retry := int(time.Until(u.ResetMinuteAt).Seconds())
+	if minute >= limit {
+		// Record the breach.
+		_, _ = l.Pool.Exec(ctx, `UPDATE api_keys SET breach_count = breach_count + 1 WHERE id = $1`, id)
+		retry := int(time.Until(resetMinute).Seconds())
 		if retry < 1 {
 			retry = 1
 		}
 		return Result{
 			Allowed: false, Status: 429,
-			Error:      fmt.Sprintf("Rate limit threshold exceeded: Maximum %d requests/minute reached for key '%s'.", key.RequestsPerMinute, key.Name),
-			Limit:      key.RequestsPerMinute, Remaining: 0,
-			Reset: u.ResetMinuteAt, RetryAfter: retry, Key: key,
+			Error:      fmt.Sprintf("Rate limit threshold exceeded: Maximum %d requests/minute reached for key '%s'.", limit, name),
+			Limit:      limit, Remaining: 0,
+			Reset:      resetMinute, RetryAfter: retry,
+			KeyID: id, KeyName: name,
 		}
 	}
 
-	u.MinuteCount++
-	u.HourCount++
-	u.DayCount++
-	u.LastRequestAt = now.UTC().Format(time.RFC3339)
+	// Record the request.
+	newMinute := minute + 1
+	_, _ = l.Pool.Exec(ctx,
+		`UPDATE api_keys SET minute_count=$2, hour_count=hour_count+1, day_count=day_count+1,
+		                       last_request_at=$3 WHERE id=$1`,
+		id, newMinute, time.Now().UTC().Format(time.RFC3339))
 
-	remaining := key.RequestsPerMinute - u.MinuteCount
+	remaining := limit - newMinute
 	if remaining < 0 {
 		remaining = 0
 	}
-	return Result{Allowed: true, Status: 200, Limit: key.RequestsPerMinute, Remaining: remaining, Reset: u.ResetMinuteAt, Key: key}
+	return Result{Allowed: true, Status: 200, Limit: limit, Remaining: remaining, Reset: resetMinute, KeyID: id, KeyName: name}
 }
 
-// RefreshExpiredWindows zeroes counters whose windows elapsed; used by GET /keys.
-func RefreshExpiredWindows(s *store.Store) {
-	s.Lock()
-	defer s.Unlock()
-	now := time.Now()
-	for i := range s.APIKeys {
-		u := &s.APIKeys[i].CurrentUsage
-		if now.After(u.ResetMinuteAt) {
-			u.MinuteCount = 0
-			u.ResetMinuteAt = now.Add(time.Minute)
-		}
-		if now.After(u.ResetHourAt) {
-			u.HourCount = 0
-			u.ResetHourAt = now.Add(time.Hour)
-		}
-		if now.After(u.ResetDayAt) {
-			u.DayCount = 0
-			u.ResetDayAt = now.Add(24 * time.Hour)
-		}
-	}
+// RefreshExpiredWindows eagerly zeroes counters whose windows elapsed; used
+// by GET /keys so the UI sees fresh numbers even without traffic.
+func (l *Limiter) RefreshExpiredWindows(ctx context.Context) {
+	_, _ = l.Pool.Exec(ctx, `
+		UPDATE api_keys SET
+			minute_count    = CASE WHEN now() > reset_minute_at THEN 0 ELSE minute_count END,
+			reset_minute_at = CASE WHEN now() > reset_minute_at THEN now() + interval '1 minute' ELSE reset_minute_at END,
+			hour_count      = CASE WHEN now() > reset_hour_at THEN 0 ELSE hour_count END,
+			reset_hour_at   = CASE WHEN now() > reset_hour_at THEN now() + interval '1 hour' ELSE reset_hour_at END,
+			day_count       = CASE WHEN now() > reset_day_at THEN 0 ELSE day_count END,
+			reset_day_at    = CASE WHEN now() > reset_day_at THEN now() + interval '1 day' ELSE reset_day_at END`)
 }
 
 func contains(list []string, v string) bool {

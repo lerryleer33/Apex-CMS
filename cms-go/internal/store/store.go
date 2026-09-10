@@ -198,18 +198,6 @@ type APIKey struct {
 	UpdatedAt          time.Time   `json:"updatedAt"`
 }
 
-//go:embed seed/collections.json
-var seedCollectionsJSON []byte
-
-//go:embed seed/content_items.json
-var seedContentItemsJSON []byte
-
-//go:embed seed/media_assets.json
-var seedMediaAssetsJSON []byte
-
-//go:embed seed/rate_limits.json
-var seedRateLimitsJSON []byte
-
 // Store is the concurrency-safe in-memory database.
 type Store struct {
 	mu               sync.RWMutex

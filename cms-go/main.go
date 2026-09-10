@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"moderncms/internal/handlers"
 	"moderncms/internal/middleware"
+	"moderncms/internal/ratelimit"
 	"moderncms/internal/store"
 	"moderncms/internal/webhook"
 )
@@ -19,9 +21,18 @@ import (
 const port = "3000"
 
 func main() {
-	st := store.New()
-	dispatcher := webhook.NewDispatcher(st)
-	deps := &handlers.Deps{Store: st, Dispatcher: dispatcher}
+	// PostgreSQL persistence (auto-creates schema + seeds on first run).
+	ctx := context.Background()
+	pool, err := store.Connect(ctx, store.DefaultPGConfig())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "postgres:", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	queries := store.NewQueries(pool)
+	dispatcher := webhook.NewDispatcher(nil, queries)
+	deps := &handlers.Deps{Queries: queries, Limiter: ratelimit.NewLimiter(pool), Dispatcher: dispatcher}
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
