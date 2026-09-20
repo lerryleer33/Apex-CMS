@@ -12,6 +12,7 @@ body=$(ROLE=Editor http POST /media "{\"filename\":\"$FNAME\",\"url\":\"$IMG_URL
 assert_json "create media asset"               "$body" '.success' "true"
 assert_json "create returns payload"           "$body" '.data.filename' "$FNAME"
 assert_json "aspect ratio computed"            "$body" '.data.aspectRatio' "16:9"
+assert_json "asset credits the Editor who registered it" "$body" '.data.uploadedBy' "Elena Rostova"
 
 body=$(ROLE=Editor http POST /media '{"filename":"def-folder.png","url":"http://x/def-folder.png"}')
 assert_json "folder defaulted to general"      "$body" '.data.folder' "general"

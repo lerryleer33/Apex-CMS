@@ -168,7 +168,7 @@ func (d *Deps) CreateMedia(c *gin.Context) {
 		Tags:        orDefaultTags(body.Tags),
 		IsWebPConverted: format == "webp",
 		UploadedAt:  now,
-		UploadedBy:  orDefault(c.GetHeader("x-user-name"), "Admin User"),
+		UploadedBy:  middleware.UserName(c), // same attribution rule as multipart uploads
 	}
 	if err := d.Queries.InsertMedia(c.Request.Context(), asset); err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())

@@ -10,7 +10,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"moderncms/internal/middleware"
 	"moderncms/internal/ratelimit"
 	"moderncms/internal/store"
 )
@@ -331,5 +330,3 @@ func intFrom(v interface{}, cur, min int) int {
 	}
 	return i
 }
-
-var _ = middleware.RoleAdmin

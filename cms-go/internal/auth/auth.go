@@ -85,6 +85,13 @@ func ParseToken(tokenString string) (*Claims, error) {
 	return claims, nil
 }
 
+// IsExpiredToken reports whether a ParseToken failure was caused by the exp
+// claim being in the past. Callers use it to tell "your session ran out" apart
+// from "this token was never valid" (bad signature, malformed, wrong alg).
+func IsExpiredToken(err error) bool {
+	return errors.Is(err, jwt.ErrTokenExpired)
+}
+
 // BearerToken extracts the raw token from an "Authorization: Bearer x" header.
 func BearerToken(header string) string {
 	header = strings.TrimSpace(header)

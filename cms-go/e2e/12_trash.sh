@@ -37,6 +37,8 @@ FOUND=$(echo "$TRASH" | jq -r --arg id "$ID_A" '[.data[]? | select(.id==$id)] | 
 assert_eq "soft-deleted item appears in trash list" "$FOUND" "1"
 DEL_AT=$(echo "$TRASH" | jq -r --arg id "$ID_A" '.data[]? | select(.id==$id) | .deletedAt // empty' | head -1)
 assert_ne "trashed item carries deletedAt" "$DEL_AT" ""
+DEL_BY=$(echo "$TRASH" | jq -r --arg id "$ID_A" '.data[]? | select(.id==$id) | .deletedBy // empty' | head -1)
+assert_eq "soft delete credits the Admin who did it" "$DEL_BY" "Alex Rivera"
 
 # ---- 3. Trashed item releases its slug
 RC=$(curl -s -X POST "$BASE/content/$COL" -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \

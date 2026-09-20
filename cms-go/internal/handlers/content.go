@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/middleware"
 	"moderncms/internal/store"
 )
 
@@ -263,7 +264,7 @@ func (d *Deps) CreateContent(c *gin.Context) {
 	// Revision 1: the initial snapshot.
 	if data, err := json.Marshal(item.Data); err == nil {
 		if seo, err := json.Marshal(item.SEO); err == nil {
-			if err := d.Queries.InsertRevision(ctx, item.ID, item.Slug, string(item.Status), middlewareUserName(c), data, seo); err != nil {
+			if err := d.Queries.InsertRevision(ctx, item.ID, item.Slug, string(item.Status), middleware.UserName(c), data, seo); err != nil {
 				log.Printf("[revisions] create snapshot failed for %s: %v", item.ID, err)
 			}
 		}
@@ -366,7 +367,7 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 	// Snapshot every update as a new revision.
 	if data, err := json.Marshal(updated.Data); err == nil {
 		if seo, err := json.Marshal(updated.SEO); err == nil {
-			if err := d.Queries.InsertRevision(c.Request.Context(), updated.ID, updated.Slug, string(updated.Status), middlewareUserName(c), data, seo); err != nil {
+			if err := d.Queries.InsertRevision(c.Request.Context(), updated.ID, updated.Slug, string(updated.Status), middleware.UserName(c), data, seo); err != nil {
 				log.Printf("[revisions] update snapshot failed for %s: %v", updated.ID, err)
 			}
 		}
@@ -432,7 +433,7 @@ func (d *Deps) RestoreRevision(c *gin.Context) {
 	}
 	if data, err := json.Marshal(updated.Data); err == nil {
 		if seo, err := json.Marshal(updated.SEO); err == nil {
-			_ = d.Queries.InsertRevision(c.Request.Context(), updated.ID, updated.Slug, string(updated.Status), middlewareUserName(c)+" (restored v"+strconv.Itoa(rev.Version)+")", data, seo)
+			_ = d.Queries.InsertRevision(c.Request.Context(), updated.ID, updated.Slug, string(updated.Status), middleware.UserName(c)+" (restored v"+strconv.Itoa(rev.Version)+")", data, seo)
 		}
 	}
 
@@ -461,7 +462,7 @@ func (d *Deps) DeleteContent(c *gin.Context) {
 		fail(c, http.StatusNotFound, "Item not found")
 		return
 	}
-	deleted, err := d.Queries.SoftDeleteContent(c.Request.Context(), item.ID, middlewareUserName(c))
+	deleted, err := d.Queries.SoftDeleteContent(c.Request.Context(), item.ID, middleware.UserName(c))
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
@@ -534,7 +535,7 @@ func (d *Deps) BatchDelete(c *gin.Context) {
 
 	deletedItems := make([]store.ContentItem, 0)
 	for _, id := range body.IDs {
-		item, err := d.Queries.SoftDeleteContent(c.Request.Context(), id, middlewareUserName(c))
+		item, err := d.Queries.SoftDeleteContent(c.Request.Context(), id, middleware.UserName(c))
 		if err != nil {
 			continue
 		}

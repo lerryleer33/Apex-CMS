@@ -23,7 +23,9 @@ ITEM_ID=$(echo "$body" | jq -r '.data.id')
 body=$(http GET "/revisions/articles/$ITEM_ID")
 assert_json "revision 1 on create"            "$body" '.data[0].version' "1"
 assert_json "r1 carries title"                "$body" '.data[0].data.title' "$VER_TITLE"
-assert_json "r1 carries editor"               "$body" '.data[0].editedBy != ""' "true"
+# Attribution comes from the verified session, never from a fixed default:
+# an Editor's edit must not be recorded as somebody else.
+assert_json "r1 credits the Editor who created it" "$body" '.data[0].editedBy' "Elena Rostova"
 
 # 2. Update → revision 2; data reflects the new title.
 body=$(ROLE=Editor http PUT "/content/articles/$ITEM_ID" '{"data":{"title":"Versioned v2"}}')
@@ -32,6 +34,7 @@ assert_json "update success"                  "$body" '.success' "true"
 body=$(http GET "/revisions/articles/$ITEM_ID")
 assert_json "revision 2 on update"            "$body" '.data[0].version' "2"
 assert_json "r2 carries new title"            "$body" '.data[0].data.title' "Versioned v2"
+assert_json "r2 credits the Editor who updated it" "$body" '.data[0].editedBy' "Elena Rostova"
 assert_json "list ordered newest first"       "$body" '.data[1].version' "1"
 
 # 3. Restore v1 → title reverts, and the restore itself is revision 3.
@@ -43,6 +46,7 @@ assert_json "restored title is original"      "$body" '.data.data.title' "$VER_T
 body=$(http GET "/revisions/articles/$ITEM_ID")
 assert_json "restore appended version 3"      "$body" '.data[0].version' "3"
 assert_json "v3 snapshot holds restored data" "$body" '.data[0].data.title' "$VER_TITLE"
+assert_json "the restore is credited to the Admin who ran it" "$body" '.data[0].editedBy | startswith("Alex Rivera")' "true"
 
 # 4. Item state reflects the restore.
 body=$(http GET "/content/articles/$ITEM_ID")

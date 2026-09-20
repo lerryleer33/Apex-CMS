@@ -34,7 +34,8 @@ func devHeaderTrustEnabled() bool {
 }
 
 // GetRequestRole resolves the caller role. Preference order:
-//  1. Verified JWT (Authorization: Bearer ...) — always accepted.
+//  1. Verified JWT (Authorization: Bearer ...) — always accepted. A token that
+//     does not verify is rejected by AuthRequired before handlers run.
 //  2. x-user-role header — only when DEV_HEADER_AUTH=1 and no JWT_SECRET.
 //  3. Viewer — least privilege; never default to Admin.
 func GetRequestRole(c *gin.Context) Role {
@@ -67,24 +68,40 @@ type UserContext struct {
 	Role  string
 }
 
-// AuthRequired verifies the Bearer token and stores the user context.
-// With DEV_HEADER_AUTH=1 (and no JWT_SECRET), unauthenticated requests fall
-// back to the x-user-role header for backwards compatibility with the e2e
-// suites. Otherwise a valid token is mandatory and the default role is Viewer.
+// AuthRequired resolves the caller identity from the Bearer token and stores
+// it in the request context.
+//
+// Two cases are deliberately different:
+//
+//   - No Authorization header at all: the request continues as an anonymous
+//     Viewer (least privilege), so public read routes keep serving. Routes that
+//     need a role answer 401 via RequireRole.
+//   - An Authorization header that does not verify (expired, tampered, signed
+//     with another secret, malformed): the request is rejected with 401 here
+//     and never continues. Downgrading such a request to an anonymous Viewer
+//     used to surface on role-protected routes as 403 "role is Viewer", which
+//     a client cannot tell apart from a genuine permission problem — an expired
+//     session looked like a missing privilege.
+//
+// DEV_HEADER_AUTH=1 (and no JWT_SECRET) still honours the x-user-role header for
+// requests that present no token, matching the legacy e2e setup.
 func AuthRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if raw := auth.BearerToken(c.GetHeader("Authorization")); raw != "" {
-			if claims, err := auth.ParseToken(raw); err == nil {
-				c.Set("claims", claims)
-				c.Set("user", UserContext{
-					ID:    claims.UserID,
-					Name:  claims.Name,
-					Email: claims.Email,
-					Role:  claims.Role,
-				})
-				c.Next()
+			claims, err := auth.ParseToken(raw)
+			if err != nil {
+				abortUnauthorized(c, err)
 				return
 			}
+			c.Set("claims", claims)
+			c.Set("user", UserContext{
+				ID:    claims.UserID,
+				Name:  claims.Name,
+				Email: claims.Email,
+				Role:  claims.Role,
+			})
+			c.Next()
+			return
 		}
 
 		if devHeaderTrustEnabled() {
@@ -106,15 +123,36 @@ func AuthRequired() gin.HandlerFunc {
 			return
 		}
 
-		// No valid token: continue as anonymous Viewer. Write-protected
-		// routes reject via RequireRole; clients should call
-		// /api/auth/login to obtain a token.
+		// No credentials were presented: continue as anonymous Viewer.
+		// RequireRole answers 401 for anything that needs a real identity.
 		c.Set("user", UserContext{ID: "", Name: "Guest", Role: string(RoleViewer)})
 		c.Next()
 	}
 }
 
-// RequireRole rejects requests whose authenticated role is not in allowed.
+// abortUnauthorized rejects a request whose presented credentials did not
+// verify. The response code separates an expired session (clients should sign
+// in again, or refresh) from a token that was never valid (clients should stop
+// sending it), and WWW-Authenticate carries the same reason per RFC 6750.
+func abortUnauthorized(c *gin.Context, err error) {
+	code := "invalid_token"
+	message := "Invalid session token. Sign in again with POST /api/auth/login."
+	if auth.IsExpiredToken(err) {
+		code = "token_expired"
+		message = "Session expired. Sign in again with POST /api/auth/login."
+	}
+	c.Header("WWW-Authenticate", `Bearer error="`+code+`"`)
+	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+		"success": false,
+		"error":   message,
+		"code":    code,
+	})
+}
+
+// RequireRole rejects requests whose verified identity lacks one of the allowed
+// roles. The status code states which of the two problems it is: 401 when no
+// identity was presented (or no privilege exists to consider), 403 when an
+// authenticated caller simply lacks the privilege.
 func RequireRole(allowed ...Role) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role := GetRequestRole(c)
@@ -128,17 +166,17 @@ func RequireRole(allowed ...Role) gin.HandlerFunc {
 		for i, a := range allowed {
 			names[i] = string(a)
 		}
-		status := http.StatusForbidden
-		if role == RoleViewer && roleNotAllowed(allowed) {
-			// Distinguish "not signed in" from "signed in with too little
-			// privilege" when no token was presented.
-			if _, hasClaims := c.Get("claims"); !hasClaims && !devHeaderTrustEnabled() {
-				if raw := auth.BearerToken(c.GetHeader("Authorization")); raw == "" {
-					status = http.StatusUnauthorized
-				}
-			}
+		if !authenticated(c) {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"success":       false,
+				"error":         "Authentication required: this action needs " + strings.Join(names, " or ") + " privileges. Sign in with POST /api/auth/login.",
+				"code":          "unauthenticated",
+				"currentRole":   role,
+				"requiredRoles": allowed,
+			})
+			return
 		}
-		c.AbortWithStatusJSON(status, gin.H{
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 			"success":       false,
 			"error":         "Forbidden: Action requires " + strings.Join(names, " or ") + " privileges. Currently active role is '" + string(role) + "'.",
 			"currentRole":   role,
@@ -147,18 +185,28 @@ func RequireRole(allowed ...Role) gin.HandlerFunc {
 	}
 }
 
-func roleNotAllowed(allowed []Role) bool {
-	for _, a := range allowed {
-		if a == RoleViewer {
-			return false
+// authenticated reports whether AuthRequired attached a verified identity.
+// A token that failed to verify never reaches this point: AuthRequired already
+// rejected the request with 401.
+func authenticated(c *gin.Context) bool {
+	if claimsFromContext(c) != nil {
+		return true
+	}
+	if user, exists := c.Get("user"); exists {
+		if u, ok := user.(UserContext); ok && u.ID != "" {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
-// UserName resolves the acting user's display name from the verified
-// session, with legacy header fallback in dev mode.
-func UserName(c *gin.Context, role Role) string {
+// UserName resolves the acting user's display name for the audit fields the
+// handlers persist (revision author, who soft-deleted an item, who uploaded an
+// asset). It reads the verified session that AuthRequired attached, so the name
+// recorded is the account that really made the change. The role-based fallback
+// covers identities without a display name; write handlers require a role, so
+// anonymous requests never get this far.
+func UserName(c *gin.Context) string {
 	if user, exists := c.Get("user"); exists {
 		if u, ok := user.(UserContext); ok && u.Name != "" {
 			return u.Name
@@ -169,7 +217,7 @@ func UserName(c *gin.Context, role Role) string {
 			return name
 		}
 	}
-	switch role {
+	switch GetRequestRole(c) {
 	case RoleAdmin:
 		return "Admin User"
 	case RoleEditor:

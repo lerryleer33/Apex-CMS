@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/introspect"
-	"moderncms/internal/middleware"
 	"moderncms/internal/ratelimit"
 	"moderncms/internal/storage"
 	"moderncms/internal/store"
@@ -56,19 +55,6 @@ func ok(c *gin.Context, data interface{}, meta gin.H) {
 
 func fail(c *gin.Context, status int, msg string) {
 	c.JSON(status, gin.H{"success": false, "error": msg})
-}
-
-// AuthMe mirrors GET /api/auth/me.
-func (d *Deps) AuthMe(c *gin.Context) {
-	role := middleware.GetRequestRole(c)
-	perm := gin.H{
-		"canManageCollections": role == middleware.RoleAdmin,
-		"canDeleteCollections": role == middleware.RoleAdmin,
-		"canManageWebhooks":    role == middleware.RoleAdmin,
-		"canWriteContent":      role == middleware.RoleAdmin || role == middleware.RoleEditor,
-		"isReadOnly":           role == middleware.RoleViewer,
-	}
-	ok(c, gin.H{"role": role, "name": middleware.UserName(c, role), "permissions": perm}, nil)
 }
 
 // Health mirrors GET /api/health.

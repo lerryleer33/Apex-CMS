@@ -10,7 +10,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"moderncms/internal/middleware"
 	"moderncms/internal/store"
 )
 
@@ -319,5 +318,3 @@ func isTruthy(raw json.RawMessage) bool {
 	}
 	return b
 }
-
-var _ = middleware.RoleAdmin

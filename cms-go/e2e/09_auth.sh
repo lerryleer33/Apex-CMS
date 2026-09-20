@@ -114,8 +114,10 @@ if [ -n "$CREATED_ID" ] && [ "$CREATED_ID" != "null" ]; then
   curl -s -o /dev/null -X DELETE "$BASE/content/$FIRST_COL/$CREATED_ID" -H "Authorization: Bearer $EDITOR_TOKEN"
 fi
 
-# 14. Tampered token is rejected: the session falls back to anonymous Guest,
-#      never to the token's claimed identity.
+# 14. Tampered token is rejected with 401: a token that was presented but does
+#      not verify is never silently downgraded to an anonymous Viewer (which
+#      used to surface as 403 "role is Viewer" on role-protected routes) and is
+#      never trusted for the identity it claims.
 # Tamper the signature's FIRST character, not the last: the final base64url
 # character of a 32-byte HMAC carries only padding bits, so swapping it can
 # decode to the very same signature and leave the token valid — which made this
@@ -130,11 +132,71 @@ else
 fi
 TAMPERED_TOKEN="${VIEWER_TOKEN%.*}.${SIG_HEAD}${SIG_SEG:1}"
 assert_ne "the tampered token really differs from the original" "$TAMPERED_TOKEN" "$VIEWER_TOKEN"
-TAMPERED_ME=$(curl -s "$BASE/auth/me" -H "Authorization: Bearer $TAMPERED_TOKEN")
-assert_json "tampered token is not authenticated" "$TAMPERED_ME" '.data.user.id' ""
-TAMPER_USERS=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/users" \
+TAMPERED_ME_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/me" \
   -H "Authorization: Bearer $TAMPERED_TOKEN")
-assert_ne "tampered token cannot list users" "$TAMPER_USERS" "200"
+assert_eq "tampered token is rejected with 401" "$TAMPERED_ME_CODE" "401"
+TAMPERED_ME=$(curl -s "$BASE/auth/me" -H "Authorization: Bearer $TAMPERED_TOKEN")
+assert_json "tampered token carries no identity at all" "$TAMPERED_ME" '.data.user.id' "null"
+TAMPERED_ME_USERS=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/users" \
+  -H "Authorization: Bearer $TAMPERED_TOKEN")
+assert_eq "tampered token cannot list users (401, not 403)" "$TAMPERED_ME_USERS" "401"
+
+# 14b. 401 vs 403: statuses must let a client tell "sign in again" apart from
+#      "your role is too low". Same route, three credential states.
+NOAUTH_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/users")
+assert_eq "no credentials at all is 401" "$NOAUTH_CODE" "401"
+NOAUTH_BODY=$(curl -s "$BASE/auth/users")
+assert_json "anonymous 401 says authentication is required" "$NOAUTH_BODY" '.code' "unauthenticated"
+assert_json "no-header /auth/me stays an anonymous Viewer" \
+  "$(curl -s "$BASE/auth/me")" '.data.user.role' "Viewer"
+V403B=$(curl -s "$BASE/auth/users" -H "Authorization: Bearer $VIEWER_TOKEN")
+assert_json "valid Viewer stays 403 with its own code path" "$V403B" '.code' "null"
+assert_json "valid Viewer 403 still names the active role" "$V403B" '.currentRole' "Viewer"
+
+# Mint a token we control: <role> and an expiry offset in seconds. Signed with
+# the running server's secret, so `exp` is the only thing wrong with it.
+forge_token() {
+  python3 - "$1" "$2" "${3:-${JWT_SECRET:-dev-only-insecure-secret-change-me}}" <<'PYEOF'
+import base64, hashlib, hmac, json, sys, time
+role, offset, secret = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+def seg(raw): return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
+now = int(time.time())
+header = seg(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+payload = seg(json.dumps({"uid": "user_forged", "name": "Forged", "email": "forged@e2e.test",
+                          "role": role, "iss": "modern-headless-cms", "sub": "user_forged",
+                          "iat": now, "exp": now + offset}, separators=(",", ":")).encode())
+sig = seg(hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest())
+print(f"{header}.{payload}.{sig}")
+PYEOF
+}
+
+EXPIRED_TOKEN=$(forge_token Admin -60)
+assert_ne "the forged token is well formed" "$EXPIRED_TOKEN" ""
+EXPIRED_ME=$(curl -s "$BASE/auth/me" -H "Authorization: Bearer $EXPIRED_TOKEN")
+assert_eq "expired token on /auth/me is 401" \
+  "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/me" -H "Authorization: Bearer $EXPIRED_TOKEN")" "401"
+assert_json "expired token reports token_expired" "$EXPIRED_ME" '.code' "token_expired"
+assert_contains "expired token asks the client to sign in again" "$EXPIRED_ME" "Session expired"
+assert_json "expired token is not rewritten into a Viewer role" "$EXPIRED_ME" '.currentRole' "null"
+EXPIRED_USERS=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/users" \
+  -H "Authorization: Bearer $EXPIRED_TOKEN")
+assert_eq "expired Admin token cannot list users" "$EXPIRED_USERS" "401"
+
+# A signature from another secret must not buy Admin: this is the same probe
+# used to confirm the old production secret was dead, minus the real value.
+FORGED_TOKEN=$(forge_token Admin 3600 "definitely-not-the-server-secret")
+FORGED_BODY=$(curl -s "$BASE/auth/users" -H "Authorization: Bearer $FORGED_TOKEN")
+assert_eq "token signed with another secret is 401" \
+  "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/users" -H "Authorization: Bearer $FORGED_TOKEN")" "401"
+assert_json "wrong-secret token reports invalid_token" "$FORGED_BODY" '.code' "invalid_token"
+assert_json "wrong-secret token lists no users" "$FORGED_BODY" '.data' "null"
+assert_eq "garbage token is 401" \
+  "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/users" -H "Authorization: Bearer not-a-jwt")" "401"
+# Header names are case-insensitive and Go's canonical form is "Www-Authenticate",
+# so match the name loosely and the value exactly.
+assert_contains "401 response carries an RFC 6750 challenge" \
+  "$(curl -s -D - -o /dev/null "$BASE/auth/users" -H "Authorization: Bearer $EXPIRED_TOKEN")" \
+  "[Ww][Ww][Ww]-Authenticate: Bearer error=\"token_expired\""
 
 # 15. Password change + re-login.
 PWCHG=$(curl -s -X PUT "$BASE/auth/password" \

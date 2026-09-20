@@ -2,7 +2,7 @@
 
 A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 + TypeScript** frontend. Dynamic collections, a template library, a Directus-style REST content API with per-key rate limiting, webhook delivery with HMAC signing, a media/DAM library, an SEO suite, and role-based access control — all in a single deployable binary.
 
-> ⚠️ **Development/demo status.** The API currently trusts a client-supplied role header and stores data in memory. See [Roadmap & Known Limitations](#roadmap--known-limitations) before using it for anything sensitive.
+> ⚠️ **Before exposing this publicly.** Content lives in PostgreSQL and sessions are real JWTs signed with `JWT_SECRET` — set a random `JWT_SECRET`, set or clear `ADMIN_EMAIL`/`ADMIN_PASSWORD` (a leftover template value re-creates a public Admin account on every restart), and keep `DEV_HEADER_AUTH` off. See [DEPLOY-DOKPLOY.md](DEPLOY-DOKPLOY.md).
 
 ---
 
@@ -143,7 +143,13 @@ Base URL: `http://localhost:3000/api`
 | Method | Endpoint | Role | Description |
 |---|---|---|---|
 | GET | `/health` | — | Health check + capability flags |
-| GET | `/auth/me` | — | Current role & permission set |
+| POST | `/auth/register` | — | Create an account (the role is assigned server-side, never from the body) |
+| POST | `/auth/login` | — | Exchange email + password for a JWT (24 h) |
+| GET | `/auth/me` | — | Session user + permission set (anonymous → Viewer Guest) |
+| PUT | `/auth/password` | signed in | Change your own password |
+| GET | `/auth/users` | Admin | List accounts |
+| PUT | `/auth/users/:id/role` | Admin | Change a user's role (the last Admin cannot be demoted) |
+| DELETE | `/auth/users/:id` | Admin | Delete an account (never yourself or the last Admin) |
 | GET | `/collections` | — | List collection schemas |
 | POST | `/collections` | Admin | Create a collection (optionally with `seedItems`) |
 | PUT | `/collections/:id` | Admin | Update a collection |
@@ -182,7 +188,32 @@ Base URL: `http://localhost:3000/api`
 | POST | `/ai/generate-content` | Editor+ | Generate article draft/summary/SEO |
 | POST | `/introspect/scan` | Admin | Scan a deployed frontend URL and propose a schema (`{ url, useAi? }`) — read-only, creates nothing |
 
-¹ Public content reads accept an optional API key (`x-api-key` header, `?apiKey=` query, or `Authorization: Bearer`). When a key is present, rate limiting and collection scoping are enforced.
+¹ Public content reads accept an optional API key (`x-api-key` header or `?apiKey=` query). When a key is present, rate limiting and collection scoping are enforced. Keys are never read from `Authorization` — that header carries the session JWT only, and a value that fails to verify is rejected with 401 rather than ignored.
+
+### Authentication
+
+Sessions are JWTs (HS256, 24 h, signed with `JWT_SECRET`). Log in, then send `Authorization: Bearer <token>`:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"you@example.com","password":"..."}' | jq -r '.data.token')
+
+curl -X POST http://localhost:3000/api/content/articles \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"data": {"title": "Hello Go", "excerpt": "First post"}, "status": "published"}'
+```
+
+The status code tells a client what to do next, which matters because a session that quietly degrades to an anonymous Viewer is indistinguishable from a permission problem:
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 401 | `unauthenticated` | No `Authorization` header at all — sign in |
+| 401 | `token_expired` | Signature verified but `exp` has passed — sign in again |
+| 401 | `invalid_token` | Bad signature or malformed token — stop sending it |
+| 403 | — | Signed in, but the account's role lacks the privilege; `currentRole` names the active role |
+
+A token that was presented but does not verify is always **401**; requests with no header at all stay anonymous (`/auth/me` answers the Viewer Guest and public reads keep working). 401 responses also carry `WWW-Authenticate: Bearer error="..."` per RFC 6750.
 
 ### Example
 
@@ -190,16 +221,16 @@ Base URL: `http://localhost:3000/api`
 # List published articles, newest first, sparse fields
 curl "http://localhost:3000/api/content/articles?status=published&sort=createdAt:desc&fields=title,excerpt,seo&limit=10"
 
-# Create an item (fires content.create webhooks)
+# Create an item (fires content.create webhooks) — needs an Editor or Admin token
 curl -X POST http://localhost:3000/api/content/articles \
   -H "Content-Type: application/json" \
-  -H "x-user-role: Editor" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"data": {"title": "Hello Go", "excerpt": "First post"}, "status": "published"}'
 
 # Batch publish
 curl -X POST http://localhost:3000/api/content/batch/status \
   -H "Content-Type: application/json" \
-  -H "x-user-role: Admin" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"ids": ["art_1", "art_2"], "status": "published"}'
 ```
 
@@ -215,7 +246,7 @@ Errors: `{ "success": false, "error": "..." }` with proper HTTP status codes (40
 
 ## RBAC Roles
 
-The role is resolved server-side per request from the `x-user-role` header (fallback: `Authorization` header; **default: Admin**). The frontend injects it automatically via `authFetch` and hides UI the active role cannot use.
+Roles come from the verified JWT session — per user, assigned server-side — and never from a client-supplied header. A request without a token is an anonymous Viewer, so the default is least privilege rather than Admin. The frontend attaches the token automatically via `authFetch` and hides UI the active role cannot use; on a 401 it drops the session and returns to the landing page.
 
 | Capability | Admin | Editor | Viewer |
 |---|---|---|---|
@@ -229,12 +260,18 @@ The role is resolved server-side per request from the `x-user-role` header (fall
 | Issue / revoke API keys | ✅ | ❌ | ❌ |
 
 ```bash
-# Simulate a Viewer hitting an Admin-only route
+# A signed-in Viewer hitting an Admin-only route
 curl -X POST http://localhost:3000/api/collections \
+  -H "Authorization: Bearer $VIEWER_TOKEN" \
   -H "Content-Type: application/json" \
-  -H "x-user-role: Viewer" \
   -d '{"name": "X", "slug": "x"}'
 # → 403 { "error": "Forbidden: Action requires Admin privileges. ..." }
+
+# The same call with no token at all
+curl -X POST http://localhost:3000/api/collections \
+  -H "Content-Type: application/json" \
+  -d '{"name": "X", "slug": "x"}'
+# → 401 { "code": "unauthenticated", "error": "Authentication required: ..." }
 ```
 
 ---
@@ -271,7 +308,7 @@ Register a webhook with an optional signing secret and event/collection filters:
 ```bash
 curl -X POST http://localhost:3000/api/webhooks \
   -H "Content-Type: application/json" \
-  -H "x-user-role: Admin" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{
     "name": "Next.js ISR Revalidator",
     "url": "https://mysite.com/api/revalidate",
@@ -384,9 +421,11 @@ All AI endpoints follow the same contract:
 
 This project is a feature-rich boilerplate, not yet a hardened production system:
 
-- **Authentication is simulated.** Roles come from a client-supplied header and unauthenticated requests default to Admin. Real auth (login + sessions/JWT, per-user roles) is the top roadmap item.
-- **No automated tests yet** for the Go handlers/limiter (`go test` harness planned).
+- **No password reset flow.** Accounts are created by an Admin or self-registered; a lost password is changed through `PUT /api/auth/password` while still signed in.
 - **No pagination cap or query cost limits** on list endpoints.
+- **One deployment, one tenant.** There is no workspace or organisation boundary; every account sees every collection it has the role for.
+
+Coverage today: `go test ./...` for the scanner, storage and auth middleware, plus 13 end-to-end suites (`cms-go/e2e/run.sh`) covering auth/RBAC, content, webhooks, rate limits, media (local + S3), SEO/AI, scheduling, versioning, trash, schema import and SPA persistence.
 
 Contributions welcome — pick an item above or open an issue with your own idea.
 

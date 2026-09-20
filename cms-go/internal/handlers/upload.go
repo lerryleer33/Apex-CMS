@@ -8,7 +8,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/middleware"
 	"moderncms/internal/store"
 )
 
@@ -182,7 +182,7 @@ func (d *Deps) UploadMedia(c *gin.Context) {
 		Tags:            tags,
 		IsWebPConverted: format == "webp",
 		UploadedAt:      now,
-		UploadedBy:      middlewareUserName(c),
+		UploadedBy:      middleware.UserName(c),
 	}
 	if err := d.Queries.InsertMedia(c.Request.Context(), asset); err != nil {
 		_ = d.Storage.Delete(c.Request.Context(), key) // no orphan object without a row
@@ -215,17 +215,3 @@ func splitTags(raw string) []string {
 	}
 	return out
 }
-
-// middlewareUserName resolves the acting user's name from the auth context.
-func middlewareUserName(c *gin.Context) string {
-	if name := c.GetString("userName"); name != "" {
-		return name
-	}
-	if name := c.GetHeader("x-user-name"); name != "" {
-		return name
-	}
-	return "Admin User"
-}
-
-// ensure multipart import is used (kept for clarity in signatures)
-var _ = multipart.File(nil)
