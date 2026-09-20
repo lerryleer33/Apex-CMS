@@ -4,8 +4,8 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { ApiResponse, CollectionSchema, ContentItem, ContentStatus, FieldValue, WebhookSubscription } from './types';
-import { INITIAL_COLLECTIONS, INITIAL_CONTENT_ITEMS } from './data/initialData';
 import { Navbar, ActiveTab } from './components/Navbar';
 import { ContentStudio } from './components/ContentStudio';
 import { ContentEditor } from './components/ContentEditor';
@@ -67,18 +67,61 @@ export default function App() {
  }
 
  return <LandingPage />;
-}
+}function StudioApp() {
+  const { authFetch } = useAuth();
+  // Nothing is invented client-side: collections and items are whatever the API
+  // reports. An empty deployment therefore reads as empty rather than showing
+  // bundled demo rows that do not exist on the server.
+  const [collections, setCollections] = useState<CollectionSchema[]>([]);
+  const [items, setItems] = useState<ContentItem[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-function StudioApp() {
- const { authFetch } = useAuth();
- const [collections, setCollections] = useState<CollectionSchema[]>(INITIAL_COLLECTIONS);
- const [items, setItems] = useState<ContentItem[]>(INITIAL_CONTENT_ITEMS);
- const [selectedColSlug, setSelectedColSlug] = useState<string>('articles');
+  // Refs keep the loaders on the newest token and schema list: `authFetch`
+  // closes over the session token, so a function captured at mount would keep
+  // sending a stale one after a re-login or a role switch.
+  const authFetchRef = React.useRef(authFetch);
+  const collectionsRef = React.useRef<CollectionSchema[]>([]);
+  useEffect(() => {
+    authFetchRef.current = authFetch;
+  }, [authFetch]);
+  useEffect(() => {
+    collectionsRef.current = collections;
+  }, [collections]);
+
+  /**
+   * Load the items of every collection from the server.
+   *
+   * GET /content/:collection is the single source of truth, so the sidebar
+   * counts, the SEO hub and the site simulator all describe real content: a
+   * collection that holds nothing on the server reads as 0 here, and one that
+   * holds items reads with the real number.
+   */
+  const refreshItems = async (schemas?: CollectionSchema[]) => {
+    const cols = schemas ?? collectionsRef.current;
+    if (cols.length === 0) {
+      setItems([]);
+      return;
+    }
+    const pages = await Promise.all(cols.map(async (col) => {
+      try {
+        const res = await authFetchRef.current(`/api/content/${encodeURIComponent(col.slug)}?limit=1000`);
+        if (!res.ok) return [] as ContentItem[];
+        const data: ApiResponse<ContentItem[]> = await res.json();
+        return data.success && Array.isArray(data.data) ? data.data : [];
+      } catch (e) {
+        console.warn(`Items for "${col.slug}" failed to load:`, e);
+        return [] as ContentItem[];
+      }
+    }));
+    setItems(pages.flat());
+  };
+
+ const [selectedColSlug, setSelectedColSlug] = useState<string>('');
  const [activeTab, setActiveTab] = useState<ActiveTab>('content');
  const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
  const [searchQuery, setSearchQuery] = useState<string>('');
  const [webhooksCount, setWebhooksCount] = useState<number>(0);
- const [mediaCount, setMediaCount] = useState<number>(6);
+ const [mediaCount, setMediaCount] = useState<number>(0);
  const [trashItems, setTrashItems] = useState<ContentItem[]>([]);
 
  // Trash: server list is source of truth; local seed items have no trash state.
@@ -94,52 +137,52 @@ function StudioApp() {
  }
  }, [authFetch]);
 
- useEffect(() => { refreshTrash(); }, [refreshTrash]);
+ useEffect(() => { refreshTrash(); }, [refreshTrash]);  // Fetch from server on mount
+  useEffect(() => {
+    async function loadData() {
+      let schemas: CollectionSchema[] = [];
 
- // Fetch from server on mount
- useEffect(() => {
- async function loadData() {
- try {
- const colRes = await authFetch('/api/collections');
- if (colRes.ok) {
- const colData: ApiResponse<CollectionSchema[]> = await colRes.json();
- if (colData.success && colData.data?.length) {
- setCollections(colData.data);
- }
- }
+      try {
+        const colRes = await authFetchRef.current('/api/collections');
+        if (colRes.ok) {
+          const colData: ApiResponse<CollectionSchema[]> = await colRes.json();
+          if (colData.success && Array.isArray(colData.data)) {
+            schemas = colData.data;
+            setCollections(schemas);
+          }
+        }
+        setLoadError(schemas.length === 0
+          ? 'The API reported no collections, so there is no content to show yet.'
+          : null);
+      } catch (err) {
+        console.warn('Collections failed to load:', err);
+        setLoadError('Could not reach the CMS API, so no content could be loaded.');
+      }
 
- const itemsRes = await authFetch('/api/content/articles');
- if (itemsRes.ok) {
- const itemsData: ApiResponse<ContentItem[]> = await itemsRes.json();
- if (itemsData.success && itemsData.data?.length) {
- // Merge with initial products to have full coverage
- const serverItems = itemsData.data;
- const otherInitials = INITIAL_CONTENT_ITEMS.filter(i => i.collectionSlug !== 'articles');
- setItems([...serverItems, ...otherInitials]);
- }
- }
+      await refreshItems(schemas);
 
- const whRes = await authFetch('/api/webhooks');
- if (whRes.ok) {
- const whData: ApiResponse<WebhookSubscription[]> = await whRes.json();
- if (whData.success) {
- setWebhooksCount(whData.data?.length || 0);
- }
- }
+      try {
+        const whRes = await authFetchRef.current('/api/webhooks');
+        if (whRes.ok) {
+          const whData: ApiResponse<WebhookSubscription[]> = await whRes.json();
+          if (whData.success) {
+            setWebhooksCount(whData.data?.length || 0);
+          }
+        }
 
- const mediaRes = await authFetch('/api/media');
- if (mediaRes.ok) {
- const mediaData: ApiResponse<ContentItem[]> = await mediaRes.json();
- if (mediaData.success && Array.isArray(mediaData.data)) {
- setMediaCount(mediaData.data.length);
- }
- }
- } catch (err) {
- console.warn('Using client initial state cache:', err);
- }
- }
- loadData();
- }, []);
+        const mediaRes = await authFetchRef.current('/api/media');
+        if (mediaRes.ok) {
+          const mediaData: ApiResponse<ContentItem[]> = await mediaRes.json();
+          if (mediaData.success && Array.isArray(mediaData.data)) {
+            setMediaCount(mediaData.data.length);
+          }
+        }
+      } catch (err) {
+        console.warn('Usage counters failed to load:', err);
+      }
+    }
+    loadData();
+  }, []);
 
  // Save content item
  const handleSaveItem = async (itemToSave: ContentItem) => {
@@ -167,11 +210,14 @@ function StudioApp() {
  if (isExisting) {
  return prev.map(i => i.id === itemToSave.id ? itemToSave : i);
  }
- return [itemToSave, ...prev];
- });
+      return [itemToSave, ...prev];
+    });
 
- setEditingItem(null);
- };
+    setEditingItem(null);
+    // The optimistic row above is replaced by the server's copy, so the list
+    // ends up carrying the real id and the timestamps the server assigned.
+    refreshItems();
+  };
 
  // Delete content item (soft delete — lands in trash, recoverable)
  const handleDeleteItem = async (id: string) => {
@@ -183,12 +229,13 @@ function StudioApp() {
  console.warn(e);
  }
  }
- setItems(prev => prev.filter(i => i.id !== id));
- if (editingItem?.id === id) {
- setEditingItem(null);
- }
- refreshTrash();
- };
+    setItems(prev => prev.filter(i => i.id !== id));
+    if (editingItem?.id === id) {
+      setEditingItem(null);
+    }
+    refreshTrash();
+    refreshItems();
+  };
 
  // Batch status update across items
  const handleBatchStatusUpdate = async (ids: string[], newStatus: ContentStatus) => {
@@ -216,8 +263,8 @@ function StudioApp() {
  }
  return item;
  }));
-
- return { success: true, count: data.updatedCount || ids.length, message: data.message };
+      refreshItems();
+      return { success: true, count: data.updatedCount || ids.length, message: data.message };
  } catch (err) {
  console.warn('Batch status update fallback:', err);
  const now = new Date().toISOString();
@@ -254,9 +301,10 @@ function StudioApp() {
  if (editingItem && ids.includes(editingItem.id)) {
  setEditingItem(null);
  }
- refreshTrash();
+      refreshTrash();
+      refreshItems();
 
- return { success: true, count: data.deletedCount || ids.length, message: data.message };
+      return { success: true, count: data.deletedCount || ids.length, message: data.message };
  } catch (err) {
  console.warn('Batch delete fallback:', err);
  setItems(prev => prev.filter(item => !ids.includes(item.id)));
@@ -275,9 +323,10 @@ function StudioApp() {
  } catch (e) {
  console.warn('Restore failed:', e);
  }
- setTrashItems(prev => prev.filter(i => i.id !== item.id));
- setItems(prev => [item, ...prev.filter(i => i.id !== item.id)]);
- };
+    setTrashItems(prev => prev.filter(i => i.id !== item.id));
+    setItems(prev => [item, ...prev.filter(i => i.id !== item.id)]);
+    refreshItems();
+  };
 
  // Permanently delete one trashed item
  const handlePurgeTrashedItem = async (id: string) => {
@@ -300,9 +349,10 @@ function StudioApp() {
  };
 
  // Create new content item
- const handleNewItem = () => {
- const currentCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
- const initialData: Record<string, FieldValue> = {};
+  const handleNewItem = () => {
+    const currentCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
+    if (!currentCollection) return;
+    const initialData: Record<string, FieldValue> = {};
  currentCollection.fields.forEach(f => {
  if (f.defaultValue !== undefined) {
  initialData[f.key] = f.defaultValue;
@@ -338,14 +388,16 @@ function StudioApp() {
  body: JSON.stringify(collectionData)
  });
  const resData = await res.json();
- if (resData.success && resData.data) {
- setCollections(prev => [...prev, resData.data]);
- if (Array.isArray(collectionData.seedItems) && collectionData.seedItems.length > 0) {
- setItems(prev => [...collectionData.seedItems!, ...prev]);
- }
- setSelectedColSlug(resData.data.slug);
- return;
- }
+
+      if (resData.success && resData.data) {
+        const next = [...collectionsRef.current, resData.data];
+        setCollections(next);
+        // The server creates the collection's seedItems, so read the items back
+        // instead of trusting the shapes the client sent.
+        await refreshItems(next);
+        setSelectedColSlug(resData.data.slug);
+        return;
+      }
  } catch (e) {
  console.warn(e);
  }
@@ -360,12 +412,11 @@ function StudioApp() {
  createdAt: new Date().toISOString(),
  updatedAt: new Date().toISOString()
  };
- setCollections(prev => [...prev, newCol]);
- if (Array.isArray(collectionData.seedItems) && collectionData.seedItems.length > 0) {
- setItems(prev => [...collectionData.seedItems!, ...prev]);
- }
- setSelectedColSlug(newCol.slug);
- };
+    // Offline fallback: show the shell locally, but never invent content — the
+    // item list stays whatever the server last confirmed.
+    setCollections(prev => [...prev, newCol]);
+    setSelectedColSlug(newCol.slug);
+  };
 
  // Update collection
  const handleUpdateCollection = async (updated: CollectionSchema) => {
@@ -388,14 +439,19 @@ function StudioApp() {
  } catch (e) {
  console.warn(e);
  }
- setCollections(prev => prev.filter(c => c.id !== id));
- if (collections.length > 1) {
- const remaining = collections.filter(c => c.id !== id);
- setSelectedColSlug(remaining[0].slug);
- }
- };
-
- const activeCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
+    const remaining = collectionsRef.current.filter(c => c.id !== id);
+    setCollections(remaining);
+    // Deleting a collection can take its items with it, so let the server say
+    // what is left instead of guessing here.
+    await refreshItems(remaining);
+    setSelectedColSlug(remaining.length > 0 ? remaining[0].slug : '');
+  };
+  const activeCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
+  // The editor draws its fields from a schema, so hold it back until one exists
+  // (fresh deployment, or the collection was deleted while editing).
+  const editingCollection = editingItem
+    ? collections.find(c => c.slug === editingItem.collectionSlug) || activeCollection
+    : undefined;
 
  return (  <div className="min-h-screen bg-paper text-ink font-sans antialiased selection:bg-accent selection:text-paper page-enter">
  {/* Top Navbar */}
@@ -416,18 +472,28 @@ function StudioApp() {
  trashCount={trashItems.length}
  />
 
- {/* Role Notice Banner (for non-admin roles) */}
- <RoleBanner />
+      {/* Role Notice Banner (for non-admin roles) */}
+      <RoleBanner />
+
+      {/* An unreachable API must not look like content that simply is not there */}
+      {loadError && (
+        <div className="border-b border-ink bg-paper px-4 sm:px-6 lg:px-8 py-2.5">
+          <div className="max-w-7xl mx-auto flex items-start gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
+            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-soft">{loadError}</p>
+          </div>
+        </div>
+      )}
 
  {/* RBAC Modal */}
  <RoleModal />
 
  {/* Primary Views */}
  <main>
- {editingItem ? (
- <ContentEditor
- item={editingItem}
- collection={collections.find(c => c.slug === editingItem.collectionSlug) || activeCollection}
+      {editingItem && editingCollection ? (
+          <ContentEditor
+            item={editingItem}
+            collection={editingCollection}
  onSave={handleSaveItem}
  onDelete={handleDeleteItem}
  onClose={() => setEditingItem(null)}
