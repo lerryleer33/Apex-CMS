@@ -293,3 +293,66 @@ func TestFromEnv_ProviderComesFromWhicheverKeyIsSet(t *testing.T) {
 		})
 	}
 }
+
+// A documented placeholder is not a key. Left in the environment it produces a
+// 401 from the provider, which the studio can only report as "invalid API key" —
+// sending the operator to look for a key problem that does not exist. Reporting
+// "not configured" points at the real state.
+func TestFromEnv_TreatsDocumentedPlaceholderKeysAsAbsent(t *testing.T) {
+	cases := []struct {
+		name      string
+		provider  string
+		gem, or   string
+		wantNone  bool
+		wantModel string
+	}{
+		{"the deploy example's gemini key", ProviderGemini, "MY_GEMINI_API_KEY", "", true, ""},
+		{"the deploy example's openrouter key", ProviderOpenRouter, "", "sk-or-v1-...", true, ""},
+		// A key without AI_PROVIDER normally means gemini; a placeholder must not
+		// be enough to select a provider on its own.
+		{"placeholder alone does not pick a provider", "", "MY_GEMINI_API_KEY", "", true, ""},
+		// ...but a real key next to a placeholder one still works.
+		{"a real key beside a placeholder", "", "MY_GEMINI_API_KEY", "sk-or-real", false, ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AI_PROVIDER", tc.provider)
+			t.Setenv("GEMINI_API_KEY", tc.gem)
+			t.Setenv("OPENROUTER_API_KEY", tc.or)
+			t.Setenv("AI_MODEL", "")
+
+			got := FromEnv()
+			if tc.wantNone {
+				if got.Provider != ProviderNone {
+					t.Errorf("a placeholder key configured %q instead of nothing", got.Provider)
+				}
+				if got.APIKey != "" {
+					t.Errorf("a placeholder key was carried through: %q", got.APIKey)
+				}
+				return
+			}
+			if got.Provider == ProviderNone || got.APIKey == "" {
+				t.Fatalf("the real key was ignored: provider=%q key=%q", got.Provider, got.APIKey)
+			}
+		})
+	}
+}
+
+// The settings screen asks for the environment key to offer a live model
+// catalogue. A placeholder must not be offered as if it were a usable key — the
+// catalogue request would fail with a confusing 401.
+func TestEnvKey_RefusesPlaceholders(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "MY_GEMINI_API_KEY")
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-real")
+
+	if got := EnvKey(ProviderGemini); got != "" {
+		t.Errorf("EnvKey(gemini) = %q, want empty for a documented placeholder", got)
+	}
+	if got := EnvKey(ProviderOpenRouter); got != "sk-or-real" {
+		t.Errorf("EnvKey(openrouter) = %q, want the real key", got)
+	}
+	if got := EnvKey(ProviderNone); got != "" {
+		t.Errorf("EnvKey(none) = %q, want empty", got)
+	}
+}

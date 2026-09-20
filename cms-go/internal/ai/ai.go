@@ -25,6 +25,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"moderncms/internal/placeholder"
 )
 
 // Provider identifiers. ProviderNone is what an unconfigured deployment is;
@@ -159,8 +161,8 @@ func (c Config) Ready() bool { return c.Provider != ProviderNone && c.APIKey != 
 // always used keeps working on its own.
 func FromEnv() Config {
 	provider := strings.TrimSpace(os.Getenv("AI_PROVIDER"))
-	geminiKey := strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
-	openRouterKey := strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY"))
+	geminiKey := envKey("GEMINI_API_KEY")
+	openRouterKey := envKey("OPENROUTER_API_KEY")
 
 	if provider == "" {
 		switch {
@@ -188,12 +190,28 @@ func FromEnv() Config {
 func EnvKey(provider string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case ProviderOpenRouter:
-		return strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY"))
+		return envKey("OPENROUTER_API_KEY")
 	case ProviderGemini:
-		return strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
+		return envKey("GEMINI_API_KEY")
 	default:
 		return ""
 	}
+}
+
+// envKey reads a provider credential from the environment, treating a documented
+// placeholder as absent.
+//
+// The deploy example ships GEMINI_API_KEY="MY_GEMINI_API_KEY" so the variable's
+// shape is obvious. Left in place, it is not a missing key but a wrong one: the
+// provider answers 401 and the studio reports "invalid API key", which sends the
+// operator looking for a key problem that does not exist. Reporting "not
+// configured" instead points at the real state.
+func envKey(name string) string {
+	v := strings.TrimSpace(os.Getenv(name))
+	if placeholder.Is(v) {
+		return ""
+	}
+	return v
 }
 
 func keyFor(provider, geminiKey, openRouterKey string) string {

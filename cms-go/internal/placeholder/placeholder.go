@@ -36,6 +36,8 @@ var documented = []string{
 	// Third-party credentials
 	"re_kunci_resend_anda",
 	"your-api-key",
+	"my_gemini_api_key",
+	"sk-or-v1-...",
 }
 
 // documentedSubstrings catch values embedded in a larger string, where an exact
