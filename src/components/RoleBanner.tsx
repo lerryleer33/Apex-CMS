@@ -3,7 +3,7 @@ import { ShieldCheck, Edit3, Eye, ArrowRight, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export const RoleBanner: React.FC = () => {
- const { currentUser, role, switchRole, setShowRoleModal } = useAuth();
+  const { currentUser, role, switchRole, setShowRoleModal, demoUsersEnabled } = useAuth();
 
  if (role === 'Admin') return null;
 
@@ -38,19 +38,29 @@ export const RoleBanner: React.FC = () => {
  className="text-xs underline hover:no-underline font-semibold cursor-pointer opacity-80 hover:opacity-100"
  >
  View Permissions
- </button>
- <button
- type="button"
- onClick={() => switchRole('Admin')}
- className={`flex items-center gap-1 font-semibold px-2.5 py-1 border text-xs transition-all cursor-pointer ${
- role === 'Editor'
- ? 'bg-ink hover:bg-accent text-paper border-ink'
- : 'bg-accent hover:bg-accent text-paper border-accent'
- }`}
- >
- <ShieldCheck className="w-3.5 h-3.5" />
- <span>Switch to Admin</span>
- </button>
+          </button>
+
+          {demoUsersEnabled ? (
+          <button
+            type="button"
+            onClick={() => switchRole('Admin')}
+            className={`flex items-center gap-1 font-semibold px-2.5 py-1 border text-xs transition-all cursor-pointer ${
+              role === 'Editor'
+                ? 'bg-ink hover:bg-accent text-paper border-ink'
+                : 'bg-accent hover:bg-accent text-paper border-accent'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Switch to Admin</span>
+          </button>
+        ) : (
+          // Without demo accounts there is no shortcut to a higher role: only
+          // an Admin can grant one, from the Users tab.
+          <span className="flex items-center gap-1.5 font-semibold text-[11px] opacity-90">
+            <ShieldAlert className="w-3.5 h-3.5" />
+            <span>Minta Admin menaikkan role Anda di tab Users</span>
+          </span>
+        )}
  </div>
  </div>
  );

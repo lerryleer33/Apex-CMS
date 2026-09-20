@@ -14,6 +14,7 @@ import { SeoHub } from './components/SeoHub';
 import { ApiExplorer } from './components/ApiExplorer';
 import { WebsiteSimulator } from './components/WebsiteSimulator';
 import { WebhooksManager } from './components/WebhooksManager';
+import { UsersManager } from './components/UsersManager';
 import { MediaLibrary } from './components/MediaLibrary';
 import { TemplateLibrary } from './components/TemplateLibrary';
 import { RoleBanner } from './components/RoleBanner';
@@ -493,9 +494,13 @@ function StudioApp() {
  <WebhooksManager collections={collections} />
  )}
 
- {activeTab === 'preview' && (
- <WebsiteSimulator items={items} />
- )}
+        {activeTab === 'preview' && (
+          <WebsiteSimulator items={items} />
+        )}
+
+        {activeTab === 'users' && (
+          <UsersManager />
+        )}
  </>
  )}
  </main>

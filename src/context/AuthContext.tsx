@@ -1,6 +1,14 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { UserProfile, UserRole, RolePermissions } from '../types';
+import React, { createContext, useCallback, useContext, useState, useEffect, ReactNode } from 'react';
+import { ManagedUser, UserProfile, UserRole, RolePermissions } from '../types';
 import { resolveRoute } from '../routes';
+
+/** Deployment capabilities reported by GET /api/health (public endpoint). */
+export interface DeploymentInfo {
+  /** True when this server seeds the demo personas (SEED_DEMO_USERS is unset). */
+  demoUsers: boolean;
+  ai: boolean;
+  schemaImport: boolean;
+}
 
 export const PRESET_USERS: UserProfile[] = [
   {
@@ -100,7 +108,23 @@ interface AuthContextType {
   currentUser: UserProfile;
   role: UserRole;
   permissions: RolePermissions;
-  allUsers: UserProfile[];
+  /**
+   * Real accounts from GET /api/auth/users. Admin-only data: it stays empty
+   * for every other role, and the UI must not pretend otherwise.
+   */
+  teamUsers: ManagedUser[];
+  /** True once the roster read has settled, so an empty list is not mistaken for "loading". */
+  teamLoaded: boolean;
+  /** Re-read the team roster (no-op for non-Admins). */
+  refreshTeam: () => Promise<void>;
+  /**
+   * Demo affordances (persona switching, pre-filled demo credentials) are only
+   * meaningful when the server actually seeds those accounts. Unknown until
+   * /api/health answers, and treated as false meanwhile so a production
+   * deployment never briefly advertises credentials it does not have.
+   */
+  demoUsersEnabled: boolean;
+  deployment: DeploymentInfo | null;
   isAuthenticated: boolean;
   authScreen: AuthScreen;
   /** Navigate the SPA to the given screen (updates the URL, no page reload). */
@@ -191,6 +215,62 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, []);
 
   const [showRoleModal, setShowRoleModal] = useState(false);
+  const [deployment, setDeployment] = useState<DeploymentInfo | null>(null);
+  const [teamUsers, setTeamUsers] = useState<ManagedUser[]>([]);
+  const [teamLoaded, setTeamLoaded] = useState(false);
+
+  // Deployment capabilities: public, no token needed. The demo-user flag is
+  // what lets the UI stop advertising accounts a deployment never creates.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/health')
+      .then((res) => res.json())
+      .then((body) => {
+        if (cancelled || !body?.capabilities) return;
+        setDeployment({
+          demoUsers: body.capabilities.demoUsers === true,
+          ai: body.capabilities.aiOptimization === true,
+          schemaImport: body.capabilities.schemaImport === true
+        });
+      })
+      .catch(() => {
+        // Capabilities stay unknown; every demo affordance stays hidden.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /**
+   * Team roster. Uses a plain fetch (not authFetch) so a failed roster read
+   * never signs the user out — the roster is informational.
+   */
+  const refreshTeam = useCallback(async () => {
+    const token = session?.token;
+    const role = session?.user.role;
+    if (!token || role !== 'Admin') {
+      setTeamUsers([]);
+      setTeamLoaded(true);
+      return;
+    }
+    try {
+      const res = await fetch('/api/auth/users', { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) {
+        setTeamUsers([]);
+        return;
+      }
+      const body = await res.json();
+      setTeamUsers(body?.success && Array.isArray(body.data) ? (body.data as ManagedUser[]) : []);
+    } catch {
+      setTeamUsers([]);
+    } finally {
+      setTeamLoaded(true);
+    }
+  }, [session?.token, session?.user.role]);
+
+  useEffect(() => {
+    void refreshTeam();
+  }, [refreshTeam]);
 
   /** Apply a server session (login/register) and persist it. */
   const applySession = (next: ServerSession) => {
@@ -276,11 +356,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setAuthScreen('landing');
   };
 
+  const demoUsersEnabled = deployment?.demoUsers === true;
+
   /**
    * Demo persona quick-switch: signs in as the matching persona via the real
    * API (all demo accounts share the password `demo1234`).
+   *
+   * Refuses to even try when the deployment does not seed those accounts —
+   * a hardcoded password against production is not a login path.
    */
   const switchUser = async (userId: string) => {
+    if (!demoUsersEnabled) {
+      console.warn('Persona switching is off: this deployment does not seed demo users.');
+      return;
+    }
     const persona = PRESET_USERS.find((u) => u.id === userId);
     if (!persona) return;
     const result = await login(persona.email, 'demo1234');
@@ -290,6 +379,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const switchRole = async (newRole: UserRole) => {
+    if (!demoUsersEnabled) return;
     const persona = PRESET_USERS.find((u) => u.role === newRole);
     if (persona) {
       await switchUser(persona.id);
@@ -326,7 +416,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         permissions,
         // Safe: the studio UI is only mounted when isAuthenticated is true.
         currentUser: (currentUser ?? PRESET_USERS[0]) as UserProfile,
-        allUsers: [...PRESET_USERS],
+        teamUsers,
+        teamLoaded,
+        refreshTeam,
+        demoUsersEnabled,
+        deployment,
         isAuthenticated: currentUser !== null,
         authScreen,
         setAuthScreen,

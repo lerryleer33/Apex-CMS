@@ -256,6 +256,20 @@ export interface ApiKeyRateLimit {
 }
 
 /**
+ * A user account as returned by GET /api/auth/users (Admin only).
+ * Passwords and hashes never leave the server.
+ */
+export interface ManagedUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  avatar?: string;
+  title?: string;
+  createdAt: string;
+}
+
+/**
  * Schema import (POST /api/introspect/scan).
  *
  * The scanner reads a deployed frontend — its HTML head, JSON-LD, sitemap and

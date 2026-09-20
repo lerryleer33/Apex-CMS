@@ -96,6 +96,11 @@ func Connect(ctx context.Context, cfg PGConfig) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// DemoSeedingEnabled reports whether the built-in demo personas will be created
+// on boot. Clients use it to hide demo-only affordances (persona switching,
+// pre-filled demo credentials) on deployments that do not have those accounts.
+func DemoSeedingEnabled() bool { return demoSeedingEnabled() }
+
 // demoSeedingEnabled reports whether the built-in demo personas should be
 // seeded. Enabled by default for local development; set SEED_DEMO_USERS=0
 // (or false/no/off) on any publicly reachable deployment.

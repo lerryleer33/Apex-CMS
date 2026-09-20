@@ -175,7 +175,7 @@ const StudioMockup: React.FC = () => (
 );
 
 export const LandingPage: React.FC = () => {
- const { setAuthScreen, isAuthenticated, currentUser } = useAuth();
+  const { setAuthScreen, isAuthenticated, currentUser, demoUsersEnabled } = useAuth();
 
  return (    <div className="min-h-screen bg-paper text-ink font-sans antialiased overflow-x-hidden transition-colors page-enter">
  {/* Header */}
@@ -276,8 +276,15 @@ export const LandingPage: React.FC = () => {
  </div>
  </div>
 
+ {/* Only advertised where the server actually seeds those accounts. */}
  <div className="mt-8 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-soft">
+ {demoUsersEnabled ? (
+ <>
  Demo accounts included — <span className="text-accent">alex.rivera@cms-studio.io</span> (Admin)
+ </>
+ ) : (
+ <>Role-based access control — Admin, Editor, and Viewer</>
+ )}
  </div>
  </Reveal>
  </section>

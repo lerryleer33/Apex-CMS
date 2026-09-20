@@ -12,9 +12,9 @@ const AuthShell: React.FC<{
  children: React.ReactNode;
  footer: React.ReactNode;
 }> = ({ kicker, title, subtitle, children, footer }) => {
- const { setAuthScreen } = useAuth();
+  const { setAuthScreen, demoUsersEnabled } = useAuth();
 
- return (    <div className="min-h-screen bg-paper text-ink font-sans antialiased flex page-enter">
+  return (    <div className="min-h-screen bg-paper text-ink font-sans antialiased flex page-enter">
  {/* Left: form */}
  <div className="flex-1 flex flex-col px-5 sm:px-10 lg:px-16 py-8">
  <div className="flex items-center justify-between">
@@ -83,9 +83,19 @@ const AuthShell: React.FC<{
  </div>
 
  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-soft leading-relaxed">
+ {demoUsersEnabled ? (
+ <>
  Demo accounts accept any password.
  <br />
  Register to create a custom profile.
+ </>
+ ) : (
+ <>
+ Akun dibuat lewat register.
+ <br />
+ Role awal adalah Viewer sampai Admin menaikkannya.
+ </>
+ )}
  </div>
  </div>
  </div>
@@ -108,7 +118,7 @@ const FormSuccess: React.FC<{ message: string }> = ({ message }) => (
 );
 
 export const LoginPage: React.FC = () => {
- const { login, setAuthScreen, isAuthenticated } = useAuth();
+  const { login, setAuthScreen, isAuthenticated, demoUsersEnabled } = useAuth();
  const [email, setEmail] = useState('');
  const [password, setPassword] = useState('');
  const [showPassword, setShowPassword] = useState(false);
@@ -129,12 +139,13 @@ export const LoginPage: React.FC = () => {
  setSuccess(result.message + ' Redirecting…');
  setAuthScreen('studio');
  }
- };
+  };
 
- const fillDemo = (demoEmail: string) => {
- setEmail(demoEmail);
- setPassword('demo1234');
- };
+  const fillDemo = (demoEmail: string) => {
+    if (!demoUsersEnabled) return;
+    setEmail(demoEmail);
+    setPassword('demo1234');
+  };
 
  return (
  <AuthShell
@@ -224,6 +235,8 @@ export const LoginPage: React.FC = () => {
  </button>
  </form>
 
+ {/* Quick demo access only exists where the demo accounts do. */}
+ {demoUsersEnabled && (
  <div className="mt-10">
  <div className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft mb-3 border-b border-rule pb-2">
  Quick demo access
@@ -246,6 +259,7 @@ export const LoginPage: React.FC = () => {
  ))}
  </div>
  </div>
+ )}
  </AuthShell>
  );
 };

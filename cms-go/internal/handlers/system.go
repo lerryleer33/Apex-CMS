@@ -84,7 +84,10 @@ func (d *Deps) Health(c *gin.Context) {
 			"sitemapGeneration": true,
 			"aiOptimization":    os.Getenv("GEMINI_API_KEY") != "",
 			"schemaImport":      d.Introspect != nil,
-			"storage":           d.storageKind(),
+			// Whether the demo personas exist on this deployment. The UI hides
+			// persona switching and pre-filled demo credentials when false.
+			"demoUsers": store.DemoSeedingEnabled(),
+			"storage":   d.storageKind(),
 		},
 	})
 }

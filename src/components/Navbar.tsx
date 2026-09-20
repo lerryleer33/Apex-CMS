@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Plus, Lock, LogOut, ChevronDown } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, PRESET_USERS } from '../context/AuthContext';
 import { UserRole } from '../types';
 import { ThemeToggle } from './ThemeToggle';
 
-export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview' | 'trash';
+export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview' | 'trash' | 'users';
 
 interface NavbarProps {
  activeTab: ActiveTab;
@@ -27,9 +27,10 @@ const TABS: { key: ActiveTab; label: string }[] = [
  { key: 'media', label: 'Media' },
  { key: 'seo', label: 'SEO' },
  { key: 'api', label: 'API' },
- { key: 'webhooks', label: 'Webhooks' },
- { key: 'preview', label: 'Preview' },
- { key: 'trash', label: 'Trash' }
+ { key: 'webhooks', label: 'Webhooks' },  { key: 'preview', label: 'Preview' },
+  { key: 'trash', label: 'Trash' },
+  // Admin-only; filtered out of the tab bar for everyone else below.
+  { key: 'users', label: 'Users' }
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -44,8 +45,18 @@ export const Navbar: React.FC<NavbarProps> = ({
  mediaCount = 0,
  trashCount = 0
 }) => {
- const { currentUser, role, permissions, setShowRoleModal, switchRole, allUsers, logout } = useAuth();
- const [showRoleDropdown, setShowRoleDropdown] = useState(false);
+  const {
+    currentUser,
+    role,
+    permissions,
+    setShowRoleModal,
+    switchUser,
+    teamUsers,
+    teamLoaded,
+    demoUsersEnabled,
+    logout
+  } = useAuth();
+  const [showRoleDropdown, setShowRoleDropdown] = useState(false);
 
  const countFor = (key: ActiveTab): number | null => {
  switch (key) {
@@ -91,7 +102,7 @@ export const Navbar: React.FC<NavbarProps> = ({
  type="button"
  onClick={() => setShowRoleDropdown(!showRoleDropdown)}
  className="flex items-center gap-2 py-1.5 pl-2 pr-1.5 border border-ink bg-paper hover:bg-paper transition-colors cursor-pointer"
- title="Switch user & role"
+ title="Account & team"
  >
  <span className="font-serif text-sm text-ink leading-none">
  {currentUser.name.split(' ')[0]}
@@ -109,27 +120,72 @@ export const Navbar: React.FC<NavbarProps> = ({
  {showRoleDropdown && (
  <div className="absolute right-0 mt-1.5 w-64 bg-paper border border-ink shadow-editorial z-50">
  <div className="px-3 py-2.5 border-b border-rule">
- <div className="label-editorial">Persona</div>
+ <div className="label-editorial">Signed in</div>
  <div className="text-xs font-semibold text-ink mt-0.5">{currentUser.name}</div>
  <div className="font-mono text-[10px] text-ink-soft">{currentUser.email}</div>
  </div>
 
- <div className="py-1">
- {allUsers.map((u) => {
+ {/* Real accounts. The roster endpoint is Admin-only, so nobody else is
+ shown a list they cannot read. */}
+ {permissions.canManageCollections ? (
+ <div className="py-1 max-h-52 overflow-y-auto">
+ <div className="px-3 pt-1.5 pb-1 label-editorial">Team</div>
+ {!teamLoaded ? (
+ <div className="px-3 py-2 text-[11px] text-ink-faint">Memuat daftar user…</div>
+ ) : teamUsers.length === 0 ? (
+ <div className="px-3 py-2 text-[11px] text-ink-faint">Belum ada akun yang bisa ditampilkan</div>
+ ) : (
+ teamUsers.map((u) => {
+ const isSelf = u.id === currentUser.id;
+ return (
+ <button
+ key={u.id}
+ type="button"
+ onClick={() => {
+ setShowRoleDropdown(false);
+ setActiveTab('users');
+ }}
+ className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left cursor-pointer transition-colors ${
+ isSelf ? 'bg-wash text-ink' : 'hover:bg-wash text-ink'
+ }`}
+ title={`Buka manajemen user — ${u.email}`}
+ >
+ <span className="text-xs font-medium truncate">
+ {u.name}
+ {isSelf && <span className="ml-1.5 tag-editorial">You</span>}
+ </span>
+ <span className="tag-editorial tag-editorial-muted">{u.role}</span>
+ </button>
+ );
+ })
+ )}
+ </div>
+ ) : (
+ <div className="px-3 py-2.5 border-b border-rule text-[11px] text-ink-faint">
+ Daftar user hanya terlihat oleh Admin.
+ </div>
+ )}
+
+ {/* Dev-only affordance: only offered when the server actually seeds these
+ accounts, so a production deployment never advertises them. */}
+ {demoUsersEnabled && (
+ <div className="py-1 border-t border-rule">
+ <div className="px-3 pt-1.5 pb-1 label-editorial">Demo accounts — dev only</div>
+ {PRESET_USERS.map((u) => {
  const isSelected = u.role === role;
  return (
  <button
  key={u.id}
  type="button"
  onClick={() => {
- switchRole(u.role);
+ void switchUser(u.id);
  setShowRoleDropdown(false);
  }}
- className={`w-full flex items-center justify-between px-3 py-2 text-left cursor-pointer transition-colors ${
- isSelected ? 'bg-ink text-paper' : 'hover:bg-paper text-ink'
+ className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left cursor-pointer transition-colors ${
+ isSelected ? 'bg-ink text-paper' : 'hover:bg-wash text-ink'
  }`}
  >
- <span className="text-xs font-medium">{u.name}</span>
+ <span className="text-xs font-medium truncate">{u.name}</span>
  <span
  className={`tag-editorial ${
  isSelected ? 'border-paper text-paper' : 'tag-editorial-muted'
@@ -141,8 +197,21 @@ export const Navbar: React.FC<NavbarProps> = ({
  );
  })}
  </div>
+ )}
 
  <div className="border-t border-rule py-1">
+ {permissions.canManageCollections && (
+ <button
+ type="button"
+ onClick={() => {
+ setShowRoleDropdown(false);
+ setActiveTab('users');
+ }}
+ className="w-full px-3 py-1.5 text-left font-mono text-[10px] uppercase tracking-[0.15em] text-ink-soft hover:text-accent hover:bg-wash transition-colors cursor-pointer"
+ >
+ Manage users →
+ </button>
+ )}
  <button
  type="button"
  onClick={() => {
@@ -191,8 +260,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
  {/* Row 2: index-style tabs */}
  <nav className="flex items-center gap-5 overflow-x-auto scrollbar-none border-t border-rule">
- {TABS.map((tab) => {
- const count = countFor(tab.key);
+        {TABS.filter((tab) => tab.key !== 'users' || permissions.canManageCollections).map((tab) => {
+          const count = countFor(tab.key);
  const isActive = activeTab === tab.key;
  return (
  <button

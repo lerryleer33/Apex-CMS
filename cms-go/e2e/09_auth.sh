@@ -83,6 +83,15 @@ DEMOTE=$(curl -s -X PUT "$BASE/auth/users/$ALEX_ID/role" \
   -d '{"role":"Viewer"}')
 assert_json "cannot demote last admin"     "$DEMOTE" '.success' "false"
 
+# 12b. Guards and hygiene the user-management screen depends on: it disables
+# "delete" for your own row, and it renders whatever the list endpoint returns —
+# so the list must never carry credential material.
+SELF_DELETE=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "$BASE/auth/users/$ALEX_ID" \
+  -H "Authorization: Bearer $ADMIN_TOKEN")
+assert_eq "admin cannot delete their own account" "$SELF_DELETE" "400"
+assert_json "user list carries no password material" "$ULIST" \
+  '.data | map(has("passwordHash") or has("password_hash") or has("password")) | any' "false"
+
 # 13. Role upgrade path: admin promotes the new viewer to Editor, who can then write.
 PROMOTE=$(curl -s -X PUT "$BASE/auth/users/$NEW_ID/role" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \

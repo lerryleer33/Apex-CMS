@@ -11,6 +11,9 @@ assert_json "health status ok"                "$body" '.status'                "
 assert_json "engine name"                     "$body" '.engine'                "Modern Headless CMS"
 assert_json "version"                         "$body" '.version'               "1.2.0"
 assert_json "capability: dynamicSchema"       "$body" '.capabilities.dynamicSchema'  "true"
+# The UI hides persona switching and pre-filled demo credentials unless this is
+# true, so a production deployment never advertises accounts it does not seed.
+assert_json "capability: demoUsers (dev default)" "$body" '.capabilities.demoUsers' "true"
 assert_json "capability: sitemapGeneration"   "$body" '.capabilities.sitemapGeneration' "true"
 
 section "Auth / Role Resolution"

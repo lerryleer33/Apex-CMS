@@ -56,7 +56,10 @@ FRONT_URL="http://localhost:$FRONT_PORT/"
 
 # INTROSPECT_ALLOW_PRIVATE=1 is a dev-only flag; production keeps the guard on.
 # GEMINI_API_KEY is cleared so the AI refinement path is deterministic here.
-( cd "$SCRIPT_DIR/.." && PORT="$APP_PORT" INTROSPECT_ALLOW_PRIVATE=1 GEMINI_API_KEY="" \
+# SEED_DEMO_USERS=0 mirrors a production deployment: the existing demo accounts
+# still authenticate (only seeding is skipped), but the UI is told not to
+# advertise them.
+( cd "$SCRIPT_DIR/.." && PORT="$APP_PORT" INTROSPECT_ALLOW_PRIVATE=1 GEMINI_API_KEY="" SEED_DEMO_USERS=0 \
     ./e2e/cms-server > "/tmp/e2e-introspect-app-$APP_PORT.log" 2>&1 ) &
 PIDS+=($!)
 wait_for "http://localhost:$APP_PORT/api/health" "scan-capable app is up" || exit 1
@@ -78,6 +81,11 @@ scan_status() { # scan_status <role> <url> [base]
 
 # ---- 1. Capability is advertised on both instances ----
 assert_json "health advertises schema import" "$(curl -s "$BASE/health")" '.capabilities.schemaImport' 'true'
+# A non-seeding deployment must never advertise demo personas or demo logins.
+assert_json "a seeding deployment advertises demo users" \
+  "$(curl -s "$BASE/health")" '.capabilities.demoUsers' 'true'
+assert_json "a non-seeding deployment does not" \
+  "$(curl -s "$SCAN_BASE/health")" '.capabilities.demoUsers' 'false'
 assert_json "the scan-capable instance advertises it too" "$(curl -s "$SCAN_BASE/health")" '.capabilities.schemaImport' 'true'
 
 # ---- 2. The SSRF guard is on by default ----
