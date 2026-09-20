@@ -175,3 +175,22 @@ CREATE TABLE IF NOT EXISTS password_resets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id, created_at DESC);
+
+-- AI provider settings: the provider, model and key an operator picked in the
+-- studio (Settings -> AI & Models). One row, id = 'default'.
+--
+-- api_key_sealed holds the credential encrypted with a key derived from
+-- JWT_SECRET (see internal/secret), so a database dump or a restored backup does
+-- not hand out a billable provider key. api_key_hint keeps the last characters
+-- for display only — it is never enough to reconstruct the key. Rotating
+-- JWT_SECRET makes the sealed value unreadable, which the API reports as
+-- "unreadable" so the key can be entered again rather than silently ignored.
+CREATE TABLE IF NOT EXISTS ai_settings (
+    id             TEXT PRIMARY KEY,
+    provider       TEXT NOT NULL,
+    model          TEXT NOT NULL DEFAULT '',
+    api_key_sealed TEXT NOT NULL DEFAULT '',
+    api_key_hint   TEXT NOT NULL DEFAULT '',
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_by     TEXT NOT NULL DEFAULT ''
+);

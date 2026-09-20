@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 
@@ -79,8 +78,12 @@ func (d *Deps) Health(c *gin.Context) {
 			"seoAudit":          true,
 			"dynamicSchema":     true,
 			"sitemapGeneration": true,
-			"aiOptimization":    os.Getenv("GEMINI_API_KEY") != "",
-			"schemaImport":      d.Introspect != nil,
+			// Reflects what is actually in effect: a provider chosen in the
+			// studio, or a deploy-time default. The frontend hides its AI
+			// affordances from this, so it must not report a provider that
+			// cannot answer.
+			"aiOptimization": d.aiConfig(c.Request.Context()).Ready(),
+			"schemaImport":   d.Introspect != nil,
 			// Whether the demo personas exist on this deployment. The UI hides
 			// persona switching and pre-filled demo credentials when false.
 			"demoUsers": store.DemoSeedingEnabled(),

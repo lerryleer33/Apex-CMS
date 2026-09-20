@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Password-reset email — three renderings</title>
+<style>
+  body { margin:0; padding:26px; background:#fafaf7; color:#161616; font-family:Georgia,'Times New Roman',serif; }
+  h1 { font-family:'Instrument Serif',Georgia,serif; font-weight:400; font-size:28px; margin:0 0 6px; }
+  p.lead { color:#52525a; margin:0 0 26px; font-size:14px; line-height:1.6; max-width:70em; }
+  .row { display:flex; gap:22px; flex-wrap:wrap; align-items:flex-start; }
+  code { font-family:ui-monospace,Menlo,monospace; font-size:13px; }
+</style>
+</head>
+<body>
+  <h1>Password-reset email</h1>
+  <p class="lead">Satu dokumen, tiga viewport — tiap kotak adalah iframe berlebar sendiri, jadi
+  <code>prefers-color-scheme</code> dan breakpoint <code>620px</code> benar-benar dievaluasi, bukan disimulasikan.
+  Skalanya diperkecil agar muat berdampingan; isinya sendiri 600px pada desktop.</p>
+  <div class="row">
+  <figure style="margin:0">
+    <figcaption style="font:11px/1.6 ui-monospace,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#52525a;padding:0 0 8px">Klien gelap<br><span style="color:#a3a39b;letter-spacing:.1em">600px · blok dark aktif</span></figcaption>
+    <div style="width:312px;height:458px;overflow:hidden;border:1px solid #d9d9d2;background:#fff">
+      <iframe title="Klien gelap" scrolling="no" srcdoc="&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width,initial-scale=1&quot;&gt;
+&lt;meta name=&quot;color-scheme&quot; content=&quot;light dark&quot;&gt;
+&lt;meta name=&quot;supported-color-schemes&quot; content=&quot;light dark&quot;&gt;
+&lt;title&gt;Reset your password&lt;/title&gt;
+&lt;style&gt;
+  /* Progressive enhancement only: the document is complete without this block. */
+  a { text-decoration: none; }
+  .btn a:hover { text-decoration: underline; }
+  @media (prefers-color-scheme: dark) {
+    .bg    { background-color: #1f1f1c !important; }
+    .card  { background-color: #161616 !important; border-color: #2e2e2a !important; }
+    .ink   { color: #fafaf7 !important; }
+    .soft  { color: #a3a39b !important; }
+    .faint { color: #6b6b66 !important; }
+    .rule  { border-color: #2e2e2a !important; }
+    /* --rule-strong is paper in dark, ink in light: it has to invert, or the
+       emphasised boundary would vanish into the card and the hierarchy of the
+       spec block would read upside down. */
+    .rule-strong { border-color: #fafaf7 !important; }
+    .accent { color: #ff4d3d !important; }
+    .btn   { background-color: #fafaf7 !important; }
+    .btn a { color: #161616 !important; }
+    .code  { background-color: #1f1f1c !important; border-color: #2e2e2a !important; }
+    .code a { color: #fafaf7 !important; }
+  }
+  @media (max-width: 620px) {
+    .pad { padding-left: 22px !important; padding-right: 22px !important; }
+    .h1  { font-size: 26px !important; }
+    .card { width: 100% !important; }
+  }
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body class=&quot;bg&quot; style=&quot;margin:0;padding:0;background-color:#f0f0ea;color:#161616&quot;&gt;
+&lt;div style=&quot;display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden&quot;&gt;A single-use link to choose a new password. It expires in 30 minutes.&lt;/div&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;bg&quot; style=&quot;background-color:#f0f0ea&quot;&gt;
+  &lt;tr&gt;
+    &lt;td align=&quot;center&quot; style=&quot;padding:34px 12px 30px&quot;&gt;
+      &lt;!-- Fluid by attribute, capped by max-width: a fixed width=&quot;600&quot; would set
+           a minimum that phone clients cannot shrink and would overflow them. --&gt;
+      &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;card&quot; style=&quot;width:100%;max-width:600px;background-color:#fafaf7;border:1px solid #161616&quot;&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:18px 34px;border-bottom:1px solid #d9d9d2&quot;&gt;
+            &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot;&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;ink&quot; style=&quot;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#161616&quot;&gt;Apex CMS&lt;/td&gt;
+                &lt;td align=&quot;right&quot; class=&quot;faint&quot; style=&quot;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#a3a39b&quot;&gt;Content Studio&lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:36px 34px 0&quot;&gt;
+            &lt;p class=&quot;soft&quot; style=&quot;margin:0 0 16px;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#52525a;mso-line-height-rule:exactly;line-height:16px&quot;&gt;&lt;span class=&quot;accent&quot; style=&quot;color:#d92c1f&quot;&gt;&amp;#9632;&lt;/span&gt;&amp;nbsp;&amp;nbsp;Password reset&lt;/p&gt;
+
+            &lt;h1 class=&quot;h1 ink&quot; style=&quot;margin:0 0 20px;font-family:&#x27;Instrument Serif&#x27;,Georgia,&#x27;Times New Roman&#x27;,serif;font-weight:400;font-size:34px;line-height:1.15;letter-spacing:-.01em;color:#161616&quot;&gt;Choose a new password.&lt;/h1&gt;
+
+            &lt;p class=&quot;soft&quot; style=&quot;margin:0 0 30px;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:16px;line-height:1.65;color:#52525a&quot;&gt;Someone asked to reset the password for &lt;span class=&quot;ink&quot; style=&quot;color:#161616&quot;&gt;lerryleer@gmail.com&lt;/span&gt;. If that was you, use the button below. It works once.&lt;/p&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:0 34px&quot;&gt;
+            &lt;table role=&quot;presentation&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;btn&quot; style=&quot;background-color:#161616&quot;&gt;
+              &lt;tr&gt;
+                &lt;td style=&quot;padding:16px 28px;mso-line-height-rule:exactly&quot;&gt;
+                  &lt;a href=&quot;https://cms.bulktube.pro/reset-password?token=Kq7Wm3pR8tZb&quot; class=&quot;btn-text&quot; style=&quot;display:inline-block;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#fafaf7;line-height:16px&quot;&gt;Choose a new password&lt;/a&gt;
+                &lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:28px 34px 0&quot;&gt;
+            &lt;p class=&quot;faint&quot; style=&quot;margin:0 0 10px;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:13px;line-height:1.5;color:#a3a39b&quot;&gt;Nothing to click? Paste this into your browser:&lt;/p&gt;
+            &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;code&quot; style=&quot;background-color:#f0f0ea;border:1px solid #d9d9d2&quot;&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;code&quot; style=&quot;padding:13px 15px;background-color:#f0f0ea;word-break:break-all;-ms-word-break:break-all&quot;&gt;&lt;a href=&quot;https://cms.bulktube.pro/reset-password?token=Kq7Wm3pR8tZb&quot; style=&quot;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;color:#161616;text-decoration:underline&quot;&gt;https://cms.bulktube.pro/reset-password?token=Kq7Wm3pR8tZb&lt;/a&gt;&lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:30px 34px 38px&quot;&gt;
+            &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot;&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;rule-strong ink&quot; width=&quot;42%&quot; style=&quot;border-top:1px solid #161616;padding:13px 0 11px;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#161616;vertical-align:top&quot;&gt;Works&lt;/td&gt;
+                &lt;td class=&quot;rule-strong soft&quot; style=&quot;border-top:1px solid #161616;padding:13px 0 11px;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:14px;line-height:1.5;color:#52525a;vertical-align:top&quot;&gt;Once &amp;mdash; then the link is dead&lt;/td&gt;
+              &lt;/tr&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;rule ink&quot; style=&quot;border-top:1px solid #d9d9d2;padding:11px 0;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#161616;vertical-align:top&quot;&gt;Expires&lt;/td&gt;
+                &lt;td class=&quot;soft&quot; style=&quot;border-top:1px solid #d9d9d2;padding:11px 0;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:14px;line-height:1.5;color:#52525a;vertical-align:top&quot;&gt;30 minutes from now&lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+
+            &lt;p class=&quot;soft&quot; style=&quot;margin:28px 0 0;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:14px;line-height:1.65;color:#52525a&quot;&gt;If you did not ask for this, ignore this email. Nothing has changed, and the password you use today still works.&lt;/p&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+      &lt;/table&gt;
+
+      &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; style=&quot;width:100%;max-width:600px&quot;&gt;
+        &lt;tr&gt;
+          &lt;td class=&quot;faint&quot; style=&quot;padding:16px 2px 0;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.6;letter-spacing:.08em;color:#a3a39b&quot;&gt;Sent by Apex CMS at cms.bulktube.pro &amp;mdash; nothing else left the server.&lt;/td&gt;
+        &lt;/tr&gt;
+      &lt;/table&gt;
+
+    &lt;/td&gt;
+  &lt;/tr&gt;
+&lt;/table&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+" style="width:600px;height:880px;border:0;display:block;transform:scale(0.52);transform-origin:0 0"></iframe>
+    </div>
+  </figure>
+  <figure style="margin:0">
+    <figcaption style="font:11px/1.6 ui-monospace,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#52525a;padding:0 0 8px">Klien terang<br><span style="color:#a3a39b;letter-spacing:.1em">600px · hanya gaya inline</span></figcaption>
+    <div style="width:312px;height:458px;overflow:hidden;border:1px solid #d9d9d2;background:#fff">
+      <iframe title="Klien terang" scrolling="no" srcdoc="&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width,initial-scale=1&quot;&gt;
+&lt;meta name=&quot;color-scheme&quot; content=&quot;only light&quot;&gt;
+&lt;meta name=&quot;supported-color-schemes&quot; content=&quot;only light&quot;&gt;
+&lt;title&gt;Reset your password&lt;/title&gt;
+&lt;style&gt;
+  /* Progressive enhancement only: the document is complete without this block. */
+  a { text-decoration: none; }
+  .btn a:hover { text-decoration: underline; }
+  @media (max-width: 620px) {
+    .pad { padding-left: 22px !important; padding-right: 22px !important; }
+    .h1  { font-size: 26px !important; }
+    .card { width: 100% !important; }
+  }
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body class=&quot;bg&quot; style=&quot;margin:0;padding:0;background-color:#f0f0ea;color:#161616&quot;&gt;
+&lt;div style=&quot;display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden&quot;&gt;A single-use link to choose a new password. It expires in 30 minutes.&lt;/div&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;bg&quot; style=&quot;background-color:#f0f0ea&quot;&gt;
+  &lt;tr&gt;
+    &lt;td align=&quot;center&quot; style=&quot;padding:34px 12px 30px&quot;&gt;
+      &lt;!-- Fluid by attribute, capped by max-width: a fixed width=&quot;600&quot; would set
+           a minimum that phone clients cannot shrink and would overflow them. --&gt;
+      &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;card&quot; style=&quot;width:100%;max-width:600px;background-color:#fafaf7;border:1px solid #161616&quot;&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:18px 34px;border-bottom:1px solid #d9d9d2&quot;&gt;
+            &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot;&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;ink&quot; style=&quot;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#161616&quot;&gt;Apex CMS&lt;/td&gt;
+                &lt;td align=&quot;right&quot; class=&quot;faint&quot; style=&quot;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#a3a39b&quot;&gt;Content Studio&lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:36px 34px 0&quot;&gt;
+            &lt;p class=&quot;soft&quot; style=&quot;margin:0 0 16px;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#52525a;mso-line-height-rule:exactly;line-height:16px&quot;&gt;&lt;span class=&quot;accent&quot; style=&quot;color:#d92c1f&quot;&gt;&amp;#9632;&lt;/span&gt;&amp;nbsp;&amp;nbsp;Password reset&lt;/p&gt;
+
+            &lt;h1 class=&quot;h1 ink&quot; style=&quot;margin:0 0 20px;font-family:&#x27;Instrument Serif&#x27;,Georgia,&#x27;Times New Roman&#x27;,serif;font-weight:400;font-size:34px;line-height:1.15;letter-spacing:-.01em;color:#161616&quot;&gt;Choose a new password.&lt;/h1&gt;
+
+            &lt;p class=&quot;soft&quot; style=&quot;margin:0 0 30px;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:16px;line-height:1.65;color:#52525a&quot;&gt;Someone asked to reset the password for &lt;span class=&quot;ink&quot; style=&quot;color:#161616&quot;&gt;lerryleer@gmail.com&lt;/span&gt;. If that was you, use the button below. It works once.&lt;/p&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:0 34px&quot;&gt;
+            &lt;table role=&quot;presentation&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;btn&quot; style=&quot;background-color:#161616&quot;&gt;
+              &lt;tr&gt;
+                &lt;td style=&quot;padding:16px 28px;mso-line-height-rule:exactly&quot;&gt;
+                  &lt;a href=&quot;https://cms.bulktube.pro/reset-password?token=Kq7Wm3pR8tZb&quot; class=&quot;btn-text&quot; style=&quot;display:inline-block;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#fafaf7;line-height:16px&quot;&gt;Choose a new password&lt;/a&gt;
+                &lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:28px 34px 0&quot;&gt;
+            &lt;p class=&quot;faint&quot; style=&quot;margin:0 0 10px;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:13px;line-height:1.5;color:#a3a39b&quot;&gt;Nothing to click? Paste this into your browser:&lt;/p&gt;
+            &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;code&quot; style=&quot;background-color:#f0f0ea;border:1px solid #d9d9d2&quot;&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;code&quot; style=&quot;padding:13px 15px;background-color:#f0f0ea;word-break:break-all;-ms-word-break:break-all&quot;&gt;&lt;a href=&quot;https://cms.bulktube.pro/reset-password?token=Kq7Wm3pR8tZb&quot; style=&quot;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;color:#161616;text-decoration:underline&quot;&gt;https://cms.bulktube.pro/reset-password?token=Kq7Wm3pR8tZb&lt;/a&gt;&lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:30px 34px 38px&quot;&gt;
+            &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot;&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;rule-strong ink&quot; width=&quot;42%&quot; style=&quot;border-top:1px solid #161616;padding:13px 0 11px;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#161616;vertical-align:top&quot;&gt;Works&lt;/td&gt;
+                &lt;td class=&quot;rule-strong soft&quot; style=&quot;border-top:1px solid #161616;padding:13px 0 11px;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:14px;line-height:1.5;color:#52525a;vertical-align:top&quot;&gt;Once &amp;mdash; then the link is dead&lt;/td&gt;
+              &lt;/tr&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;rule ink&quot; style=&quot;border-top:1px solid #d9d9d2;padding:11px 0;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#161616;vertical-align:top&quot;&gt;Expires&lt;/td&gt;
+                &lt;td class=&quot;soft&quot; style=&quot;border-top:1px solid #d9d9d2;padding:11px 0;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:14px;line-height:1.5;color:#52525a;vertical-align:top&quot;&gt;30 minutes from now&lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+
+            &lt;p class=&quot;soft&quot; style=&quot;margin:28px 0 0;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:14px;line-height:1.65;color:#52525a&quot;&gt;If you did not ask for this, ignore this email. Nothing has changed, and the password you use today still works.&lt;/p&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+      &lt;/table&gt;
+
+      &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; style=&quot;width:100%;max-width:600px&quot;&gt;
+        &lt;tr&gt;
+          &lt;td class=&quot;faint&quot; style=&quot;padding:16px 2px 0;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.6;letter-spacing:.08em;color:#a3a39b&quot;&gt;Sent by Apex CMS at cms.bulktube.pro &amp;mdash; nothing else left the server.&lt;/td&gt;
+        &lt;/tr&gt;
+      &lt;/table&gt;
+
+    &lt;/td&gt;
+  &lt;/tr&gt;
+&lt;/table&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+" style="width:600px;height:880px;border:0;display:block;transform:scale(0.52);transform-origin:0 0"></iframe>
+    </div>
+  </figure>
+  <figure style="margin:0">
+    <figcaption style="font:11px/1.6 ui-monospace,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#52525a;padding:0 0 8px">Ponsel<br><span style="color:#a3a39b;letter-spacing:.1em">390px · breakpoint aktif</span></figcaption>
+    <div style="width:203px;height:458px;overflow:hidden;border:1px solid #d9d9d2;background:#fff">
+      <iframe title="Ponsel" scrolling="no" srcdoc="&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width,initial-scale=1&quot;&gt;
+&lt;meta name=&quot;color-scheme&quot; content=&quot;only light&quot;&gt;
+&lt;meta name=&quot;supported-color-schemes&quot; content=&quot;only light&quot;&gt;
+&lt;title&gt;Reset your password&lt;/title&gt;
+&lt;style&gt;
+  /* Progressive enhancement only: the document is complete without this block. */
+  a { text-decoration: none; }
+  .btn a:hover { text-decoration: underline; }
+  @media all {
+    .pad { padding-left: 22px !important; padding-right: 22px !important; }
+    .h1  { font-size: 26px !important; }
+    .card { width: 100% !important; }
+  }
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body class=&quot;bg&quot; style=&quot;margin:0;padding:0;background-color:#f0f0ea;color:#161616&quot;&gt;
+&lt;div style=&quot;display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden&quot;&gt;A single-use link to choose a new password. It expires in 30 minutes.&lt;/div&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;bg&quot; style=&quot;background-color:#f0f0ea&quot;&gt;
+  &lt;tr&gt;
+    &lt;td align=&quot;center&quot; style=&quot;padding:34px 12px 30px&quot;&gt;
+      &lt;!-- Fluid by attribute, capped by max-width: a fixed width=&quot;600&quot; would set
+           a minimum that phone clients cannot shrink and would overflow them. --&gt;
+      &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;card&quot; style=&quot;width:100%;max-width:600px;background-color:#fafaf7;border:1px solid #161616&quot;&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:18px 34px;border-bottom:1px solid #d9d9d2&quot;&gt;
+            &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot;&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;ink&quot; style=&quot;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#161616&quot;&gt;Apex CMS&lt;/td&gt;
+                &lt;td align=&quot;right&quot; class=&quot;faint&quot; style=&quot;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#a3a39b&quot;&gt;Content Studio&lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:36px 34px 0&quot;&gt;
+            &lt;p class=&quot;soft&quot; style=&quot;margin:0 0 16px;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#52525a;mso-line-height-rule:exactly;line-height:16px&quot;&gt;&lt;span class=&quot;accent&quot; style=&quot;color:#d92c1f&quot;&gt;&amp;#9632;&lt;/span&gt;&amp;nbsp;&amp;nbsp;Password reset&lt;/p&gt;
+
+            &lt;h1 class=&quot;h1 ink&quot; style=&quot;margin:0 0 20px;font-family:&#x27;Instrument Serif&#x27;,Georgia,&#x27;Times New Roman&#x27;,serif;font-weight:400;font-size:34px;line-height:1.15;letter-spacing:-.01em;color:#161616&quot;&gt;Choose a new password.&lt;/h1&gt;
+
+            &lt;p class=&quot;soft&quot; style=&quot;margin:0 0 30px;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:16px;line-height:1.65;color:#52525a&quot;&gt;Someone asked to reset the password for &lt;span class=&quot;ink&quot; style=&quot;color:#161616&quot;&gt;lerryleer@gmail.com&lt;/span&gt;. If that was you, use the button below. It works once.&lt;/p&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:0 34px&quot;&gt;
+            &lt;table role=&quot;presentation&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;btn&quot; style=&quot;background-color:#161616&quot;&gt;
+              &lt;tr&gt;
+                &lt;td style=&quot;padding:16px 28px;mso-line-height-rule:exactly&quot;&gt;
+                  &lt;a href=&quot;https://cms.bulktube.pro/reset-password?token=Kq7Wm3pR8tZb&quot; class=&quot;btn-text&quot; style=&quot;display:inline-block;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#fafaf7;line-height:16px&quot;&gt;Choose a new password&lt;/a&gt;
+                &lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:28px 34px 0&quot;&gt;
+            &lt;p class=&quot;faint&quot; style=&quot;margin:0 0 10px;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:13px;line-height:1.5;color:#a3a39b&quot;&gt;Nothing to click? Paste this into your browser:&lt;/p&gt;
+            &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; class=&quot;code&quot; style=&quot;background-color:#f0f0ea;border:1px solid #d9d9d2&quot;&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;code&quot; style=&quot;padding:13px 15px;background-color:#f0f0ea;word-break:break-all;-ms-word-break:break-all&quot;&gt;&lt;a href=&quot;https://cms.bulktube.pro/reset-password?token=Kq7Wm3pR8tZb&quot; style=&quot;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;color:#161616;text-decoration:underline&quot;&gt;https://cms.bulktube.pro/reset-password?token=Kq7Wm3pR8tZb&lt;/a&gt;&lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+        &lt;tr&gt;
+          &lt;td class=&quot;pad&quot; style=&quot;padding:30px 34px 38px&quot;&gt;
+            &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot;&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;rule-strong ink&quot; width=&quot;42%&quot; style=&quot;border-top:1px solid #161616;padding:13px 0 11px;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#161616;vertical-align:top&quot;&gt;Works&lt;/td&gt;
+                &lt;td class=&quot;rule-strong soft&quot; style=&quot;border-top:1px solid #161616;padding:13px 0 11px;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:14px;line-height:1.5;color:#52525a;vertical-align:top&quot;&gt;Once &amp;mdash; then the link is dead&lt;/td&gt;
+              &lt;/tr&gt;
+              &lt;tr&gt;
+                &lt;td class=&quot;rule ink&quot; style=&quot;border-top:1px solid #d9d9d2;padding:11px 0;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#161616;vertical-align:top&quot;&gt;Expires&lt;/td&gt;
+                &lt;td class=&quot;soft&quot; style=&quot;border-top:1px solid #d9d9d2;padding:11px 0;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:14px;line-height:1.5;color:#52525a;vertical-align:top&quot;&gt;30 minutes from now&lt;/td&gt;
+              &lt;/tr&gt;
+            &lt;/table&gt;
+
+            &lt;p class=&quot;soft&quot; style=&quot;margin:28px 0 0;font-family:Georgia,&#x27;Times New Roman&#x27;,serif;font-size:14px;line-height:1.65;color:#52525a&quot;&gt;If you did not ask for this, ignore this email. Nothing has changed, and the password you use today still works.&lt;/p&gt;
+          &lt;/td&gt;
+        &lt;/tr&gt;
+
+      &lt;/table&gt;
+
+      &lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; border=&quot;0&quot; style=&quot;width:100%;max-width:600px&quot;&gt;
+        &lt;tr&gt;
+          &lt;td class=&quot;faint&quot; style=&quot;padding:16px 2px 0;font-family:&#x27;IBM Plex Mono&#x27;,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.6;letter-spacing:.08em;color:#a3a39b&quot;&gt;Sent by Apex CMS at cms.bulktube.pro &amp;mdash; nothing else left the server.&lt;/td&gt;
+        &lt;/tr&gt;
+      &lt;/table&gt;
+
+    &lt;/td&gt;
+  &lt;/tr&gt;
+&lt;/table&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+" style="width:390px;height:880px;border:0;display:block;transform:scale(0.52);transform-origin:0 0"></iframe>
+    </div>
+  </figure>
+  </div>
+</body>
+</html>

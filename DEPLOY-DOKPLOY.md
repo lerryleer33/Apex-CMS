@@ -119,6 +119,12 @@ Penjelasan yang paling penting:
 >
 > Tipe deployment **Application (Dockerfile)** tidak punya batasan ini — variabelnya langsung disuntikkan.
 
+**AI (Gemini / OpenRouter) tidak butuh env sama sekali.** Setelah deploy, buka studio sebagai Admin → **Settings → AI & Models**, pilih provider, tempel API key, pilih model, lalu **Uji koneksi**. Key tersimpan terenkripsi (AES-256-GCM, kunci diturunkan dari `JWT_SECRET`), jadi dump atau backup database tidak memuatnya. Konsekuensi yang disengaja: **merotasi `JWT_SECRET` membuat key tersimpan tidak terbaca** — studio akan mengatakannya (`unreadable`) dan meminta Anda memasukkannya lagi, sementara fitur AI sementara jatuh ke hasil rule-based, bukan gagal.
+
+Env `AI_PROVIDER` / `AI_MODEL` / `OPENROUTER_API_KEY` / `GEMINI_API_KEY` tetap ada sebagai **default tingkat deploy** — berguna kalau Anda ingin AI siap sebelum ada yang login, atau sebagai cadangan ketika key tersimpan dihapus. Konfigurasi yang tersimpan selalu menang atas env.
+
+> Jebakan ini tidak lagi bergantung pada ingatan: `go test ./...` menjalankan `cms-go/e2e/env_contract_test.go`, yang **gagal** begitu ada variabel di `.env.deploy.example` yang tidak terdaftar di blok `environment:` service `app`, atau yang didaftarkan dengan nilai literal sehingga tidak bisa ditimpa platform. Jadi kalau Anda menambah env baru: tambahkan key-nya di compose, jalankan `go test ./...` — dan tesnya akan berteriak kalau lupa. Pengecualian (mis. `PG*`, `PORT`, `DEV_HEADER_AUTH`) harus ditulis di peta `notForwarded` beserta alasannya.
+
 Alternatif tanpa `ADMIN_*`: pakai jalur bootstrap bawaan — **akun pertama yang mendaftar di database kosong otomatis jadi Admin**. Berguna kalau Anda lebih suka mengatur lewat UI.
 
 ## Langkah 6 — Port & healthcheck

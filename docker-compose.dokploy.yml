@@ -41,8 +41,10 @@ services:
       db:
         condition: service_healthy
     environment:
-      # Full DSN form — wins over the individual PG* variables.
-      DATABASE_URL: postgres://cms:${POSTGRES_PASSWORD:-cms_dev_password}@db:5432/cms?sslmode=disable
+      # Full DSN form — wins over the individual PG* variables. It defaults to the
+      # db service below, but an operator can point it anywhere (a managed Postgres,
+      # say) by setting DATABASE_URL in the platform.
+      DATABASE_URL: "${DATABASE_URL:-postgres://cms:${POSTGRES_PASSWORD:-cms_dev_password}@db:5432/cms?sslmode=disable}"
       # Required in production: without it every restart invalidates all tokens.
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET, e.g. openssl rand -hex 32}
       UPLOAD_DIR: /app/uploads
@@ -59,7 +61,6 @@ services:
       S3_PATH_STYLE: ${S3_PATH_STYLE:-}
       S3_CREATE_BUCKET: ${S3_CREATE_BUCKET:-}
       S3_PREFIX: ${S3_PREFIX:-}
-      # 0 keeps the well-known demo logins out of a public deployment.
       # Transactional email. Password-reset links are emailed through Resend when
       # RESEND_API_KEY is set; otherwise they are written to the server log. MAIL_FROM
       # must be a sender on a domain verified with Resend ("Studio <cms@domain>"):
@@ -71,7 +72,16 @@ services:
       RESEND_API_BASE: ${RESEND_API_BASE:-}
       # Absolute base URL this CMS is served from (emails, sitemaps).
       APP_URL: ${APP_URL:-}
-      # Enables the AI refinement endpoints when set.
+      # AI provider defaults. The studio's Settings -> AI & Models screen stores
+      # the same choices in the database and takes precedence, so these exist for
+      # a provider configured before anyone signs in — or as the fallback after a
+      # stored key is removed.
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_MODEL: ${AI_MODEL:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # API hosts; empty means the real provider endpoints.
+      OPENROUTER_API_BASE: ${OPENROUTER_API_BASE:-}
+      GEMINI_API_BASE: ${GEMINI_API_BASE:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Retention for trashed items and per-item revisions.
       TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-}
@@ -81,6 +91,7 @@ services:
       INTROSPECT_TIMEOUT_SECONDS: ${INTROSPECT_TIMEOUT_SECONDS:-}
       INTROSPECT_MAX_BUNDLES: ${INTROSPECT_MAX_BUNDLES:-}
       INTROSPECT_ALLOW_PRIVATE: ${INTROSPECT_ALLOW_PRIVATE:-}
+      # 0 keeps the well-known demo logins out of a public deployment.
       SEED_DEMO_USERS: ${SEED_DEMO_USERS:-0}
       # Optional owner account, created only when the users table has no entry
       # with this email — an existing password is never overwritten.

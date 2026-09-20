@@ -152,6 +152,19 @@ func main() {
 		}
 	}
 
+	// Settings: what an operator chose in the studio, as opposed to what the
+	// deployment's environment was built with. Admin-only throughout — these
+	// routes read or write a billable provider credential, even though the
+	// credential itself never travels back out.
+	settings := api.Group("/settings")
+	{
+		settings.GET("/ai", middleware.RequireRole(middleware.RoleAdmin), deps.AISettingsGet)
+		settings.PUT("/ai", middleware.RequireRole(middleware.RoleAdmin), deps.AISettingsUpdate)
+		settings.DELETE("/ai", middleware.RequireRole(middleware.RoleAdmin), deps.AISettingsDelete)
+		settings.POST("/ai/test", middleware.RequireRole(middleware.RoleAdmin), deps.AISettingsTest)
+		settings.GET("/ai/models", middleware.RequireRole(middleware.RoleAdmin), deps.AISettingsModels)
+	}
+
 	// Schema import: scans a deployed frontend and proposes a schema. Admin
 	// only, and read-only — applying a proposal goes through POST /collections
 	// so schema mutation has a single code path.

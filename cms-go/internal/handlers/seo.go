@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/ai"
 	"moderncms/internal/store"
 )
 
@@ -87,8 +87,8 @@ func (d *Deps) SEOOptimize(c *gin.Context) {
 		return
 	}
 
-	apiKey := os.Getenv("GEMINI_API_KEY")
-	if apiKey == "" {
+	cfg := d.aiConfig(c.Request.Context())
+	if !cfg.Ready() {
 		ok(c, seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword), gin.H{"source": "smart_fallback"})
 		return
 	}
@@ -98,9 +98,9 @@ Return ONLY valid JSON: {"metaTitle":"50-60 chars","metaDescription":"120-155 ch
 		body.Title, orDefault(body.Excerpt, "None"), orDefault(body.Category, "General"),
 		orDefault(body.FocusKeyword, "Auto-detect"), truncateStr(body.Content, 1500))
 
-	jsonStr, err := geminiGenerate(apiKey, prompt)
+	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
-		fail(c, http.StatusInternalServerError, "Failed to generate AI SEO metadata")
+		fail(c, http.StatusInternalServerError, "Failed to generate AI SEO metadata: "+err.Error())
 		return
 	}
 	var parsed map[string]interface{}
@@ -116,7 +116,7 @@ Return ONLY valid JSON: {"metaTitle":"50-60 chars","metaDescription":"120-155 ch
 		"schemaType":      orDefault(str(parsed["schemaType"]), "Article"),
 		"schemaJsonLd":    parsed["schemaJsonLd"],
 		"suggestions":     parsed["recommendations"],
-	}, gin.H{"source": "gemini_ai"})
+	}, gin.H{"source": cfg.Provider})
 }
 
 // GenerateContent mirrors POST /api/ai/generate-content.
@@ -142,8 +142,8 @@ func (d *Deps) GenerateContent(c *gin.Context) {
 	}
 	cleanTitle := strings.TrimSpace(body.Title)
 
-	apiKey := os.Getenv("GEMINI_API_KEY")
-	if apiKey == "" {
+	cfg := d.aiConfig(c.Request.Context())
+	if !cfg.Ready() {
 		c.JSON(http.StatusOK, contentFallback(cleanTitle, body.Type))
 		return
 	}
@@ -153,7 +153,7 @@ Return ONLY valid JSON: {"content":"markdown ~500 words","excerpt":"110-160 char
 		cleanTitle, orDefault(body.CollectionSlug, "articles"), orDefault(body.Tone, "engaging"),
 		orDefault(body.FocusKeyword, "Auto-detect"))
 
-	jsonStr, err := geminiGenerate(apiKey, prompt)
+	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
 		fallback := contentFallback(cleanTitle, body.Type)
 		fallback["source"] = "fallback_on_error"
@@ -185,7 +185,7 @@ Return ONLY valid JSON: {"content":"markdown ~500 words","excerpt":"110-160 char
 			"readTime":     parsed["estimatedReadTime"],
 			"keyTakeaways": parsed["keyTakeaways"],
 		},
-	}, gin.H{"source": "gemini_ai"})
+	}, gin.H{"source": cfg.Provider})
 }
 
 func seoFallback(title, content, excerpt, keyword string) gin.H {

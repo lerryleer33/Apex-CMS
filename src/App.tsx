@@ -24,6 +24,7 @@ import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from '
 import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
 import { TrashView } from './components/TrashView';
+import { AiSettings } from './components/AiSettings';
 
 /**
  * Router map:
@@ -576,6 +577,10 @@ export default function App() {
 
         {activeTab === 'users' && (
           <UsersManager />
+        )}
+
+        {activeTab === 'settings' && (
+          <AiSettings />
         )}
  </>
  )}

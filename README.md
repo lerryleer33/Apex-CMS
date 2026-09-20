@@ -45,7 +45,7 @@ A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 
 
 ### Platform
 - **RBAC** — Admin / Editor / Viewer roles enforced on both client and server
-- **AI assistance** — Gemini-powered SEO metadata, content drafting, and media alt-text, plus optional refinement of imported schemas (names, descriptions, field types) that can never invent or drop a field; every AI feature falls back to a rule-based generator when no API key is configured
+- **AI assistance** — SEO metadata, content drafting, and media alt-text from **Gemini or OpenRouter**, plus optional refinement of imported schemas (names, descriptions, field types) that can never invent or drop a field. The provider, model and API key are set in **Settings → AI & Models** in the studio — no redeployment — and the key is stored encrypted; every AI feature falls back to a rule-based generator when no provider is configured
 - **Single binary deployment** — the Go server serves the built SPA and the full API from one process
 
 ---
@@ -83,7 +83,7 @@ All data lives in **PostgreSQL** (`cms-go/internal/store`): the schema is create
 | Frontend | React 19, TypeScript (zero `any`), Vite 6, Tailwind CSS 4 |
 | Animation | Motion (Framer Motion) |
 | Icons | lucide-react |
-| AI | Google Gemini (`GEMINI_API_KEY`, optional) |
+| AI | Google Gemini or OpenRouter — chosen in Settings → AI & Models, with `AI_PROVIDER`/`GEMINI_API_KEY`/`OPENROUTER_API_KEY` as deploy-time defaults (all optional) |
 
 ---
 
@@ -128,11 +128,27 @@ Schema + seed data are applied automatically on first start.
 
 ### 4. Optional: enable AI features
 
+The intended path is the studio: sign in as an Admin, open **Settings → AI & Models**, pick a
+provider (Gemini or OpenRouter), paste a key, choose a model, and press **Test connection**. Nothing
+is redeployed and nothing is added to the environment.
+
 ```bash
-export GEMINI_API_KEY="your-key"
+# Or set a deploy-time default, e.g. to have AI ready before the first sign-in:
+export AI_PROVIDER="openrouter"
+export OPENROUTER_API_KEY="sk-or-v1-…"
+export AI_MODEL="openai/gpt-4o-mini"   # optional; each provider has a default
 ```
 
-Without a key, all AI endpoints return deterministic rule-based results instead of erroring.
+Without either, all AI endpoints return deterministic rule-based results instead of erroring.
+
+| Where | Wins when | Stored as |
+|---|---|---|
+| Settings → AI & Models | always, while usable | the key sealed with AES-256-GCM, under a key derived from `JWT_SECRET` |
+| `AI_PROVIDER` + `OPENROUTER_API_KEY` / `GEMINI_API_KEY` | nothing stored, or the stored key cannot be decrypted | plain environment variables |
+
+Rotating `JWT_SECRET` therefore makes a stored key unreadable by design: the studio reports
+`unreadable`, the deployment falls back to its environment, and the key is entered again. A key never
+travels back out of the server — the API reports only that one is set, plus its last four characters.
 
 ---
 
@@ -186,6 +202,11 @@ Base URL: `http://localhost:3000/api`
 | POST | `/media/ai-alt-text` | Editor+ | Generate alt text (AI or rule-based) |
 | GET | `/seo/sitemap.xml` | — | Sitemap of published, indexable items |
 | GET | `/seo/robots.txt` | — | robots.txt with sitemap pointer |
+| GET | `/settings/ai` | Admin | Which provider, model and source (database/environment/none) is in effect, plus the provider catalogue. Reports only whether a key is set, never the key |
+| PUT | `/settings/ai` | Admin | Store provider, model and API key (`{ provider, model, apiKey }`); an omitted key keeps the stored one for the same provider |
+| DELETE | `/settings/ai` | Admin | Forget the stored configuration and fall back to the environment |
+| POST | `/settings/ai/test` | Admin | Test a draft or the live configuration against the provider (a tiny JSON probe) |
+| GET | `/settings/ai/models` | Admin | Live model catalogue for a provider, with built-in suggestions as the fallback |
 | POST | `/ai/seo-optimize` | Editor+ | Generate SEO metadata for content |
 | POST | `/ai/generate-content` | Editor+ | Generate article draft/summary/SEO |
 | POST | `/introspect/scan` | Admin | Scan a deployed frontend URL and propose a schema (`{ url, useAi? }`) — read-only, creates nothing |
@@ -241,6 +262,8 @@ With no `RESEND_API_KEY` the link is written to the **server log** instead, wher
 # docker logs <container> | grep password-reset
 # [password-reset] link for you@example.com (single use, valid 30m0s): http://…/reset-password?token=…
 ```
+
+The email itself is a designed document rather than a styled paragraph: the studio's editorial palette on a paper card, a serif headline, monospace labels, a table-based ink button and the single red accent used as a marker. It is layout-table based and inline-styled so it survives Outlook and Gmail, carries its own dark-mode palette (`prefers-color-scheme`, which resolves to the studio's `ink paper, paper ink` tokens), flexes down to a 390px phone without overflowing, and is entirely self-contained — no images, no tracking pixel, no external CSS, so the reset link is the only thing that leaves the server. `cms-go/internal/handlers/reset_email_test.go` pins that design (including escaping the link and the recipient address, both of which are attacker-influenceable) and suite 16 re-checks it through the payload Resend actually received.
 
 The log is also the fallback when the provider rejects a message, so a Resend outage can never lock the owner out: the reason is logged and the link still lands somewhere reachable. `MAIL_FROM` defaults to Resend's shared testing sender (`onboarding@resend.dev`), which only delivers to the address that owns the API key — set a verified domain before going live. `RESEND_API_BASE` overrides the API host, which is how the end-to-end suite points the client at a local stand-in.
 
@@ -397,7 +420,8 @@ Relative URLs (e.g. `/api/webhooks/mock-receiver`) are resolved against the serv
 
 All AI endpoints follow the same contract:
 
-- **With `GEMINI_API_KEY`** — content is sent to Gemini with a strict JSON response schema
+- **With a provider configured** (studio, or a deploy-time default) — content is sent to Gemini or
+  OpenRouter, whichever is in effect, with a strict JSON response schema
 - **Without the key** — a deterministic rule-based generator produces sensible metadata/drafts, tagged `source: "smart_fallback"`
 - **On API failure** — graceful fallback, tagged `source: "fallback_on_error"`, so editorial work is never blocked
 
@@ -440,6 +464,7 @@ All AI endpoints follow the same contract:
 │           ├── ratelimits.go      #   API key management + simulator
 │           ├── media.go           #   DAM
 │           ├── seo.go             #   sitemap, robots, AI endpoints
+│           ├── ai_settings.go     #   provider/model/key resolution + settings API
 │           └── util.go            #   merge/coerce/projection helpers
 ├── src/                           # React frontend
 │   ├── App.tsx                    # Shell, view routing, data orchestration
@@ -460,7 +485,11 @@ All AI endpoints follow the same contract:
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `GEMINI_API_KEY` | No | Enables Gemini-powered AI endpoints; rule-based fallbacks used otherwise |
+| `AI_PROVIDER` | No | Deploy-time default provider: `gemini` or `openrouter`. Empty infers it from whichever key is set |
+| `AI_MODEL` | No | Deploy-time default model id |
+| `GEMINI_API_KEY` | No | Gemini key; the value stored in the studio wins over it |
+| `OPENROUTER_API_KEY` | No | OpenRouter key; the value stored in the studio wins over it |
+| `OPENROUTER_API_BASE`, `GEMINI_API_BASE` | No | Override the provider API hosts (proxies, the e2e suite's stand-ins) |
 | `APP_URL` | No | Public base URL used in `sitemap.xml` / `robots.txt`; derived from the request host if unset |
 | `PGHOST` | No | PostgreSQL host (default `localhost`) |
 | `PGPORT` | No | PostgreSQL port (default `5432`) |
@@ -478,7 +507,7 @@ This project is a feature-rich boilerplate, not yet a hardened production system
 - **No pagination cap or query cost limits** on list endpoints.
 - **One deployment, one tenant.** There is no workspace or organisation boundary; every account sees every collection it has the role for.
 
-Coverage today: `go test ./...` for the scanner, storage, auth middleware, the reset-token primitives and the Resend client, plus 16 end-to-end suites (`cms-go/e2e/run.sh`) covering auth/RBAC, content, webhooks, rate limits, media (local + S3), SEO/AI, scheduling, versioning, trash, schema import, SPA persistence, introspection, password reset and email delivery through a stand-in Resend endpoint.
+Coverage today: `go test ./...` for the scanner, storage, auth middleware, the reset-token primitives, the Resend client and the deploy env contract (every variable promised in `.env.deploy.example` must be forwarded by `docker-compose.dokploy.yml`, because compose only passes the names its `environment:` block lists), plus 17 end-to-end suites (`cms-go/e2e/run.sh`) covering auth/RBAC, content, webhooks, rate limits, media (local + S3), SEO/AI, scheduling, versioning, trash, schema import, SPA persistence, introspection, password reset, email delivery through a stand-in Resend endpoint, and AI provider settings against stand-ins for both providers.
 
 Contributions welcome — pick an item above or open an issue with your own idea.
 

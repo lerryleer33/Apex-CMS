@@ -4,7 +4,7 @@ import { useAuth, PRESET_USERS } from '../context/AuthContext';
 import { UserRole } from '../types';
 import { ThemeToggle } from './ThemeToggle';
 
-export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview' | 'trash' | 'users';
+export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview' | 'trash' | 'users' | 'settings';
 
 interface NavbarProps {
  activeTab: ActiveTab;
@@ -30,7 +30,10 @@ const TABS: { key: ActiveTab; label: string }[] = [
  { key: 'webhooks', label: 'Webhooks' },  { key: 'preview', label: 'Preview' },
   { key: 'trash', label: 'Trash' },
   // Admin-only; filtered out of the tab bar for everyone else below.
-  { key: 'users', label: 'Users' }
+  { key: 'users', label: 'Users' },
+  // Provider, model and API key for every AI feature. Admin-only because the
+  // screen manages a billable credential.
+  { key: 'settings', label: 'Settings' }
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -260,7 +263,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
  {/* Row 2: index-style tabs */}
  <nav className="flex items-center gap-5 overflow-x-auto scrollbar-none border-t border-rule">
-        {TABS.filter((tab) => tab.key !== 'users' || permissions.canManageCollections).map((tab) => {
+        {TABS.filter((tab) => (tab.key !== 'users' && tab.key !== 'settings') || permissions.canManageCollections).map((tab) => {
           const count = countFor(tab.key);
  const isActive = activeTab === tab.key;
  return (

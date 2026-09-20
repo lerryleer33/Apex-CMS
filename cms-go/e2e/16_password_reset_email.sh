@@ -130,6 +130,21 @@ assert_contains "the subject says what it is" "$SENT" "Reset your CMS password"
 assert_contains "the text carries the reset link" "$SENT" "/reset-password?token="
 assert_contains "the HTML carries the same link" "$SENT" "Choose a new password"
 
+# The HTML is a designed document, not a styled <p>. Asserted on the decoded body:
+# Go's JSON encoder escapes < and > as \u003c/\u003e, so the raw payload would
+# never contain a literal tag and these checks would be false negatives.
+HTML_BODY=$(printf '%s' "$SENT" | jq -r '.messages[0].html')
+
+assert_contains "the HTML is a complete document"        "$HTML_BODY" "<!DOCTYPE html>"
+assert_contains "and closes as one"                      "$HTML_BODY" "</html>"
+assert_contains "and carries its own dark palette"       "$HTML_BODY" "prefers-color-scheme: dark"
+assert_contains "the button is an ink fill, not a link"  "$HTML_BODY" "background-color:#161616"
+assert_contains "the card is capped, not fixed width"    "$HTML_BODY" "width:100%;max-width:600px"
+assert_eq "no fixed width attribute can overflow a phone" \
+  "$(printf '%s' "$HTML_BODY" | grep -c 'width="600"' || true)" "0"
+assert_contains "the footer names the deployment"        "$HTML_BODY" "Sent by Apex CMS at localhost"
+assert_contains "the text part keeps the same headline"  "$SENT" "CHOOSE A NEW PASSWORD"
+
 TOKEN=$(printf '%s' "$SENT" | jq -r '.messages[0].text' | grep -o 'token=[A-Za-z0-9_-]*' | head -1 | cut -d= -f2)
 assert_ne "the emailed link carries a token" "$TOKEN" ""
 

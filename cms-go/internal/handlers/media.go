@@ -1,19 +1,17 @@
 package handlers
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/ai"
 	"moderncms/internal/middleware"
 	"moderncms/internal/store"
 )
@@ -290,8 +288,8 @@ func (d *Deps) AIAltText(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 
-	apiKey := os.Getenv("GEMINI_API_KEY")
-	if apiKey == "" {
+	cfg := d.aiConfig(c.Request.Context())
+	if !cfg.Ready() {
 		ok(c, ruleBasedAlt(body.Filename, body.Title), gin.H{"source": "smart_fallback"})
 		return
 	}
@@ -300,7 +298,7 @@ func (d *Deps) AIAltText(c *gin.Context) {
 Return ONLY valid JSON: {"altText":"...","caption":"...","suggestedTags":["..."],"seoAdvice":"..."}`,
 		body.Filename, body.Title, body.Context)
 
-	jsonStr, err := geminiGenerate(apiKey, prompt)
+	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
 		ok(c, ruleBasedAlt(body.Filename, body.Title), gin.H{"source": "error_fallback"})
 		return
@@ -315,7 +313,7 @@ Return ONLY valid JSON: {"altText":"...","caption":"...","suggestedTags":["..."]
 		"caption":       str(parsed["caption"]),
 		"suggestedTags": parsed["suggestedTags"],
 		"seoAdvice":     orDefault(str(parsed["seoAdvice"]), "Use WebP and descriptive alt attributes."),
-	}, gin.H{"source": "gemini-3.8-flash"})
+	}, gin.H{"source": cfg.Provider})
 }
 
 func ruleBasedAlt(filename, title string) gin.H {
@@ -341,50 +339,6 @@ func ruleBasedAlt(filename, title string) gin.H {
 		"suggestedTags": kept,
 		"seoAdvice":     "Ensure alt-text remains descriptive and under 125 characters.",
 	}
-}
-
-// geminiGenerate calls the Gemini API and returns the JSON string response.
-func geminiGenerate(apiKey, prompt string) (string, error) {
-	reqBody := map[string]interface{}{
-		"contents": []map[string]interface{}{
-			{"parts": []map[string]interface{}{{"text": prompt}}},
-		},
-		"generationConfig": map[string]interface{}{"responseMimeType": "application/json"},
-	}
-	raw, _ := json.Marshal(reqBody)
-	req, err := http.NewRequest(http.MethodPost,
-		"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="+apiKey,
-		bytes.NewReader(raw))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	var parsed struct {
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-	}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", err
-	}
-	if len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
-		return "", fmt.Errorf("empty Gemini response")
-	}
-	return parsed.Candidates[0].Content.Parts[0].Text, nil
 }
 
 func requireWrite(c *gin.Context) bool {

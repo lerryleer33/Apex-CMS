@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/auth"
-	"moderncms/internal/mail"
 	"moderncms/internal/middleware"
 	"moderncms/internal/store"
 )
@@ -322,29 +321,6 @@ func resetIssuedMessage(delivery string, minutes int) string {
 		return fmt.Sprintf("If that email has an account, a single-use reset link is on its way to it. It expires in %d minutes.", minutes)
 	}
 	return fmt.Sprintf("If that email has an account, a single-use reset link has been issued. It is written to the server log and expires in %d minutes.", minutes)
-}
-
-// passwordResetMessage is the email itself: the link, its lifetime, and a line
-// telling the recipient what to do if they did not ask for it.
-func passwordResetMessage(to, link string, minutes int) mail.Message {
-	return mail.Message{
-		To:      to,
-		Subject: "Reset your CMS password",
-		Text: fmt.Sprintf(
-			"Someone asked to reset the password for this address.\n\n"+
-				"Choose a new password: %s\n\n"+
-				"The link works once and expires in %d minutes. If you did not ask for it, ignore this email — nothing has changed.",
-			link, minutes),
-		HTML: fmt.Sprintf(
-			`<div style="font-family:Georgia,'Times New Roman',serif;font-size:16px;line-height:1.6;color:#111">`+
-				`<h1 style="font-size:22px;margin:0 0 16px">Reset your password</h1>`+
-				`<p style="margin:0 0 16px">Someone asked to reset the password for this address.</p>`+
-				`<p style="margin:0 0 16px"><a href="%s" style="color:#111">Choose a new password</a> — or paste this into your browser:<br><code>%s</code></p>`+
-				`<p style="margin:0 0 16px">The link works once and expires in %d minutes.</p>`+
-				`<p style="margin:0;color:#555">If you did not ask for it, ignore this email — nothing has changed.</p>`+
-				`</div>`,
-			link, link, minutes),
-	}
 }
 
 func logPasswordResetLink(base, email, token string) {

@@ -32,6 +32,18 @@ import { SeoScoreBadge } from './SeoScoreBadge';
 import { MediaLibrary } from './MediaLibrary';
 import { useAuth } from '../context/AuthContext';
 
+/**
+ * Provider names as the AI endpoints report them. A result produced without a
+ * provider is labelled as the local fallback, which is what it is — the previous
+ * hardcoded name claimed a specific model regardless of who answered.
+ */
+const sourceLabel = (source?: string): string =>
+  source === 'gemini'
+    ? 'Google Gemini'
+    : source === 'openrouter'
+      ? 'OpenRouter'
+      : 'Smart Fallback Engine';
+
 interface ContentEditorProps {
  item: ContentItem;
  collection: CollectionSchema;
@@ -1452,7 +1464,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
  <div className="flex items-center gap-2">
  <h3 className="text-sm font-bold text-ink">Review & Apply AI Content</h3>
  <span className="px-2 py-0.5 bg-ink text-paper font-mono text-[10px] font-semibold">
- {generatedResultModal.source === 'gemini_ai' ? 'Gemini 3.8 Flash' : 'Smart Fallback Engine'}
+ {sourceLabel(generatedResultModal.source)}
  </span>
  </div>
  <p className="text-xs text-ink-soft">

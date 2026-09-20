@@ -9,23 +9,27 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/ai"
 	"moderncms/internal/introspect"
 )
 
-// aiEnabled reports whether an AI provider is configured for refinements.
-func (d *Deps) aiEnabled() bool { return strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != "" }
+// aiEnabled reports whether an AI provider is configured for refinements: one
+// chosen in the studio, or a deploy-time default from the environment.
+func (d *Deps) aiEnabled(ctx context.Context) bool {
+	return d.aiConfig(ctx).Ready()
+}
 
-// aiRefiner adapts the shared Gemini client to the introspect.Refiner shape.
-func (d *Deps) aiRefiner() introspect.Refiner {
-	key := os.Getenv("GEMINI_API_KEY")
+// aiRefiner adapts the resolved provider to the introspect.Refiner shape, so the
+// scanner's refinement step follows the same choice as every other AI feature.
+func (d *Deps) aiRefiner(ctx context.Context) introspect.Refiner {
+	cfg := d.aiConfig(ctx)
 	return func(ctx context.Context, prompt string) (string, error) {
-		return geminiGenerate(key, prompt)
+		return ai.Generate(ctx, cfg, prompt)
 	}
 }
 
@@ -72,8 +76,8 @@ func (d *Deps) IntrospectScan(c *gin.Context) {
 
 	// Optional refinement: names, descriptions and field types only. It can
 	// never add or drop a field, and a failure leaves the scan intact.
-	if d.aiEnabled() && (body.UseAI == nil || *body.UseAI) {
-		proposal.Warnings = append(proposal.Warnings, introspect.Refine(c.Request.Context(), proposal, d.aiRefiner())...)
+	if d.aiEnabled(c.Request.Context()) && (body.UseAI == nil || *body.UseAI) {
+		proposal.Warnings = append(proposal.Warnings, introspect.Refine(c.Request.Context(), proposal, d.aiRefiner(c.Request.Context()))...)
 	}
 	if proposal.Warnings == nil {
 		proposal.Warnings = []string{}
@@ -81,7 +85,7 @@ func (d *Deps) IntrospectScan(c *gin.Context) {
 	proposal.DurationMs = time.Since(started).Milliseconds()
 
 	ok(c, proposal, gin.H{"meta": gin.H{
-		"aiAvailable":   d.aiEnabled(),
+		"aiAvailable":   d.aiEnabled(c.Request.Context()),
 		"aiUsed":        proposal.AIRefined,
 		"durationMs":    proposal.DurationMs,
 		"warnings":      proposal.Warnings,
