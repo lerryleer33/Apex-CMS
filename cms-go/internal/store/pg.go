@@ -10,6 +10,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 	"time"
@@ -129,6 +130,15 @@ func seedBootstrapAdmin(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return err
 	}
+	// An existing account keeps its own password: ADMIN_PASSWORD seeds the
+	// first Admin, it does not rotate a live credential. Operators expect the
+	// opposite often enough that the log has to say so out loud.
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE email = $1)`, email).Scan(&exists); err == nil && exists {
+		log.Printf("[bootstrap] ADMIN_EMAIL=%s already exists — ADMIN_PASSWORD is ignored for existing accounts. To recover access use POST /api/auth/forgot-password (the link is written to this log) or, while signed in, PUT /api/auth/password.", email)
+		return nil
+	}
+
 	name := envOr("ADMIN_NAME", "Site Admin")
 	id := "user_admin_" + strings.NewReplacer("@", "_", ".", "_").Replace(email)
 	_, err = pool.Exec(ctx,

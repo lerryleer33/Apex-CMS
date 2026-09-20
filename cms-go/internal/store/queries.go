@@ -784,6 +784,51 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 	return err
 }
 
+// CreatePasswordReset stores the digest of a single-use reset token. The
+// plaintext token never reaches the database.
+func (q *Queries) CreatePasswordReset(ctx context.Context, id, userID, tokenHash string, expiresAt time.Time) error {
+	_, err := q.Pool.Exec(ctx,
+		`INSERT INTO password_resets (id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,$4)`,
+		id, userID, tokenHash, expiresAt)
+	return err
+}
+
+// ConsumePasswordReset spends a reset token and returns the user it belongs to.
+//
+// The single-use guarantee is enforced by the database: one UPDATE matching
+// only unused, unexpired rows, so two concurrent requests carrying the same
+// token cannot both succeed. pgx.ErrNoRows means the token is invalid, already
+// spent, or expired — the caller must not tell them apart.
+func (q *Queries) ConsumePasswordReset(ctx context.Context, tokenHash string) (string, error) {
+	var userID string
+	err := q.Pool.QueryRow(ctx,
+		`UPDATE password_resets SET used_at = now()
+		 WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		 RETURNING user_id`, tokenHash).Scan(&userID)
+	return userID, err
+}
+
+// LastPasswordResetAt reports when the newest reset token was minted for a
+// user; the handler uses it to throttle repeated reset requests.
+func (q *Queries) LastPasswordResetAt(ctx context.Context, userID string) (*time.Time, error) {
+	var at time.Time
+	err := q.Pool.QueryRow(ctx,
+		`SELECT created_at FROM password_resets WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
+		userID).Scan(&at)
+	if err != nil {
+		return nil, err
+	}
+	return &at, nil
+}
+
+// InvalidatePasswordResets spends every outstanding token for a user. Called
+// after a successful reset, so an older link cannot reset the password again.
+func (q *Queries) InvalidatePasswordResets(ctx context.Context, userID string) error {
+	_, err := q.Pool.Exec(ctx,
+		`UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, userID)
+	return err
+}
+
 // SoftDeleteContent moves an item to trash (sets deleted_at/deleted_by) and
 // clears any pending publish schedule — trashed drafts never auto-publish.
 func (q *Queries) SoftDeleteContent(ctx context.Context, id, deletedBy string) (*ContentItem, error) {

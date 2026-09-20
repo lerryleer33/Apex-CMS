@@ -15,14 +15,7 @@ import (
 
 // Sitemap mirrors GET /api/seo/sitemap.xml.
 func (d *Deps) Sitemap(c *gin.Context) {
-	baseURL := os.Getenv("APP_URL")
-	if baseURL == "" {
-		scheme := "http"
-		if c.Request.TLS != nil {
-			scheme = "https"
-		}
-		baseURL = scheme + "://" + c.Request.Host
-	}
+	baseURL := publicBaseURL(c)
 
 	var urls strings.Builder
 	items, err := d.Queries.ListAllContent(c.Request.Context())
@@ -66,14 +59,7 @@ func (d *Deps) Sitemap(c *gin.Context) {
 
 // Robots mirrors GET /api/seo/robots.txt.
 func (d *Deps) Robots(c *gin.Context) {
-	baseURL := os.Getenv("APP_URL")
-	if baseURL == "" {
-		scheme := "http"
-		if c.Request.TLS != nil {
-			scheme = "https"
-		}
-		baseURL = scheme + "://" + c.Request.Host
-	}
+	baseURL := publicBaseURL(c)
 	c.Header("Content-Type", "text/plain")
 	c.String(http.StatusOK, fmt.Sprintf(`User-agent: *
 Allow: /

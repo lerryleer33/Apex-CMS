@@ -2,11 +2,31 @@ package handlers
 
 import (
 	"encoding/json"
+	"os"
 	"strconv"
 	"strings"
 
+	"github.com/gin-gonic/gin"
+
 	"moderncms/internal/store"
 )
+
+// publicBaseURL is the origin this deployment is reachable at, used wherever a
+// URL has to survive outside the request that produced it (sitemaps, and the
+// password-reset link an operator reads out of the log). APP_URL wins when set;
+// otherwise it is derived from the request, honouring the TLS-terminating proxy
+// in front of it — behind Dokploy/Traefik `Request.TLS` is nil on our own
+// connection, so `X-Forwarded-Proto` is what says the browser used https.
+func publicBaseURL(c *gin.Context) string {
+	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("APP_URL")), "/"); v != "" {
+		return v
+	}
+	scheme := "http"
+	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + c.Request.Host
+}
 
 // slugify normalizes a collection slug: lowercase, [^a-z0-9_-] -> '-'.
 func slugify(s string) string {

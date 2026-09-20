@@ -124,6 +124,10 @@ func main() {
 		{
 			authGroup.POST("/register", deps.Register)
 			authGroup.POST("/login", deps.Login)
+			// Password recovery (public by necessity): forgot mints a single-use
+			// link, reset spends it. Both answer without revealing accounts.
+			authGroup.POST("/forgot-password", deps.ForgotPassword)
+			authGroup.POST("/reset-password", deps.ResetPassword)
 			authGroup.GET("/me", deps.Me)
 			authGroup.PUT("/password", deps.ChangePassword)
 			authGroup.GET("/users", middleware.RequireRole(middleware.RoleAdmin), deps.ListUsers)

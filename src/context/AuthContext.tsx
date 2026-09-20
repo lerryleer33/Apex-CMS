@@ -70,7 +70,14 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   }
 };
 
-export type AuthScreen = 'landing' | 'login' | 'register' | 'studio' | 'not-found';
+export type AuthScreen =
+  | 'landing'
+  | 'login'
+  | 'register'
+  | 'forgot'
+  | 'reset'
+  | 'studio'
+  | 'not-found';
 
 /** Map an auth screen to its URL path. */
 const pathForScreen = (screen: AuthScreen): string =>
@@ -78,11 +85,15 @@ const pathForScreen = (screen: AuthScreen): string =>
     ? '/login'
     : screen === 'register'
       ? '/register'
-      : screen === 'studio'
-        ? '/studio'
-        : screen === 'not-found'
-          ? '/404'
-          : '/';
+      : screen === 'forgot'
+        ? '/forgot-password'
+        : screen === 'reset'
+          ? '/reset-password'
+          : screen === 'studio'
+            ? '/studio'
+            : screen === 'not-found'
+              ? '/404'
+              : '/';
 
 /**
  * If the visitor arrived via a legacy path (e.g. /signin, /#/studio), rewrite
@@ -131,6 +142,14 @@ interface AuthContextType {
   setAuthScreen: (screen: AuthScreen) => void;
   login: (email: string, password: string) => Promise<{ success: boolean; message: string }>;
   register: (name: string, email: string, password: string) => Promise<{ success: boolean; message: string }>;
+  /**
+   * Ask the server for a single-use password-reset link. Answers the same way
+   * whether or not the account exists (no user enumeration), and never returns
+   * the token itself: this deployment writes the link to the server log.
+   */
+  requestPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
+  /** Spend a reset token and set a new password. The token works once. */
+  resetPassword: (token: string, newPassword: string) => Promise<{ success: boolean; message: string }>;
   logout: () => void;
   switchUser: (userId: string) => Promise<void>;
   switchRole: (role: UserRole) => Promise<void>;
@@ -350,6 +369,56 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
+  /** Real auth: POST /api/auth/forgot-password. */
+  const requestPasswordReset = async (email: string): Promise<{ success: boolean; message: string }> => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      return { success: false, message: 'Please enter the email you signed up with.' };
+    }
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, message: data.error || 'Could not start the reset. Please try again.' };
+      }
+      return {
+        success: true,
+        message: data.data?.message || 'If that email has an account, a reset link has been issued.'
+      };
+    } catch {
+      return { success: false, message: 'Could not reach the authentication server. Is the API running?' };
+    }
+  };
+
+  /** Real auth: POST /api/auth/reset-password. */
+  const resetPassword = async (
+    token: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message: string }> => {
+    const trimmedToken = token.trim();
+    if (!trimmedToken) {
+      return { success: false, message: 'Open the reset link again, or paste its token below.' };
+    }
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: trimmedToken, newPassword })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, message: data.error || 'Could not reset the password.' };
+      }
+      return { success: true, message: data.data?.message || 'Password updated.' };
+    } catch {
+      return { success: false, message: 'Could not reach the authentication server. Is the API running?' };
+    }
+  };
+
   const logout = () => {
     saveSession(null);
     setSession(null);
@@ -426,6 +495,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setAuthScreen,
         login,
         register,
+        requestPasswordReset,
+        resetPassword,
         logout,
         switchUser,
         switchRole,

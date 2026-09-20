@@ -55,11 +55,12 @@ const AuthShell: React.FC<{
  </div>
  </div>
 
- {/* Right: spec panel */}
- <div className="hidden lg:flex w-[42%] border-l border-ink bg-paper flex-col justify-between p-12">
- <div className="font-mono text-[10px] uppercase tracking-[0.25em] text-ink-soft">
- Demo environment
- </div>
+ {/* Right: spec panel */}        <div className="hidden lg:flex w-[42%] border-l border-ink bg-paper flex-col justify-between p-12">
+          <div className="font-mono text-[10px] uppercase tracking-[0.25em] text-ink-soft">
+            {/* Not a fixed label: a deployment that seeds no demo accounts has no
+                demo environment to advertise on its sign-in screen. */}
+            {demoUsersEnabled ? 'Demo environment' : 'Roles & access'}
+          </div>
 
  <div>
  <h2 className="font-serif text-4xl tracking-tight leading-[1.05]">
@@ -194,7 +195,16 @@ export const LoginPage: React.FC = () => {
  </div>
 
  <div>
- <label className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft block mb-1">Password</label>
+ <div className="flex items-baseline justify-between mb-1">
+ <label className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft block">Password</label>
+ <button
+ type="button"
+ onClick={() => setAuthScreen('forgot')}
+ className="font-mono text-[9px] uppercase tracking-[0.18em] text-ink-soft hover:text-accent cursor-pointer transition-colors"
+ >
+ Forgot?
+ </button>
+ </div>
  <div className="relative">
  <input
  type={showPassword ? 'text' : 'password'}
@@ -420,4 +430,294 @@ export const RegisterPage: React.FC = () => {
  </form>
  </AuthShell>
  );
+};
+
+/**
+ * Password recovery, step 1: ask for a single-use link.
+ *
+ * Two deliberate choices are visible in the UI. The server never says whether
+ * the account exists, so the page must not imply it either. And this deployment
+ * has no mail server, so the link is written to the server log — the page says
+ * where to look instead of pretending an email is on its way.
+ */
+export const ForgotPasswordPage: React.FC = () => {
+  const { requestPasswordReset, setAuthScreen } = useAuth();
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSent('');
+    setLoading(true);
+    const result = await requestPasswordReset(email);
+    setLoading(false);
+    if (!result.success) {
+      setError(result.message);
+      return;
+    }
+    setSent(result.message);
+  };
+
+  return (
+    <AuthShell
+      kicker="Recovery"
+      title="Forgot your password?"
+      subtitle="Ask for a single-use reset link. It works once and expires in 30 minutes."
+      footer={
+        <div>
+          Remembered it?{' '}
+          <button
+            type="button"
+            onClick={() => setAuthScreen('login')}
+            className="text-accent font-medium hover:underline cursor-pointer"
+          >
+            Back to sign in
+          </button>
+        </div>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-7">
+        {error && <FormError message={error} />}
+        {sent && <FormSuccess message={sent} />}
+
+        <div>
+          <label className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft block mb-1">
+            Email
+          </label>
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@company.com"
+            className={inputClasses}
+            autoComplete="email"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full flex items-center justify-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] bg-ink text-paper py-4 hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+        >
+          {loading ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Issuing link
+            </>
+          ) : (
+            <>
+              Send reset link
+              <ArrowRight className="w-4 h-4" />
+            </>
+          )}
+        </button>
+      </form>
+
+      {sent && (
+        <div className="mt-10 border-t border-rule pt-6">
+          <div className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft mb-4">
+            Where to find the link
+          </div>
+          <ol className="space-y-2.5 text-sm text-ink-soft list-decimal ml-4 leading-relaxed">
+            <li>Open the server log — in Dokploy that is the app's Logs tab.</li>
+            <li>
+              Find the line starting with{' '}
+              <code className="font-mono text-[11px] text-ink">[password-reset]</code>.
+            </li>
+            <li>Open its link, or paste just the token on the next screen.</li>
+          </ol>
+          <button
+            type="button"
+            onClick={() => setAuthScreen('reset')}
+            className="mt-6 w-full flex items-center justify-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] border border-ink py-3.5 hover:bg-ink hover:text-paper transition-colors cursor-pointer"
+          >
+            I have the token
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </AuthShell>
+  );
+};
+
+/** The reset link carries its token in the query string, which routing ignores. */
+const tokenFromUrl = (): string => {
+  if (typeof window === 'undefined') return '';
+  return new URLSearchParams(window.location.search).get('token') ?? '';
+};
+
+/**
+ * Password recovery, step 2: spend the token. A field-level mistake (mismatch,
+ * too-short password) is caught before the request, because a rejected password
+ * is the one thing the server will not spend the token on.
+ */
+export const ResetPasswordPage: React.FC = () => {
+  const { resetPassword, setAuthScreen } = useAuth();
+  const [token, setToken] = useState(tokenFromUrl);
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (password.length < 8) {
+      setError('Choose a password of at least 8 characters.');
+      return;
+    }
+    if (password !== confirm) {
+      setError('The two passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    const result = await resetPassword(token, password);
+    setLoading(false);
+    if (!result.success) {
+      setError(result.message);
+      return;
+    }
+    setDone(result.message);
+    setPassword('');
+    setConfirm('');
+  };
+
+  if (done) {
+    return (
+      <AuthShell
+        kicker="Recovery"
+        title="Password updated."
+        subtitle="Sign in with your new password. The link you just used no longer works, and neither does any other pending link for this account."
+        footer={
+          <div>
+            Trouble signing in?{' '}
+            <button
+              type="button"
+              onClick={() => setAuthScreen('forgot')}
+              className="text-accent font-medium hover:underline cursor-pointer"
+            >
+              Request a new link
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-6">
+          <FormSuccess message={done} />
+          <button
+            type="button"
+            onClick={() => setAuthScreen('login')}
+            className="w-full flex items-center justify-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] bg-ink text-paper py-4 hover:bg-accent transition-colors cursor-pointer"
+          >
+            Go to sign in
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell
+      kicker="Recovery"
+      title="Set a new password."
+      subtitle="Minimum 8 characters. The token works once and expires 30 minutes after it was issued."
+      footer={
+        <div>
+          Link expired?{' '}
+          <button
+            type="button"
+            onClick={() => setAuthScreen('forgot')}
+            className="text-accent font-medium hover:underline cursor-pointer"
+          >
+            Request a new one
+          </button>
+        </div>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-7">
+        {error && <FormError message={error} />}
+
+        {/* Usually filled in from the link; shown when the page is opened plainly. */}
+        {!token && (
+          <div>
+            <label className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft block mb-1">
+              Reset token
+            </label>
+            <input
+              type="text"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="paste the token from the log line"
+              className={inputClasses}
+              autoComplete="one-time-code"
+            />
+          </div>
+        )}
+
+        <div>
+          <label className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft block mb-1">
+            New password
+          </label>
+          <div className="relative">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className={`${inputClasses} pr-8`}
+              autoComplete="new-password"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-0 top-1/2 -translate-y-1/2 text-ink-soft hover:text-ink cursor-pointer transition-colors"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft block mb-1">
+            Repeat password
+          </label>
+          <input
+            type={showPassword ? 'text' : 'password'}
+            required
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            placeholder="••••••••"
+            className={inputClasses}
+            autoComplete="new-password"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full flex items-center justify-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] bg-ink text-paper py-4 hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+        >
+          {loading ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Saving
+            </>
+          ) : (
+            <>
+              Update password
+              <ArrowRight className="w-4 h-4" />
+            </>
+          )}
+        </button>
+      </form>
+    </AuthShell>
+  );
 };

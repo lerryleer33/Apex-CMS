@@ -147,6 +147,8 @@ Base URL: `http://localhost:3000/api`
 | POST | `/auth/login` | — | Exchange email + password for a JWT (24 h) |
 | GET | `/auth/me` | — | Session user + permission set (anonymous → Viewer Guest) |
 | PUT | `/auth/password` | signed in | Change your own password |
+| POST | `/auth/forgot-password` | — | Ask for a single-use reset link (answers identically for unknown emails) |
+| POST | `/auth/reset-password` | — | Spend a reset token: `{ token, newPassword }` |
 | GET | `/auth/users` | Admin | List accounts |
 | PUT | `/auth/users/:id/role` | Admin | Change a user's role (the last Admin cannot be demoted) |
 | DELETE | `/auth/users/:id` | Admin | Delete an account (never yourself or the last Admin) |
@@ -214,6 +216,39 @@ The status code tells a client what to do next, which matters because a session 
 | 403 | — | Signed in, but the account's role lacks the privilege; `currentRole` names the active role |
 
 A token that was presented but does not verify is always **401**; requests with no header at all stay anonymous (`/auth/me` answers the Viewer Guest and public reads keep working). 401 responses also carry `WWW-Authenticate: Bearer error="..."` per RFC 6750.
+
+### Password reset
+
+A forgotten password is recovered with a single-use link. No mail server is configured on this deployment, so the link is written to the **server log**, where the operator reads it (Dokploy's log view, `docker logs`, journald):
+
+```bash
+curl -X POST http://localhost:3000/api/auth/forgot-password \
+  -H 'Content-Type: application/json' -d '{"email":"you@example.com"}'
+
+# → { "success": true, "data": { "delivery": "server-log", "expiresInMinutes": 30, ... } }
+# docker logs <container> | grep password-reset
+# [password-reset] link for you@example.com (single use, valid 30m0s): http://…/reset-password?token=…
+```
+
+Open the link and the studio walks through setting a new password (`/reset-password?token=…`). The same thing over the API:
+
+```bash
+curl -X POST http://localhost:3000/api/auth/reset-password \
+  -H 'Content-Type: application/json' \
+  -d '{"token":"…","newPassword":"a-long-enough-one"}'
+```
+
+| Property | How it is enforced |
+|---|---|
+| Single use | The row is claimed atomically (`UPDATE … WHERE used_at IS NULL`), so a replay is 401 |
+| Only a digest is stored | The plaintext token exists exactly once — in the log line; the table holds its SHA-256 |
+| Expires in 30 minutes | Checked by the database (`expires_at > now()`), not by the handler's clock |
+| No user directory | Unknown, throttled and real emails receive byte-identical answers, and the response never carries the token |
+| One live link at a time | A successful reset invalidates every other pending link for that account |
+| No wasted links | The new password is validated **before** the token is spent, so a rejected password does not burn it |
+| 401, not 403 | Invalid, already used and expired are deliberately one answer (`code: invalid_reset_token`); separating them would let a caller probe tokens |
+
+Two limits worth knowing: **delivery is log-only**, so wire `ForgotPassword` to a mail provider before exposing this to end users; and **a reset does not revoke sessions already issued** (sessions are stateless JWTs), so a stolen token stays valid until it expires — rotating `JWT_SECRET` is what invalidates them, while `PUT /auth/password` remains the way to change a password you still know.
 
 ### Example
 
@@ -376,13 +411,16 @@ All AI endpoints follow the same contract:
 ├── cms-go/                        # Go backend (module: moderncms)
 │   ├── main.go                    # Router wiring, CORS, static serving
 │   └── internal/
-│       ├── store/                 # Domain types + in-memory store
+│       ├── store/                 # Domain types, queries, schema, in-memory store
 │       │   └── seed/              # Embedded seed data (JSON)
+│       ├── auth/                  # bcrypt, JWT sessions, reset-token primitives
+│       ├── storage/               # Media backends (local disk, S3/MinIO)
 │       ├── middleware/            # RBAC role resolution & enforcement
 │       ├── ratelimit/             # Tiered window limiter
 │       ├── webhook/               # Signed delivery & dispatch
 │       └── handlers/              # HTTP handlers by domain
 │           ├── system.go          #   health, auth/me, collections
+│           ├── auth.go            #   register, login, me, password, reset
 │           ├── content.go         #   content CRUD + batch
 │           ├── webhooks.go        #   webhook CRUD, test ping, logs
 │           ├── ratelimits.go      #   API key management + simulator
@@ -394,6 +432,7 @@ All AI endpoints follow the same contract:
 │   ├── types.ts                   # Shared domain types (zero any)
 │   ├── utils/                     # seoAuditor, fieldValue coercion helpers
 │   ├── context/AuthContext.tsx    # Role state + authFetch
+│   ├── routes.ts                  # URL ↔ screen mapping (incl. reset links)
 │   ├── data/                      # Initial/collection template data
 │   └── components/                # 17 feature components (studio, editor,
 │                                  #   webhooks, media, SEO, API explorer, …)
@@ -421,11 +460,11 @@ All AI endpoints follow the same contract:
 
 This project is a feature-rich boilerplate, not yet a hardened production system:
 
-- **No password reset flow.** Accounts are created by an Admin or self-registered; a lost password is changed through `PUT /api/auth/password` while still signed in.
+- **Reset links are delivered through the server log.** `POST /api/auth/forgot-password` mints a single-use link, but with no mail server configured it is written to the log for the operator to relay. Swap in an email provider for real self-service, and consider recording a password-changed-at timestamp so a reset can revoke sessions that were already issued.
 - **No pagination cap or query cost limits** on list endpoints.
 - **One deployment, one tenant.** There is no workspace or organisation boundary; every account sees every collection it has the role for.
 
-Coverage today: `go test ./...` for the scanner, storage and auth middleware, plus 13 end-to-end suites (`cms-go/e2e/run.sh`) covering auth/RBAC, content, webhooks, rate limits, media (local + S3), SEO/AI, scheduling, versioning, trash, schema import and SPA persistence.
+Coverage today: `go test ./...` for the scanner, storage, auth middleware and the reset-token primitives, plus 15 end-to-end suites (`cms-go/e2e/run.sh`) covering auth/RBAC, content, webhooks, rate limits, media (local + S3), SEO/AI, scheduling, versioning, trash, schema import, SPA persistence, introspection and password reset.
 
 Contributions welcome — pick an item above or open an issue with your own idea.
 

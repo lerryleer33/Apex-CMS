@@ -11,6 +11,11 @@ export const PATHS: Record<AppRoute, string> = {
   landing: '/',
   login: '/login',
   register: '/register',
+  // Password recovery: /forgot-password asks for a single-use link, and
+  // /reset-password?token=... spends it. The token rides in the query string,
+  // which the resolver deliberately ignores.
+  forgot: '/forgot-password',
+  reset: '/reset-password',
   studio: '/studio',
   'not-found': '/404'
 };
@@ -30,6 +35,11 @@ const LEGACY_ROUTES: { pattern: RegExp; to: AppRoute }[] = [
   { pattern: /^\/signup\/?$/, to: 'register' },
   { pattern: /^\/sign-up\/?$/, to: 'register' },
   { pattern: /^\/registration\/?$/, to: 'register' },
+  { pattern: /^\/forgot\/?$/, to: 'forgot' },
+  { pattern: /^\/password\/forgot\/?$/, to: 'forgot' },
+  { pattern: /^\/reset\/?$/, to: 'reset' },
+  { pattern: /^\/password\/reset\/?$/, to: 'reset' },
+  { pattern: /^\/password-reset\/?$/, to: 'reset' },
   { pattern: /^\/dashboard\/?$/, to: 'studio' },
   { pattern: /^\/admin\/?$/, to: 'studio' },
   { pattern: /^\/cms\/?$/, to: 'studio' },
@@ -48,6 +58,10 @@ export function resolveRoute(pathname: string, hash = ''): AppRoute {
       return 'login';
     case '/register':
       return 'register';
+    case '/forgot-password':
+      return 'forgot';
+    case '/reset-password':
+      return 'reset';
     case '/studio':
       return 'studio';
   }

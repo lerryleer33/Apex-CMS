@@ -20,7 +20,7 @@ import { TemplateLibrary } from './components/TemplateLibrary';
 import { RoleBanner } from './components/RoleBanner';
 import { RoleModal } from './components/RoleModal';
 import { LandingPage } from './components/LandingPage';
-import { LoginPage, RegisterPage } from './components/AuthPages';
+import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './components/AuthPages';
 import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
 import { TrashView } from './components/TrashView';
@@ -30,6 +30,8 @@ import { TrashView } from './components/TrashView';
  * / -> Landing page (always public)
  * /login -> Login page
  * /register -> Registration page
+ * /forgot-password -> Ask for a single-use reset link
+ * /reset-password?token=... -> Spend that link to set a new password
  * /studio -> CMS studio (requires sign-in; redirects to /login)
  * anything else -> 404 page (legacy paths are resolved in AuthContext/routes.ts)
  */
@@ -50,6 +52,14 @@ export default function App() {
 
  if (authScreen === 'register') {
  return <RegisterPage />;
+ }
+
+ if (authScreen === 'forgot') {
+ return <ForgotPasswordPage />;
+ }
+
+ if (authScreen === 'reset') {
+ return <ResetPasswordPage />;
  }
 
  if (authScreen === 'not-found') {

@@ -3,6 +3,8 @@ package handlers
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -221,6 +223,118 @@ func (d *Deps) ChangePassword(c *gin.Context) {
 		return
 	}
 	ok(c, gin.H{"message": "Password updated"}, nil)
+}
+
+// passwordResetCooldown throttles minting reset links: a request inside this
+// window is answered exactly like a fresh one but issues nothing, so the public
+// endpoint cannot be used to flood the log with usable links.
+const passwordResetCooldown = 60 * time.Second
+
+// ForgotPassword mirrors POST /api/auth/forgot-password.
+//
+// No mail server is configured on this deployment, so the single-use link is
+// written to the server log, where the operator reads it (Dokploy's log view,
+// `docker logs`, journald). The answer is deliberately identical whether or not
+// the email belongs to an account: that is what keeps a public endpoint from
+// becoming a user directory.
+func (d *Deps) ForgotPassword(c *gin.Context) {
+	var body struct {
+		Email string `json:"email"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		fail(c, http.StatusBadRequest, "Invalid JSON body")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(body.Email))
+	if email == "" {
+		fail(c, http.StatusBadRequest, "Email is required")
+		return
+	}
+
+	minutes := int(auth.ResetTokenTTL.Minutes())
+	reply := gin.H{
+		"message":          fmt.Sprintf("If that email has an account, a single-use reset link has been issued. It is written to the server log and expires in %d minutes.", minutes),
+		"delivery":         "server-log",
+		"expiresInMinutes": minutes,
+	}
+
+	ctx := c.Request.Context()
+	u, err := d.Queries.GetUserByEmail(ctx, email)
+	if err != nil || u == nil {
+		ok(c, reply, nil) // no such account: indistinguishable from a real request
+		return
+	}
+	if last, err := d.Queries.LastPasswordResetAt(ctx, u.ID); err == nil && last != nil && time.Since(*last) < passwordResetCooldown {
+		ok(c, reply, nil) // a link was issued moments ago; do not mint another
+		return
+	}
+	token, hash, err := auth.NewResetToken()
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "Could not create a reset token")
+		return
+	}
+	id := fmt.Sprintf("pr_%d", time.Now().UnixNano())
+	if err := d.Queries.CreatePasswordReset(ctx, id, u.ID, hash, time.Now().UTC().Add(auth.ResetTokenTTL)); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	logPasswordResetLink(publicBaseURL(c), u.Email, token)
+	ok(c, reply, nil)
+}
+
+// logPasswordResetLink writes the one-time link to the only out-of-band channel
+// this deployment has. It is the single place the plaintext token appears: the
+// API response never carries it, and the database stores only its digest.
+//
+// The base URL comes from the request when APP_URL is unset, so the link an
+// operator copies out of the log is the one the user can actually open —
+// a hardcoded localhost would have to be edited by hand on every reset.
+func logPasswordResetLink(base, email, token string) {
+	log.Printf("[password-reset] link for %s (single use, valid %s): %s/reset-password?token=%s",
+		email, auth.ResetTokenTTL, base, token)
+}
+
+// ResetPassword mirrors POST /api/auth/reset-password.
+func (d *Deps) ResetPassword(c *gin.Context) {
+	var body struct {
+		Token       string `json:"token"`
+		NewPassword string `json:"newPassword"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		fail(c, http.StatusBadRequest, "Invalid JSON body")
+		return
+	}
+	token := strings.TrimSpace(body.Token)
+	if token == "" {
+		fail(c, http.StatusBadRequest, "A reset token is required.")
+		return
+	}
+	// Validate and hash the new password BEFORE spending the token: a rejected
+	// password must not burn the link the user just dug out of the log.
+	hash, err := auth.HashPassword(body.NewPassword)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx := c.Request.Context()
+	userID, err := d.Queries.ConsumePasswordReset(ctx, auth.HashResetToken(token))
+	if err != nil {
+		// Invalid, already used, and expired are one case on purpose: telling
+		// them apart would let a caller probe tokens.
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"success": false,
+			"error":   "This reset link is invalid, already used, or expired.",
+			"code":    "invalid_reset_token",
+		})
+		return
+	}
+	if err := d.Queries.UpdateUserPassword(ctx, userID, hash); err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// Every other link issued for this account is stale from here on.
+	_ = d.Queries.InvalidatePasswordResets(ctx, userID)
+	ok(c, gin.H{"message": "Password updated. Sign in with your new password."}, nil)
 }
 
 // ListUsers mirrors GET /api/auth/users (Admin only).
