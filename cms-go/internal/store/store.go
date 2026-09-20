@@ -79,58 +79,58 @@ type SeoMetadata struct {
 
 // ContentItem is a single document inside a collection.
 type ContentItem struct {
-	ID            string                 `json:"id"`
-	CollectionSlug string                `json:"collectionSlug"`
-	Status        ContentStatus          `json:"status"`
-	Slug          string                 `json:"slug"`
-	Data          map[string]json.RawMessage `json:"data"`
-	SEO           SeoMetadata            `json:"seo"`
-	CreatedAt     time.Time              `json:"createdAt"`
-	UpdatedAt     time.Time              `json:"updatedAt"`
-	PublishedAt   *time.Time             `json:"publishedAt,omitempty"`
-	PublishAt     *time.Time             `json:"publishAt,omitempty"`
-	DeletedAt     *time.Time             `json:"deletedAt,omitempty"`
-	DeletedBy     string                 `json:"deletedBy,omitempty"`
+	ID             string                     `json:"id"`
+	CollectionSlug string                     `json:"collectionSlug"`
+	Status         ContentStatus              `json:"status"`
+	Slug           string                     `json:"slug"`
+	Data           map[string]json.RawMessage `json:"data"`
+	SEO            SeoMetadata                `json:"seo"`
+	CreatedAt      time.Time                  `json:"createdAt"`
+	UpdatedAt      time.Time                  `json:"updatedAt"`
+	PublishedAt    *time.Time                 `json:"publishedAt,omitempty"`
+	PublishAt      *time.Time                 `json:"publishAt,omitempty"`
+	DeletedAt      *time.Time                 `json:"deletedAt,omitempty"`
+	DeletedBy      string                     `json:"deletedBy,omitempty"`
 }
 
 // ContentRevision is an immutable snapshot of an item's content at save time.
 type ContentRevision struct {
-	ID       string                 `json:"id"`
-	ItemID   string                 `json:"itemId"`
-	Version  int                    `json:"version"`
-	Data     map[string]json.RawMessage `json:"data"`
-	SEO      json.RawMessage        `json:"seo"`
-	Slug     string                 `json:"slug"`
-	Status   string                 `json:"status"`
-	EditedBy string                 `json:"editedBy"`
-	CreatedAt time.Time             `json:"createdAt"`
+	ID        string                     `json:"id"`
+	ItemID    string                     `json:"itemId"`
+	Version   int                        `json:"version"`
+	Data      map[string]json.RawMessage `json:"data"`
+	SEO       json.RawMessage            `json:"seo"`
+	Slug      string                     `json:"slug"`
+	Status    string                     `json:"status"`
+	EditedBy  string                     `json:"editedBy"`
+	CreatedAt time.Time                  `json:"createdAt"`
 }
 
 // WebhookEvent enumerates content lifecycle events.
 type WebhookEvent string
 
 const (
-	EventCreate WebhookEvent = "content.create"
-	EventUpdate WebhookEvent = "content.update"
-	EventDelete WebhookEvent = "content.delete"
-	EventPing   WebhookEvent = "test.ping"
+	EventCreate  WebhookEvent = "content.create"
+	EventUpdate  WebhookEvent = "content.update"
+	EventDelete  WebhookEvent = "content.delete"
+	EventPing    WebhookEvent = "test.ping"
 	EventPublish WebhookEvent = "content.publish"
 )
 
 // WebhookSubscription is a registered webhook endpoint.
 type WebhookSubscription struct {
-	ID                    string        `json:"id"`
-	Name                  string        `json:"name"`
-	URL                   string        `json:"url"`
-	Events                []WebhookEvent `json:"events"`
-	Collections           []string      `json:"collections"`
-	Secret                string        `json:"secret,omitempty"`
-	Enabled               bool          `json:"enabled"`
-	CreatedAt             time.Time     `json:"createdAt"`
-	UpdatedAt             time.Time     `json:"updatedAt"`
-	LastDeliveryStatus    string        `json:"lastDeliveryStatus,omitempty"`
-	LastDeliveryStatusCode int          `json:"lastDeliveryStatusCode,omitempty"`
-	LastDeliveryAt        string        `json:"lastDeliveryAt,omitempty"`
+	ID                     string         `json:"id"`
+	Name                   string         `json:"name"`
+	URL                    string         `json:"url"`
+	Events                 []WebhookEvent `json:"events"`
+	Collections            []string       `json:"collections"`
+	Secret                 string         `json:"secret,omitempty"`
+	Enabled                bool           `json:"enabled"`
+	CreatedAt              time.Time      `json:"createdAt"`
+	UpdatedAt              time.Time      `json:"updatedAt"`
+	LastDeliveryStatus     string         `json:"lastDeliveryStatus,omitempty"`
+	LastDeliveryStatusCode int            `json:"lastDeliveryStatusCode,omitempty"`
+	LastDeliveryAt         string         `json:"lastDeliveryAt,omitempty"`
 }
 
 // WebhookPayload is the JSON body delivered to webhook endpoints.
@@ -144,55 +144,55 @@ type WebhookPayload struct {
 
 // WebhookDeliveryLog records one delivery attempt.
 type WebhookDeliveryLog struct {
-	ID          string         `json:"id"`
-	WebhookID   string         `json:"webhookId"`
-	WebhookName string         `json:"webhookName"`
-	Event       WebhookEvent   `json:"event"`
-	URL         string         `json:"url"`
-	Collection  string         `json:"collection"`
-	Status      string         `json:"status"`
-	StatusCode  int            `json:"statusCode,omitempty"`
-	DurationMs  int64          `json:"durationMs"`
-	Payload     WebhookPayload `json:"payload"`
-	ResponseBody string        `json:"responseBody,omitempty"`
-	Error       string         `json:"error,omitempty"`
-	Signature   string         `json:"signature,omitempty"`
-	Timestamp   time.Time      `json:"timestamp"`
+	ID           string         `json:"id"`
+	WebhookID    string         `json:"webhookId"`
+	WebhookName  string         `json:"webhookName"`
+	Event        WebhookEvent   `json:"event"`
+	URL          string         `json:"url"`
+	Collection   string         `json:"collection"`
+	Status       string         `json:"status"`
+	StatusCode   int            `json:"statusCode,omitempty"`
+	DurationMs   int64          `json:"durationMs"`
+	Payload      WebhookPayload `json:"payload"`
+	ResponseBody string         `json:"responseBody,omitempty"`
+	Error        string         `json:"error,omitempty"`
+	Signature    string         `json:"signature,omitempty"`
+	Timestamp    time.Time      `json:"timestamp"`
 }
 
 // MediaAsset is a DAM entry.
 type MediaAsset struct {
-	ID              string   `json:"id"`
-	Filename        string   `json:"filename"`
-	Title           string   `json:"title"`
-	AltText         string   `json:"altText"`
-	Caption         string   `json:"caption,omitempty"`
-	URL             string   `json:"url"`
-	ThumbnailURL    string   `json:"thumbnailUrl,omitempty"`
-	MimeType        string   `json:"mimeType"`
-	Size            int64    `json:"size"`
-	Width           int      `json:"width,omitempty"`
-	Height          int      `json:"height,omitempty"`
-	AspectRatio     string   `json:"aspectRatio,omitempty"`
-	Format          string   `json:"format"`
-	Folder          string   `json:"folder"`
-	Tags            []string `json:"tags"`
-	IsWebPConverted bool     `json:"isWebpConverted,omitempty"`
+	ID              string    `json:"id"`
+	Filename        string    `json:"filename"`
+	Title           string    `json:"title"`
+	AltText         string    `json:"altText"`
+	Caption         string    `json:"caption,omitempty"`
+	URL             string    `json:"url"`
+	ThumbnailURL    string    `json:"thumbnailUrl,omitempty"`
+	MimeType        string    `json:"mimeType"`
+	Size            int64     `json:"size"`
+	Width           int       `json:"width,omitempty"`
+	Height          int       `json:"height,omitempty"`
+	AspectRatio     string    `json:"aspectRatio,omitempty"`
+	Format          string    `json:"format"`
+	Folder          string    `json:"folder"`
+	Tags            []string  `json:"tags"`
+	IsWebPConverted bool      `json:"isWebpConverted,omitempty"`
 	UploadedAt      time.Time `json:"uploadedAt"`
-	UploadedBy      string   `json:"uploadedBy,omitempty"`
-	UsedInCount     int      `json:"usedInCount,omitempty"`
+	UploadedBy      string    `json:"uploadedBy,omitempty"`
+	UsedInCount     int       `json:"usedInCount,omitempty"`
 }
 
 // UsageWindow tracks live counters for one API key.
 type UsageWindow struct {
-	MinuteCount   int        `json:"minuteCount"`
-	HourCount     int        `json:"hourCount"`
-	DayCount      int        `json:"dayCount"`
-	LastRequestAt string     `json:"lastRequestAt,omitempty"`
-	ResetMinuteAt time.Time  `json:"resetMinuteAt"`
-	ResetHourAt   time.Time  `json:"resetHourAt"`
-	ResetDayAt    time.Time  `json:"resetDayAt"`
-	BreachCount   int        `json:"breachCount"`
+	MinuteCount   int       `json:"minuteCount"`
+	HourCount     int       `json:"hourCount"`
+	DayCount      int       `json:"dayCount"`
+	LastRequestAt string    `json:"lastRequestAt,omitempty"`
+	ResetMinuteAt time.Time `json:"resetMinuteAt"`
+	ResetHourAt   time.Time `json:"resetHourAt"`
+	ResetDayAt    time.Time `json:"resetDayAt"`
+	BreachCount   int       `json:"breachCount"`
 }
 
 // APIKey is an API key with tiered rate limits.
@@ -231,12 +231,12 @@ type User struct {
 
 // Store is the concurrency-safe in-memory database.
 type Store struct {
-	mu               sync.RWMutex
-	Collections      []CollectionSchema
-	ContentItems     []ContentItem
-	MediaAssets      []MediaAsset
-	APIKeys          []APIKey
-	Webhooks         []WebhookSubscription
+	mu                sync.RWMutex
+	Collections       []CollectionSchema
+	ContentItems      []ContentItem
+	MediaAssets       []MediaAsset
+	APIKeys           []APIKey
+	Webhooks          []WebhookSubscription
 	WebhookDeliveries []WebhookDeliveryLog
 }
 

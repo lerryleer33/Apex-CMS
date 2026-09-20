@@ -293,24 +293,24 @@ func seedIfEmpty(ctx context.Context, pool *pgxpool.Pool) error {
 		now := time.Now().UTC()
 		defaults := []WebhookSubscription{
 			{
-				ID: "wh_sample_frontend_revalidate",
-				Name: "Frontend On-Demand Revalidate (Next.js / Astro ISR)",
-				URL: "/api/webhooks/mock-receiver",
-				Events: []WebhookEvent{EventCreate, EventUpdate, EventDelete},
+				ID:          "wh_sample_frontend_revalidate",
+				Name:        "Frontend On-Demand Revalidate (Next.js / Astro ISR)",
+				URL:         "/api/webhooks/mock-receiver",
+				Events:      []WebhookEvent{EventCreate, EventUpdate, EventDelete},
 				Collections: []string{"*"},
-				Secret: "whsec_prod_99f471cb789b882",
-				Enabled: true,
-				CreatedAt: now, UpdatedAt: now, LastDeliveryStatus: "idle",
+				Secret:      "whsec_prod_99f471cb789b882",
+				Enabled:     true,
+				CreatedAt:   now, UpdatedAt: now, LastDeliveryStatus: "idle",
 			},
 			{
-				ID: "wh_sample_search_indexer",
-				Name: "Algolia Search Index Synchronizer",
-				URL: "https://api.search-sync.example.com/webhooks/v1/content",
-				Events: []WebhookEvent{EventCreate, EventUpdate, EventDelete},
+				ID:          "wh_sample_search_indexer",
+				Name:        "Algolia Search Index Synchronizer",
+				URL:         "https://api.search-sync.example.com/webhooks/v1/content",
+				Events:      []WebhookEvent{EventCreate, EventUpdate, EventDelete},
 				Collections: []string{"articles"},
-				Secret: "whsec_algolia_sync_key_4432",
-				Enabled: false,
-				CreatedAt: now, UpdatedAt: now, LastDeliveryStatus: "idle",
+				Secret:      "whsec_algolia_sync_key_4432",
+				Enabled:     false,
+				CreatedAt:   now, UpdatedAt: now, LastDeliveryStatus: "idle",
 			},
 		}
 		for _, w := range defaults {

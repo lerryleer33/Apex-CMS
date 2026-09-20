@@ -88,10 +88,10 @@ func (d *Deps) ListMedia(c *gin.Context) {
 	}
 
 	ok(c, filtered, gin.H{"meta": gin.H{
-		"total":         len(filtered),
-		"allAssetsCount": len(all),
-		"totalBytes":    totalBytes,
-		"webpCount":     webpCount,
+		"total":           len(filtered),
+		"allAssetsCount":  len(all),
+		"totalBytes":      totalBytes,
+		"webpCount":       webpCount,
 		"missingAltCount": missingAlt,
 	}})
 }
@@ -151,24 +151,24 @@ func (d *Deps) CreateMedia(c *gin.Context) {
 
 	now := time.Now().UTC()
 	asset := store.MediaAsset{
-		ID:          "media_" + itoa(now.UnixMilli()) + "_" + randomHex5(),
-		Filename:    strings.TrimSpace(body.Filename),
-		Title:       title,
-		AltText:     strings.TrimSpace(body.AltText),
-		Caption:     strings.TrimSpace(body.Caption),
-		URL:         body.URL,
-		ThumbnailURL: orDefault(body.ThumbnailURL, body.URL),
-		MimeType:    mimeType,
-		Size:        orDefaultInt64(body.Size, 150000),
-		Width:       body.Width,
-		Height:      body.Height,
-		AspectRatio: aspectRatio(body.Width, body.Height),
-		Format:      format,
-		Folder:      folder,
-		Tags:        orDefaultTags(body.Tags),
+		ID:              "media_" + itoa(now.UnixMilli()) + "_" + randomHex5(),
+		Filename:        strings.TrimSpace(body.Filename),
+		Title:           title,
+		AltText:         strings.TrimSpace(body.AltText),
+		Caption:         strings.TrimSpace(body.Caption),
+		URL:             body.URL,
+		ThumbnailURL:    orDefault(body.ThumbnailURL, body.URL),
+		MimeType:        mimeType,
+		Size:            orDefaultInt64(body.Size, 150000),
+		Width:           body.Width,
+		Height:          body.Height,
+		AspectRatio:     aspectRatio(body.Width, body.Height),
+		Format:          format,
+		Folder:          folder,
+		Tags:            orDefaultTags(body.Tags),
 		IsWebPConverted: format == "webp",
-		UploadedAt:  now,
-		UploadedBy:  middleware.UserName(c), // same attribution rule as multipart uploads
+		UploadedAt:      now,
+		UploadedBy:      middleware.UserName(c), // same attribution rule as multipart uploads
 	}
 	if err := d.Queries.InsertMedia(c.Request.Context(), asset); err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
@@ -311,10 +311,10 @@ Return ONLY valid JSON: {"altText":"...","caption":"...","suggestedTags":["..."]
 		return
 	}
 	ok(c, gin.H{
-		"altText":        orDefault(str(parsed["altText"]), body.Title+" illustration"),
-		"caption":        str(parsed["caption"]),
-		"suggestedTags":  parsed["suggestedTags"],
-		"seoAdvice":      orDefault(str(parsed["seoAdvice"]), "Use WebP and descriptive alt attributes."),
+		"altText":       orDefault(str(parsed["altText"]), body.Title+" illustration"),
+		"caption":       str(parsed["caption"]),
+		"suggestedTags": parsed["suggestedTags"],
+		"seoAdvice":     orDefault(str(parsed["seoAdvice"]), "Use WebP and descriptive alt attributes."),
 	}, gin.H{"source": "gemini-3.8-flash"})
 }
 

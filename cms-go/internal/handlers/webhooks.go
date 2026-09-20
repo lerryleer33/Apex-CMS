@@ -28,12 +28,12 @@ func (d *Deps) ListWebhooks(c *gin.Context) {
 // CreateWebhook mirrors POST /api/webhooks.
 func (d *Deps) CreateWebhook(c *gin.Context) {
 	var body struct {
-		Name        string          `json:"name"`
-		URL         string          `json:"url"`
+		Name        string               `json:"name"`
+		URL         string               `json:"url"`
 		Events      []store.WebhookEvent `json:"events"`
-		Collections []string        `json:"collections"`
-		Secret      string          `json:"secret"`
-		Enabled     *bool           `json:"enabled"`
+		Collections []string             `json:"collections"`
+		Secret      string               `json:"secret"`
+		Enabled     *bool                `json:"enabled"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
@@ -61,15 +61,15 @@ func (d *Deps) CreateWebhook(c *gin.Context) {
 
 	now := time.Now().UTC()
 	wh := store.WebhookSubscription{
-		ID:          "wh_" + itoa(now.UnixMilli()) + "_" + randomHex5(),
-		Name:        strings.TrimSpace(body.Name),
-		URL:         strings.TrimSpace(body.URL),
-		Events:      body.Events,
-		Collections: body.Collections,
-		Secret:      strings.TrimSpace(body.Secret),
-		Enabled:     enabled,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:                 "wh_" + itoa(now.UnixMilli()) + "_" + randomHex5(),
+		Name:               strings.TrimSpace(body.Name),
+		URL:                strings.TrimSpace(body.URL),
+		Events:             body.Events,
+		Collections:        body.Collections,
+		Secret:             strings.TrimSpace(body.Secret),
+		Enabled:            enabled,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 		LastDeliveryStatus: "idle",
 	}
 

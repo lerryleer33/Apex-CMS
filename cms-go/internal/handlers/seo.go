@@ -139,12 +139,12 @@ func (d *Deps) GenerateContent(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Title         string `json:"title"`
+		Title          string `json:"title"`
 		CollectionSlug string `json:"collectionSlug"`
-		Type          string `json:"type"`
-		Tone          string `json:"tone"`
-		FocusKeyword  string `json:"focusKeyword"`
-		Category      string `json:"category"`
+		Type           string `json:"type"`
+		Tone           string `json:"tone"`
+		FocusKeyword   string `json:"focusKeyword"`
+		Category       string `json:"category"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
@@ -186,9 +186,9 @@ Return ONLY valid JSON: {"content":"markdown ~500 words","excerpt":"110-160 char
 		"title": cleanTitle,
 		"type":  orDefault(body.Type, "all"),
 		"data": gin.H{
-			"title":         cleanTitle,
-			"content":       str(parsed["content"]),
-			"excerpt":       str(parsed["excerpt"]),
+			"title":   cleanTitle,
+			"content": str(parsed["content"]),
+			"excerpt": str(parsed["excerpt"]),
 			"seo": gin.H{
 				"metaTitle":       str(parsed["metaTitle"]),
 				"metaDescription": str(parsed["metaDescription"]),
@@ -196,8 +196,8 @@ Return ONLY valid JSON: {"content":"markdown ~500 words","excerpt":"110-160 char
 				"robots":          "index, follow",
 				"schemaType":      "Article",
 			},
-			"readTime":      parsed["estimatedReadTime"],
-			"keyTakeaways":  parsed["keyTakeaways"],
+			"readTime":     parsed["estimatedReadTime"],
+			"keyTakeaways": parsed["keyTakeaways"],
 		},
 	}, gin.H{"source": "gemini_ai"})
 }

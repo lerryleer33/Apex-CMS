@@ -66,11 +66,11 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 		cleanKey)
 
 	var (
-		id, name                                    string
-		limit, minute, hour, day, breaches          int
-		enabled                                     bool
-		allowedCollections                          []byte
-		resetMinute                                 time.Time
+		id, name                           string
+		limit, minute, hour, day, breaches int
+		enabled                            bool
+		allowedCollections                 []byte
+		resetMinute                        time.Time
 	)
 	if err := row.Scan(&id, &name, &limit, &enabled, &allowedCollections,
 		&minute, &hour, &day, &resetMinute, &breaches); err != nil {
@@ -82,14 +82,14 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 
 	if !enabled {
 		return Result{Allowed: false, Status: 403,
-			Error:  fmt.Sprintf("API Key '%s' has been disabled by an administrator.", name),
-			KeyID:  id, KeyName: name}
+			Error: fmt.Sprintf("API Key '%s' has been disabled by an administrator.", name),
+			KeyID: id, KeyName: name}
 	}
 
 	if requestedCollection != "" && !contains(collections, "*") && !contains(collections, requestedCollection) {
 		return Result{Allowed: false, Status: 403,
-			Error:  fmt.Sprintf("API Key '%s' does not have permissions to access collection '%s'.", name, requestedCollection),
-			KeyID:  id, KeyName: name}
+			Error: fmt.Sprintf("API Key '%s' does not have permissions to access collection '%s'.", name, requestedCollection),
+			KeyID: id, KeyName: name}
 	}
 
 	if minute >= limit {
@@ -101,9 +101,9 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 		}
 		return Result{
 			Allowed: false, Status: 429,
-			Error:      fmt.Sprintf("Rate limit threshold exceeded: Maximum %d requests/minute reached for key '%s'.", limit, name),
-			Limit:      limit, Remaining: 0,
-			Reset:      resetMinute, RetryAfter: retry,
+			Error: fmt.Sprintf("Rate limit threshold exceeded: Maximum %d requests/minute reached for key '%s'.", limit, name),
+			Limit: limit, Remaining: 0,
+			Reset: resetMinute, RetryAfter: retry,
 			KeyID: id, KeyName: name,
 		}
 	}
