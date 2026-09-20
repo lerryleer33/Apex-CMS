@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/introspect"
+	"moderncms/internal/mail"
 	"moderncms/internal/ratelimit"
 	"moderncms/internal/storage"
 	"moderncms/internal/store"
@@ -27,8 +28,18 @@ type Deps struct {
 	Limiter    *ratelimit.Limiter  // PostgreSQL-backed rate limiter
 	Dispatcher *webhook.Dispatcher // webhook delivery
 	Storage    storage.Store       // media backend: local disk or S3-compatible
+	Mail       mail.Sender         // transactional email; nil falls back to the server log
 	Introspect *introspect.Scanner // frontend schema scanner (Admin-only)
 	ScanGate   sync.Mutex          // one outbound scan at a time
+}
+
+// mailKind names the configured email transport, or "none" when links are
+// written to the server log instead.
+func (d *Deps) mailKind() string {
+	if d.Mail == nil {
+		return mail.ProviderNone
+	}
+	return d.Mail.Kind()
 }
 
 // storageKind reports the active media backend, defaulting to local disk for
@@ -74,6 +85,9 @@ func (d *Deps) Health(c *gin.Context) {
 			// persona switching and pre-filled demo credentials when false.
 			"demoUsers": store.DemoSeedingEnabled(),
 			"storage":   d.storageKind(),
+			// Where password-reset links are delivered: "resend" or "none" (the
+			// server log). The studio words its recovery steps from this.
+			"mail": d.mailKind(),
 		},
 	})
 }

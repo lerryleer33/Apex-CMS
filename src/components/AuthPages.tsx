@@ -436,12 +436,16 @@ export const RegisterPage: React.FC = () => {
  * Password recovery, step 1: ask for a single-use link.
  *
  * Two deliberate choices are visible in the UI. The server never says whether
- * the account exists, so the page must not imply it either. And this deployment
- * has no mail server, so the link is written to the server log — the page says
- * where to look instead of pretending an email is on its way.
+ * the account exists, so the page must not imply it either. And where the link
+ * goes depends on the deployment: an email when it has a mail provider, and the
+ * server log when it does not — the page says which, instead of promising an
+ * email that was never sent.
  */
 export const ForgotPasswordPage: React.FC = () => {
-  const { requestPasswordReset, setAuthScreen } = useAuth();
+  const { requestPasswordReset, setAuthScreen, deployment } = useAuth();
+  // Until /api/health answers we assume the log, which is the CTA that still
+  // works without a mail provider.
+  const emailed = deployment?.mail === 'resend';
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [sent, setSent] = useState('');
@@ -520,16 +524,27 @@ export const ForgotPasswordPage: React.FC = () => {
       {sent && (
         <div className="mt-10 border-t border-rule pt-6">
           <div className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft mb-4">
-            Where to find the link
+            {emailed ? 'What happens next' : 'Where to find the link'}
           </div>
-          <ol className="space-y-2.5 text-sm text-ink-soft list-decimal ml-4 leading-relaxed">
-            <li>Open the server log — in Dokploy that is the app's Logs tab.</li>
-            <li>
-              Find the line starting with{' '}
-              <code className="font-mono text-[11px] text-ink">[password-reset]</code>.
-            </li>
-            <li>Open its link, or paste just the token on the next screen.</li>
-          </ol>
+          {emailed ? (
+            <ol className="space-y-2.5 text-sm text-ink-soft list-decimal ml-4 leading-relaxed">
+              <li>Open the message from this workspace's CMS.</li>
+              <li>Follow “Choose a new password” — the link works once.</li>
+              <li>
+                Still nothing after a minute? Check the spam folder; the link
+                expires in 30 minutes.
+              </li>
+            </ol>
+          ) : (
+            <ol className="space-y-2.5 text-sm text-ink-soft list-decimal ml-4 leading-relaxed">
+              <li>Open the server log — in Dokploy that is the app's Logs tab.</li>
+              <li>
+                Find the line starting with{' '}
+                <code className="font-mono text-[11px] text-ink">[password-reset]</code>.
+              </li>
+              <li>Open its link, or paste just the token on the next screen.</li>
+            </ol>
+          )}
           <button
             type="button"
             onClick={() => setAuthScreen('reset')}

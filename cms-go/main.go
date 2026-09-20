@@ -15,6 +15,7 @@ import (
 
 	"moderncms/internal/handlers"
 	"moderncms/internal/introspect"
+	"moderncms/internal/mail"
 	"moderncms/internal/middleware"
 	"moderncms/internal/ratelimit"
 	"moderncms/internal/scheduler"
@@ -65,12 +66,27 @@ func main() {
 		fmt.Println("[Modern Headless CMS] INTROSPECT_ALLOW_PRIVATE=1 — the scanner will fetch private addresses (dev only)")
 	}
 
+	// Transactional email. Resend when RESEND_API_KEY is set; otherwise
+	// password-reset links are written to this log, which the boot line below
+	// states plainly so a misconfigured deployment is obvious.
+	mailSender, err := mail.FromEnv()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "mail:", err)
+		os.Exit(1)
+	}
+	if mailSender == nil {
+		fmt.Println("[Modern Headless CMS] mail: RESEND_API_KEY is not set — password-reset links are written to this log")
+	} else {
+		fmt.Printf("[Modern Headless CMS] mail: password-reset links are emailed through %s\n", mailSender.Kind())
+	}
+
 	deps := &handlers.Deps{
 		Queries:    queries,
 		Limiter:    ratelimit.NewLimiter(pool),
 		Dispatcher: dispatcher,
 		Storage:    mediaStore,
 		Introspect: scanner,
+		Mail:       mailSender,
 	}
 
 	// Background scheduler: publishes drafts whose publish_at has passed.

@@ -51,11 +51,13 @@ wait_for "http://localhost:$FAKE_PORT/_debug/objects" "fake s3 endpoint is up" |
 
 start_s3_app() { # start_s3_app <port> [public base]
   local port="$1" base="${2:-}"
-  ( cd "$SCRIPT_DIR/.." && PORT="$port" \
+  # exec: otherwise $! is the subshell's pid and killing it orphans the server,
+  # which then keeps the port and serves a later run's assertions.
+  ( cd "$SCRIPT_DIR/.." && exec env PORT="$port" \
       STORAGE_DRIVER=s3 S3_ENDPOINT="127.0.0.1:$FAKE_PORT" S3_BUCKET=media \
       S3_ACCESS_KEY=testkey S3_SECRET_KEY=testsecret S3_USE_SSL=false \
       S3_PUBLIC_BASE_URL="$base" UPLOAD_DIR="$UPLOAD_SANDBOX" \
-      ./e2e/cms-server > "/tmp/e2e-s3-app-$port.log" 2>&1 ) &
+      ./e2e/cms-server ) > "/tmp/e2e-s3-app-$port.log" 2>&1 &
   APP_PIDS+=($!)
   wait_for "http://localhost:$port/api/health" "s3 app on port $port is up"
 }

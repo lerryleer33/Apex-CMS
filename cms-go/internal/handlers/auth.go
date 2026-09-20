@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/auth"
+	"moderncms/internal/mail"
 	"moderncms/internal/middleware"
 	"moderncms/internal/store"
 )
@@ -252,9 +253,15 @@ func (d *Deps) ForgotPassword(c *gin.Context) {
 	}
 
 	minutes := int(auth.ResetTokenTTL.Minutes())
+	// The answer depends on how this deployment delivers mail, never on whether
+	// the account exists — that is what keeps the endpoint unenumerable.
+	delivery := "server-log"
+	if d.Mail != nil {
+		delivery = "email"
+	}
 	reply := gin.H{
-		"message":          fmt.Sprintf("If that email has an account, a single-use reset link has been issued. It is written to the server log and expires in %d minutes.", minutes),
-		"delivery":         "server-log",
+		"message":          resetIssuedMessage(delivery, minutes),
+		"delivery":         delivery,
 		"expiresInMinutes": minutes,
 	}
 
@@ -278,7 +285,26 @@ func (d *Deps) ForgotPassword(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	logPasswordResetLink(publicBaseURL(c), u.Email, token)
+	base := publicBaseURL(c)
+	if d.Mail == nil {
+		logPasswordResetLink(base, u.Email, token)
+		ok(c, reply, nil)
+		return
+	}
+	link := fmt.Sprintf("%s/reset-password?token=%s", base, token)
+	if err := d.Mail.Send(ctx, passwordResetMessage(u.Email, link, minutes)); err != nil {
+		// A provider outage must not lock the owner out of their own account, so
+		// the link still lands somewhere they can reach: the server log.
+		log.Printf("[password-reset] emailing %s failed (%v) — link written to this log instead", u.Email, err)
+		logPasswordResetLink(base, u.Email, token)
+		reply["delivery"] = "server-log"
+		reply["message"] = resetIssuedMessage("server-log", minutes)
+		ok(c, reply, nil)
+		return
+	}
+	// Deliberately not "link for …": that phrasing marks the fallback below, and an
+	// operator greps for it to find links that never reached an inbox.
+	log.Printf("[password-reset] emailed to %s via %s", u.Email, d.Mail.Kind())
 	ok(c, reply, nil)
 }
 
@@ -289,6 +315,38 @@ func (d *Deps) ForgotPassword(c *gin.Context) {
 // The base URL comes from the request when APP_URL is unset, so the link an
 // operator copies out of the log is the one the user can actually open —
 // a hardcoded localhost would have to be edited by hand on every reset.
+// resetIssuedMessage is the one answer the endpoint gives, worded for the
+// transport this deployment actually uses.
+func resetIssuedMessage(delivery string, minutes int) string {
+	if delivery == "email" {
+		return fmt.Sprintf("If that email has an account, a single-use reset link is on its way to it. It expires in %d minutes.", minutes)
+	}
+	return fmt.Sprintf("If that email has an account, a single-use reset link has been issued. It is written to the server log and expires in %d minutes.", minutes)
+}
+
+// passwordResetMessage is the email itself: the link, its lifetime, and a line
+// telling the recipient what to do if they did not ask for it.
+func passwordResetMessage(to, link string, minutes int) mail.Message {
+	return mail.Message{
+		To:      to,
+		Subject: "Reset your CMS password",
+		Text: fmt.Sprintf(
+			"Someone asked to reset the password for this address.\n\n"+
+				"Choose a new password: %s\n\n"+
+				"The link works once and expires in %d minutes. If you did not ask for it, ignore this email — nothing has changed.",
+			link, minutes),
+		HTML: fmt.Sprintf(
+			`<div style="font-family:Georgia,'Times New Roman',serif;font-size:16px;line-height:1.6;color:#111">`+
+				`<h1 style="font-size:22px;margin:0 0 16px">Reset your password</h1>`+
+				`<p style="margin:0 0 16px">Someone asked to reset the password for this address.</p>`+
+				`<p style="margin:0 0 16px"><a href="%s" style="color:#111">Choose a new password</a> — or paste this into your browser:<br><code>%s</code></p>`+
+				`<p style="margin:0 0 16px">The link works once and expires in %d minutes.</p>`+
+				`<p style="margin:0;color:#555">If you did not ask for it, ignore this email — nothing has changed.</p>`+
+				`</div>`,
+			link, link, minutes),
+	}
+}
+
 func logPasswordResetLink(base, email, token string) {
 	log.Printf("[password-reset] link for %s (single use, valid %s): %s/reset-password?token=%s",
 		email, auth.ResetTokenTTL, base, token)

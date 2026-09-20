@@ -147,7 +147,7 @@ Base URL: `http://localhost:3000/api`
 | POST | `/auth/login` | — | Exchange email + password for a JWT (24 h) |
 | GET | `/auth/me` | — | Session user + permission set (anonymous → Viewer Guest) |
 | PUT | `/auth/password` | signed in | Change your own password |
-| POST | `/auth/forgot-password` | — | Ask for a single-use reset link (answers identically for unknown emails) |
+| POST | `/auth/forgot-password` | — | Ask for a single-use reset link, emailed when `RESEND_API_KEY` is set (answers identically for unknown emails) |
 | POST | `/auth/reset-password` | — | Spend a reset token: `{ token, newPassword }` |
 | GET | `/auth/users` | Admin | List accounts |
 | PUT | `/auth/users/:id/role` | Admin | Change a user's role (the last Admin cannot be demoted) |
@@ -219,16 +219,30 @@ A token that was presented but does not verify is always **401**; requests with 
 
 ### Password reset
 
-A forgotten password is recovered with a single-use link. No mail server is configured on this deployment, so the link is written to the **server log**, where the operator reads it (Dokploy's log view, `docker logs`, journald):
+A forgotten password is recovered with a single-use link. Delivery depends on one variable:
 
 ```bash
+# Email through Resend (https://resend.com) — what a real deployment wants.
+RESEND_API_KEY="re_…"
+MAIL_FROM="Studio <cms@your-domain.com>"   # must be verified with Resend
+
 curl -X POST http://localhost:3000/api/auth/forgot-password \
   -H 'Content-Type: application/json' -d '{"email":"you@example.com"}'
 
+# → { "success": true, "data": { "delivery": "email", "expiresInMinutes": 30, ... } }
+```
+
+`GET /api/health` reports which transport is live under `capabilities.mail` (`resend`, or `none`), and the studio's recovery screen words its next steps from that — it never promises an email a deployment cannot send.
+
+With no `RESEND_API_KEY` the link is written to the **server log** instead, where the operator reads it (Dokploy's log view, `docker logs`, journald):
+
+```bash
 # → { "success": true, "data": { "delivery": "server-log", "expiresInMinutes": 30, ... } }
 # docker logs <container> | grep password-reset
 # [password-reset] link for you@example.com (single use, valid 30m0s): http://…/reset-password?token=…
 ```
+
+The log is also the fallback when the provider rejects a message, so a Resend outage can never lock the owner out: the reason is logged and the link still lands somewhere reachable. `MAIL_FROM` defaults to Resend's shared testing sender (`onboarding@resend.dev`), which only delivers to the address that owns the API key — set a verified domain before going live. `RESEND_API_BASE` overrides the API host, which is how the end-to-end suite points the client at a local stand-in.
 
 Open the link and the studio walks through setting a new password (`/reset-password?token=…`). The same thing over the API:
 
@@ -248,7 +262,7 @@ curl -X POST http://localhost:3000/api/auth/reset-password \
 | No wasted links | The new password is validated **before** the token is spent, so a rejected password does not burn it |
 | 401, not 403 | Invalid, already used and expired are deliberately one answer (`code: invalid_reset_token`); separating them would let a caller probe tokens |
 
-Two limits worth knowing: **delivery is log-only**, so wire `ForgotPassword` to a mail provider before exposing this to end users; and **a reset does not revoke sessions already issued** (sessions are stateless JWTs), so a stolen token stays valid until it expires — rotating `JWT_SECRET` is what invalidates them, while `PUT /auth/password` remains the way to change a password you still know.
+Two limits worth knowing: **a reset does not revoke sessions already issued** (sessions are stateless JWTs), so a stolen token stays valid until it expires — rotating `JWT_SECRET` is what invalidates them, while `PUT /auth/password` remains the way to change a password you still know. And **email is best-effort**: a send failure is logged and retried by nobody, so the operator should still watch for the `[password-reset] … failed` line if users report missing messages.
 
 ### Example
 
@@ -464,7 +478,7 @@ This project is a feature-rich boilerplate, not yet a hardened production system
 - **No pagination cap or query cost limits** on list endpoints.
 - **One deployment, one tenant.** There is no workspace or organisation boundary; every account sees every collection it has the role for.
 
-Coverage today: `go test ./...` for the scanner, storage, auth middleware and the reset-token primitives, plus 15 end-to-end suites (`cms-go/e2e/run.sh`) covering auth/RBAC, content, webhooks, rate limits, media (local + S3), SEO/AI, scheduling, versioning, trash, schema import, SPA persistence, introspection and password reset.
+Coverage today: `go test ./...` for the scanner, storage, auth middleware, the reset-token primitives and the Resend client, plus 16 end-to-end suites (`cms-go/e2e/run.sh`) covering auth/RBAC, content, webhooks, rate limits, media (local + S3), SEO/AI, scheduling, versioning, trash, schema import, SPA persistence, introspection, password reset and email delivery through a stand-in Resend endpoint.
 
 Contributions welcome — pick an item above or open an issue with your own idea.
 

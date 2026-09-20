@@ -8,6 +8,12 @@ export interface DeploymentInfo {
   demoUsers: boolean;
   ai: boolean;
   schemaImport: boolean;
+  /**
+   * How password-reset links travel: 'resend' when the deployment has an email
+   * provider, 'none' when they go to the server log. The recovery screen words
+   * its steps from this instead of guessing.
+   */
+  mail: string;
 }
 
 export const PRESET_USERS: UserProfile[] = [
@@ -145,7 +151,8 @@ interface AuthContextType {
   /**
    * Ask the server for a single-use password-reset link. Answers the same way
    * whether or not the account exists (no user enumeration), and never returns
-   * the token itself: this deployment writes the link to the server log.
+   * the token itself — it is emailed, or written to the server log when the
+   * deployment has no mail provider.
    */
   requestPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
   /** Spend a reset token and set a new password. The token works once. */
@@ -249,7 +256,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setDeployment({
           demoUsers: body.capabilities.demoUsers === true,
           ai: body.capabilities.aiOptimization === true,
-          schemaImport: body.capabilities.schemaImport === true
+          schemaImport: body.capabilities.schemaImport === true,
+          mail: typeof body.capabilities.mail === 'string' ? body.capabilities.mail : 'none'
         });
       })
       .catch(() => {

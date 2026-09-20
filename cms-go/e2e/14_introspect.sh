@@ -66,8 +66,10 @@ BARE_URL="http://localhost:$BARE_PORT/"
 # SEED_DEMO_USERS=0 mirrors a production deployment: the existing demo accounts
 # still authenticate (only seeding is skipped), but the UI is told not to
 # advertise them.
-( cd "$SCRIPT_DIR/.." && PORT="$APP_PORT" INTROSPECT_ALLOW_PRIVATE=1 GEMINI_API_KEY="" SEED_DEMO_USERS=0 \
-    ./e2e/cms-server > "/tmp/e2e-introspect-app-$APP_PORT.log" 2>&1 ) &
+# exec: without it $! is the subshell's pid, so killing the subshell orphans the
+# server — which keeps the port and confuses the next suite that wants it.
+( cd "$SCRIPT_DIR/.." && exec env PORT="$APP_PORT" INTROSPECT_ALLOW_PRIVATE=1 GEMINI_API_KEY="" SEED_DEMO_USERS=0 \
+    ./e2e/cms-server ) > "/tmp/e2e-introspect-app-$APP_PORT.log" 2>&1 &
 PIDS+=($!)
 wait_for "http://localhost:$APP_PORT/api/health" "scan-capable app is up" || exit 1
 
