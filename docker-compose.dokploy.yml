@@ -62,8 +62,13 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ADMIN_NAME: ${ADMIN_NAME:-Site Admin}
-    ports:
-      - "${APP_PORT:-3000}:3000"
+    # The container port is declared, never published on the host: Dokploy's
+    # Traefik routes the domain straight to it. Publishing it fights Dokploy's
+    # own panel, which owns :3000 — that is exactly what
+    # "Bind for 0.0.0.0:3000 failed: port is already allocated" means.
+    # For laptop runs, add docker-compose.local.yml (see the deployment guide).
+    expose:
+      - "3000"
     volumes:
       # Media library must outlive redeploys.
       - uploads:/app/uploads
@@ -92,9 +97,12 @@ services:
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:-cms-minio}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-cms-minio-secret}
-    ports:
-      - "9000:9000"
-      - "9001:9001"
+    # Same reasoning as the app service: declare the ports, never publish them
+    # on the host. Reach the console through a Dokploy domain, or through the
+    # local override when running on your own machine.
+    expose:
+      - "9000"
+      - "9001"
     volumes:
       - miniodata:/data
 

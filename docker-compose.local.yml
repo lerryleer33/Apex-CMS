@@ -1,0 +1,24 @@
+# Local-only override for verifying the production image on your laptop.
+#
+#   JWT_SECRET=$(openssl rand -hex 32) \
+#   ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='change-me-please' \
+#   docker compose -f docker-compose.dokploy.yml -f docker-compose.local.yml up --build
+#
+# Then open http://localhost:3000
+#
+# Deliberately NOT named docker-compose.override.yml: Compose auto-loads that
+# name, which would smuggle host port publishing into Dokploy deployments and
+# re-create the "Bind for 0.0.0.0:3000 failed" conflict with Dokploy's panel.
+# Dokploy reads docker-compose.dokploy.yml alone, so this file never applies there.
+
+services:
+  app:
+    ports:
+      - "${APP_PORT:-3000}:3000"
+
+  # Only present when started with --profile minio; publishes the S3 API and the
+  # web console for local inspection (http://localhost:9001).
+  minio:
+    ports:
+      - "9000:9000"
+      - "9001:9001"

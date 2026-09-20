@@ -31,12 +31,14 @@ Media secara default disimpan di disk container (`/app/uploads`). Kalau nanti An
 JWT_SECRET=$(openssl rand -hex 32) \
 ADMIN_EMAIL=you@example.com \
 ADMIN_PASSWORD='change-me-please' \
-docker compose -f docker-compose.dokploy.yml up --build
+docker compose -f docker-compose.dokploy.yml -f docker-compose.local.yml up --build
 
 # di terminal lain:
 curl -s http://localhost:3000/api/health
 open http://localhost:3000        # login dengan ADMIN_EMAIL/ADMIN_PASSWORD
 ```
+
+`docker-compose.local.yml` hanya menambahkan publishing port 3000 untuk laptop. **File itu sengaja tidak dinamai `docker-compose.override.yml`** — Compose memuat nama itu secara otomatis, yang akan menyelundupkan publish port host ke deployment Dokploy dan memicu konflik dengan panel Dokploy di :3000.
 
 Kalau stack ini jalan, deployment Dokploy akan jalan — image dan environment-nya identik.
 
@@ -119,6 +121,8 @@ Alternatif tanpa `ADMIN_*`: pakai jalur bootstrap bawaan — **akun pertama yang
 Endpoint `/api/health` sengaja bisa diakses tanpa token, jadi healthcheck berfungsi tanpa kredensial.
 
 ## Langkah 7 — Domain + HTTPS
+
+> Kalau Anda deploy lewat **Compose** (bukan Application), komposenya memakai `expose: 3000`, bukan `ports: 3000:3000`. Dokumen resmi Dokploy menyarankan hal yang sama: *"Exposing the ports can lead to conflicts with other applications or ports"* — dan di server Dokploy, :3000 dikuasai panel Dokploy sendiri. Untuk compose, saat menambah domain sebutkan **service `app`** dan **port `3000`**, lalu **redeploy** (perubahan domain pada compose baru berlaku setelah redeploy).
 
 **Application → Domains → Add Domain**
 
@@ -239,6 +243,9 @@ docker compose --profile minio -f docker-compose.dokploy.yml up --build
 | Upload sukses tapi gambar 404/502 di mode s3 | Objek tidak ada di bucket, atau kredensial salah baca. Cek `capabilities.storage` di `/api/health` dan isi bucket di konsol MinIO |
 | Media hilang setelah pindah driver | Objek lama masih di volume disk, tidak ikut pindah. Salin dengan `mc mirror` (lihat Langkah 10) |
 | Build gagal di Nixpacks | Ganti Build Type ke **Dockerfile** (Langkah 4) |
+| `Bind for 0.0.0.0:3000 failed: port is already allocated` | Compose Anda mem-publish port host 3000, yang sudah dipakai panel Dokploy sendiri. **Perbaikan cepat tanpa ubah kode:** set env `APP_PORT=8080` di service Dokploy lalu deploy ulang. **Perbaikan benar:** compose di repo ini kini memakai `expose: 3000` (Traefik yang mengarahkan domain), jadi tarik commit terbaru lalu deploy ulang |
+| Container `unhealthy` dan domain tak jalan | Dokploy tidak me-root domain ke container yang healthcheck-nya gagal. Cek `/api/health` dari dalam container, atau hapus healthcheck dari compose bila lingkungan Anda memblokir loopback |
+| Domain compose 404 walau deploy sukses | Domain pada compose diset lewat label Traefik: pastikan service `app`, port `3000`, lalu **redeploy** — perubahan domain pada compose tidak berlaku otomatis |
 
 ## Catatan keamanan produksi
 
