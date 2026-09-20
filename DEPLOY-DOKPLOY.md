@@ -129,6 +129,31 @@ Penjelasan yang paling penting:
 >
 > Tipe deployment **Application (Dockerfile)** tidak punya batasan ini — variabelnya langsung disuntikkan.
 
+### Boot sekarang melaporkan **semua** masalah konfigurasi sekaligus
+
+Sebelumnya boot berhenti di masalah pertama, jadi satu setelan yang salah = satu siklus rebuild per masalah: hapus `DATABASE_URL`, redeploy, kena `S3_BUCKET` yang kurang, redeploy lagi. Sekarang seluruh set diperiksa lebih dulu, dan yang tersisa diperiksa bersamaan:
+
+```
+[Modern Headless CMS] configuration check: 3 problems (1 fatal, 2 warnings)
+  1. [fatal] postgres: DATABASE_URL still contains the template placeholder "THE_PASSWORD" …
+     Either unset DATABASE_URL to use the bundled db service, or set it to a real DSN, e.g.
+     DATABASE_URL="postgres://cms:YOUR_PASSWORD@db:5432/cms?sslmode=disable"  (service name inside the same Compose stack: db)
+  2. [warning] auth: JWT_SECRET is not set (or is the documented placeholder) — …
+     fix: generate one with: openssl rand -hex 32
+  3. [warning] ai: OPENROUTER_API_KEY is still the documented placeholder "sk-or-v1-..." …
+     fix: put a real key here, set one in the studio (Settings → AI & Models), or remove the variable
+Nothing was started. Fix all 3 above, then deploy once.
+```
+
+Dua fase, dan bedanya penting saat membaca log:
+
+| Fase | Kapan | Isinya |
+|---|---|---|
+| `configuration check` | sebelum apa pun dibuka | nilai env yang salah bentuk: placeholder, variabel storage yang kurang, `MAIL_FROM` tanpa alamat, password Admin terlalu pendek |
+| `startup` | setelah config lolos | kegagalan **menyambung**: DB tidak menjawab, bucket tidak ada/tidak terjangkau, dan **keduanya sekaligus** |
+
+**`[warning]` tidak pernah menghentikan boot.** Secret yang harus dirotasi atau kredensial yang berupa nilai contoh membuat server berjalan dengan aman-tapi-tidak-seperti-yang-terlihat, dan mematikannya hanya menukar masalah keamanan dengan outage. Karena itu keduanya dilaporkan di log **dan** di `/api/health`, tapi prosesnya tetap jalan.
+
 **AI (Gemini / OpenRouter) tidak butuh env sama sekali.** Setelah deploy, buka studio sebagai Admin → **Settings → AI & Models**, pilih provider, tempel API key, pilih model, lalu **Uji koneksi**. Key tersimpan terenkripsi (AES-256-GCM, kunci diturunkan dari `JWT_SECRET`), jadi dump atau backup database tidak memuatnya. Konsekuensi yang disengaja: **merotasi `JWT_SECRET` membuat key tersimpan tidak terbaca** — studio akan mengatakannya (`unreadable`) dan meminta Anda memasukkannya lagi, sementara fitur AI sementara jatuh ke hasil rule-based, bukan gagal.
 
 Env `AI_PROVIDER` / `AI_MODEL` / `OPENROUTER_API_KEY` / `GEMINI_API_KEY` tetap ada sebagai **default tingkat deploy** — berguna kalau Anda ingin AI siap sebelum ada yang login, atau sebagai cadangan ketika key tersimpan dihapus. Konfigurasi yang tersimpan selalu menang atas env.
@@ -321,7 +346,10 @@ curl -s https://cms.bulktube.pro/api/mcp \
 | Upload hilang setelah redeploy | Volume `/app/uploads` belum ditambahkan (Langkah 8) |
 | Upload berhasil tapi gambar 404 | `UPLOAD_DIR` tidak sama dengan mount path; keduanya harus `/app/uploads` |
 | Semua user ter-logout setelah deploy | `JWT_SECRET` berubah atau tidak di-set sama sekali |
-| Log memuat `[bootstrap] ADMIN_EMAIL is still the documented placeholder …` | `ADMIN_EMAIL`/`ADMIN_PASSWORD` masih berisi nilai contoh, jadi **tidak ada** akun Admin yang dibuat — itu pengaman, bukan kegagalan. Isi nilai sungguhan, atau daftar lewat UI: akun pertama di database kosong otomatis jadi Admin |
+| Log memuat `configuration check: N problems` | Bukan crash acak: ada N setelan yang salah dan semuanya sudah disebut satu per satu di blok itu. Perbaiki seluruhnya, lalu deploy sekali |
+| Log memuat `startup: N problems` | Konfigurasi lolos pemeriksaan, tapi ada yang tidak bisa dijangkau: DB, bucket, atau keduanya (disebut bersamaan dalam satu boot) |
+| Log memuat `[warning]` saja, server tetap jalan | Sengaja: rotasi `JWT_SECRET` atau kredensial yang masih nilai contoh tidak boleh mematikan layanan. Lihat `/api/health` untuk keadaan yang sama dari luar |
+| Log memuat `[warning] admin: ADMIN_EMAIL is still the documented placeholder …` | `ADMIN_EMAIL`/`ADMIN_PASSWORD` masih berisi nilai contoh, jadi **tidak ada** akun Admin yang dibuat — itu pengaman, bukan kegagalan. Isi nilai sungguhan, atau daftar lewat UI: akun pertama di database kosong otomatis jadi Admin |
 | `hostname resolving error: lookup THE_DB_HOST … server misbehaving` | `DATABASE_URL` masih berisi placeholder dari contoh env. **Hapus** variabel itu di Dokploy (pakai default compose yang menunjuk service `db`), atau isi DSN sungguhan, lalu deploy ulang. Aplikasi versi baru menolaknya saat boot dengan pesan yang menyebut perbaikannya, bukan error DNS dari dalam driver |
 | `JWT_SECRET` masih bernilai contoh (`hasil_openssl_rand_hex_32`) | Dikenali sebagai placeholder dan **diabaikan**, jadi sesi ditandatangani dengan secret dev yang dipublikasikan di repo ini. Ganti dengan `openssl rand -hex 32` lalu deploy ulang; ingat key AI yang tersimpan ikut tidak terbaca karena disegel dengan turunan `JWT_SECRET` |
 | `capabilities.jwtSecret` bernilai `development` | Sesi ditandatangani dengan secret yang dipublikasikan di repo ini — siapa pun yang membaca sumber bisa membuat token Admin. Set `JWT_SECRET` (`openssl rand -hex 32`) lalu deploy ulang |

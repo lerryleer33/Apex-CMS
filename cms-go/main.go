@@ -13,7 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"moderncms/internal/auth"
+	"moderncms/internal/configcheck"
 	"moderncms/internal/handlers"
 	"moderncms/internal/introspect"
 	"moderncms/internal/mail"
@@ -37,38 +37,72 @@ func listenPort() string {
 }
 
 func main() {
-	// PostgreSQL persistence (auto-creates schema + seeds on first run).
 	ctx := context.Background()
+
 	// Say which database is being contacted, and which source chose it. A
 	// DATABASE_URL in the platform silently outranks the Compose default, so
-	// the two lines below are the difference between "the app ignored the
-	// bundled db" and an afternoon of guessing. Only the host is printed — a
-	// DSN carries the password.
+	// this line is the difference between "the app ignored the bundled db" and
+	// an afternoon of guessing. Only the host is printed — a DSN carries the
+	// password.
 	if dsn := strings.TrimSpace(os.Getenv("DATABASE_URL")); dsn != "" {
 		fmt.Printf("[Modern Headless CMS] db: DATABASE_URL is set — connecting to host %q (the bundled db service is not used)\n", store.DSNHost(dsn))
 	} else {
 		fmt.Println("[Modern Headless CMS] db: using the PG* variables (default: the bundled db service)")
 	}
 
+	// Configuration is judged as a whole, before anything is opened. Boot used to
+	// stop at the first broken setting, which cost one rebuild per problem: an
+	// operator removed a placeholder DATABASE_URL, redeployed, hit a missing
+	// S3_BUCKET, redeployed again. This reports the whole set so a single deploy
+	// can fix all of it.
+	if problems := configcheck.Env(); len(problems) > 0 {
+		configcheck.Report(os.Stderr, problems, "configuration check")
+		if configcheck.HasFatal(problems) {
+			os.Exit(1)
+		}
+	}
+
+	// The subsystems below are opened independently and their failures are
+	// collected rather than acted on one at a time: a database that is down says
+	// nothing about whether the media bucket exists or whether the mail sender is
+	// configured, and an operator should learn all of it from one boot.
+	var failures []configcheck.Problem
+
+	// PostgreSQL persistence (auto-creates schema + seeds on first run).
 	pool, err := store.Connect(ctx, store.DefaultPGConfig())
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "postgres:", err)
-		os.Exit(1)
+		failures = append(failures, configcheck.Fatal("postgres", err.Error(), ""))
+	} else {
+		defer pool.Close()
 	}
-	defer pool.Close()
 
-	if auth.UsingDevelopmentSecret() {
-		fmt.Println("[Modern Headless CMS] auth: JWT_SECRET is not set (or is the documented placeholder) — sessions are signed with a secret published in this repository, so anyone who has read the source can forge an Admin token. Generate one with: openssl rand -hex 32")
-	}
 	// Media backend: local disk by default, any S3-compatible bucket with
-	// STORAGE_DRIVER=s3. Misconfiguration fails fast here, at boot, rather than
-	// on the first upload.
+	// STORAGE_DRIVER=s3. Misconfiguration fails here, at boot, rather than on the
+	// first upload.
 	mediaStore, err := storage.NewFromEnv()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "storage:", err)
+		failures = append(failures, configcheck.Fatal("storage", err.Error(), ""))
+	}
+
+	// Transactional email. Resend when RESEND_API_KEY is set; otherwise
+	// password-reset links are written to this log, which the boot line states
+	// plainly so a misconfigured deployment is obvious.
+	mailSender, err := mail.FromEnv()
+	if err != nil {
+		failures = append(failures, configcheck.Fatal("mail", err.Error(), ""))
+	}
+
+	if len(failures) > 0 {
+		configcheck.Report(os.Stderr, failures, "startup")
 		os.Exit(1)
 	}
+
 	fmt.Printf("[Modern Headless CMS] media storage driver: %s\n", mediaStore.Kind())
+	if mailSender == nil {
+		fmt.Println("[Modern Headless CMS] mail: RESEND_API_KEY is not set — password-reset links are written to this log")
+	} else {
+		fmt.Printf("[Modern Headless CMS] mail: password-reset links are emailed through %s\n", mailSender.Kind())
+	}
 
 	queries := store.NewQueries(pool)
 	dispatcher := webhook.NewDispatcher(nil, queries)
@@ -79,20 +113,6 @@ func main() {
 	scanner := introspect.NewScanner(introspect.ConfigFromEnv())
 	if scanner.Fetcher().AllowPrivateHosts() {
 		fmt.Println("[Modern Headless CMS] INTROSPECT_ALLOW_PRIVATE=1 — the scanner will fetch private addresses (dev only)")
-	}
-
-	// Transactional email. Resend when RESEND_API_KEY is set; otherwise
-	// password-reset links are written to this log, which the boot line below
-	// states plainly so a misconfigured deployment is obvious.
-	mailSender, err := mail.FromEnv()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "mail:", err)
-		os.Exit(1)
-	}
-	if mailSender == nil {
-		fmt.Println("[Modern Headless CMS] mail: RESEND_API_KEY is not set — password-reset links are written to this log")
-	} else {
-		fmt.Printf("[Modern Headless CMS] mail: password-reset links are emailed through %s\n", mailSender.Kind())
 	}
 
 	deps := &handlers.Deps{

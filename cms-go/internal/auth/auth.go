@@ -23,9 +23,14 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+// MinPasswordLength is the shortest password this system accepts. It is exported
+// so deployment configuration can be checked against the same rule the hashing
+// path enforces, instead of restating the number somewhere else.
+const MinPasswordLength = 8
+
 // HashPassword hashes a plaintext password with bcrypt (cost 12).
 func HashPassword(password string) (string, error) {
-	if len(password) < 8 {
+	if len(password) < MinPasswordLength {
 		return "", errors.New("password must be at least 8 characters")
 	}
 	bytes, err := bcrypt.GenerateFromPassword([]byte(password), 12)

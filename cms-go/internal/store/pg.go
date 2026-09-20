@@ -191,16 +191,15 @@ func BootstrapAdminFromEnv() (email, password, why string) {
 // changes go through /api/auth/password), so the env vars stay declarative and
 // never silently reset a live credential.
 func seedBootstrapAdmin(ctx context.Context, pool *pgxpool.Pool) error {
+	// A documented placeholder is a skip, not an error: the boot-time
+	// configuration check (internal/configcheck) reports it as a warning, so the
+	// reason is not repeated here.
 	email, password, why := BootstrapAdminFromEnv()
-	if why != "" {
-		log.Printf("[bootstrap] %s — no Admin account was seeded. Set real values, or register through the UI: the first account on an empty database is promoted to Admin.", why)
+	if why != "" || email == "" || password == "" {
 		return nil
 	}
-	if email == "" || password == "" {
-		return nil
-	}
-	if len(password) < 8 {
-		return fmt.Errorf("ADMIN_PASSWORD must be at least 8 characters")
+	if len(password) < auth.MinPasswordLength {
+		return fmt.Errorf("ADMIN_PASSWORD must be at least %d characters", auth.MinPasswordLength)
 	}
 	hash, err := auth.HashPassword(password)
 	if err != nil {

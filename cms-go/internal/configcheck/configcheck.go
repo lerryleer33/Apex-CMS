@@ -1,0 +1,250 @@
+// Package configcheck inspects a deployment's environment as a whole and reports
+// every problem it can see, not just the first one.
+//
+// The reason is the shape of the failure, not tidiness. Boot used to stop at the
+// first broken setting, so fixing a deployment meant one rebuild per problem:
+// an operator removed a placeholder DATABASE_URL, redeployed, hit a missing
+// S3_BUCKET, redeployed again. Each round costs a build and a log read. This
+// collects the whole set for the price of one.
+//
+// Two deliberate properties:
+//
+//   - Nothing here touches the network. It is a pure function of the
+//     environment, so it is safe to run before anything is opened and it can be
+//     unit-tested by setting variables.
+//   - It never decides severity on its own. A setting that stops the process is
+//     Fatal; a setting that lets the server run into a broken state (a public
+//     signing secret, a public Admin login) is a Warning, because refusing to
+//     boot over it would turn a security problem into an outage.
+package configcheck
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"moderncms/internal/ai"
+	"moderncms/internal/auth"
+	"moderncms/internal/mail"
+	"moderncms/internal/placeholder"
+	"moderncms/internal/storage"
+	"moderncms/internal/store"
+)
+
+// Severity separates "the process cannot start" from "the process starts wrong".
+type Severity int
+
+const (
+	// SeverityWarning: boot continues, but the deployment is not what it looks
+	// like — a published signing secret, a public Admin login, a credential that
+	// is actually a documentation value.
+	SeverityWarning Severity = iota
+	// SeverityFatal: the process must not start.
+	SeverityFatal
+)
+
+// Problem is one thing wrong with the deployment.
+type Problem struct {
+	Severity Severity
+	// Area names the subsystem an operator should look at: postgres, storage,
+	// mail, admin, auth, ai.
+	Area string
+	// Detail says what is wrong, in the operator's terms.
+	Detail string
+	// Fix is the action that resolves it. Empty when Detail already carries it.
+	Fix string
+}
+
+// Fatal builds a problem that must stop the boot.
+func Fatal(area, detail, fix string) Problem {
+	return Problem{Severity: SeverityFatal, Area: area, Detail: detail, Fix: fix}
+}
+
+// Warn builds a problem that lets the boot continue.
+func Warn(area, detail, fix string) Problem {
+	return Problem{Severity: SeverityWarning, Area: area, Detail: detail, Fix: fix}
+}
+
+// HasFatal reports whether any problem must stop the boot.
+func HasFatal(problems []Problem) bool {
+	for _, p := range problems {
+		if p.Severity == SeverityFatal {
+			return true
+		}
+	}
+	return false
+}
+
+// Env inspects the environment and returns every problem it finds. Order is
+// stable — the report is read by humans comparing two boots.
+func Env() []Problem {
+	var problems []Problem
+
+	// Postgres. A DSN still carrying a template placeholder can never resolve,
+	// and the driver reports that as a DNS failure that names neither the
+	// variable nor the fix.
+	if err := store.ValidateConnectionString(strings.TrimSpace(os.Getenv("DATABASE_URL"))); err != nil {
+		problems = append(problems, Fatal("postgres", err.Error(), ""))
+	}
+
+	// Media storage. FromEnv validates the selected driver without connecting,
+	// so a missing S3 variable is reported here rather than on the first upload.
+	if _, err := storage.FromEnv(); err != nil {
+		problems = append(problems, Fatal("storage", err.Error(),
+			"set the missing variables, or use STORAGE_DRIVER=local to keep uploads on disk in this container"))
+	}
+
+	// Email. FromEnv parses MAIL_FROM and returns nil when email is simply not
+	// configured, which is a supported state (reset links go to the log).
+	if _, err := mail.FromEnv(); err != nil {
+		problems = append(problems, Fatal("mail", err.Error(),
+			"MAIL_FROM takes the form: Studio <address@your-domain>"))
+	}
+	if v := strings.TrimSpace(os.Getenv("RESEND_API_KEY")); v != "" && placeholder.Is(v) {
+		problems = append(problems, Warn("mail",
+			fmt.Sprintf("RESEND_API_KEY is still the documented placeholder %q. The provider will reject every message, so a password reset looks like a Resend outage rather than a missing key.", v),
+			"put a real re_… key here, or remove the variable to write reset links to this log instead"))
+	}
+
+	// Bootstrap Admin. The same resolver the seeding path uses, so the report and
+	// the behaviour cannot disagree.
+	email, password, skipped := store.BootstrapAdminFromEnv()
+	switch {
+	case skipped != "":
+		problems = append(problems, Warn("admin", skipped+" — no Admin account was seeded",
+			"set real values, or register through the UI: the first account on an empty database is promoted to Admin"))
+	case email != "" && len(password) < auth.MinPasswordLength:
+		problems = append(problems, Fatal("admin",
+			fmt.Sprintf("ADMIN_PASSWORD must be at least %d characters", auth.MinPasswordLength),
+			"either shorten nothing and use a longer password, or remove ADMIN_EMAIL/ADMIN_PASSWORD and register through the UI"))
+	}
+
+	// Session signing. Non-fatal on purpose: refusing to boot would convert a
+	// security problem into an outage, and the fallback keeps local development
+	// and the e2e suites frictionless.
+	if auth.UsingDevelopmentSecret() {
+		problems = append(problems, Warn("auth",
+			"JWT_SECRET is not set (or is the documented placeholder) — sessions are signed with a secret published in this repository, so anyone who has read the source can forge an Admin token.",
+			"generate one with: openssl rand -hex 32"))
+	}
+
+	// AI provider credentials. AI is optional, so none of this stops the boot.
+	// What it stops is the confusion: a selected provider with no usable key, or
+	// a key that is really a documentation value, both read as "the AI is bad"
+	// rather than "the AI was never configured".
+	selected := strings.ToLower(strings.TrimSpace(os.Getenv("AI_PROVIDER")))
+	for _, c := range []struct{ env, provider string }{
+		{"OPENROUTER_API_KEY", ai.ProviderOpenRouter},
+		{"GEMINI_API_KEY", ai.ProviderGemini},
+	} {
+		raw := strings.TrimSpace(os.Getenv(c.env))
+		isSelected := selected == c.provider
+		// Only the provider this deployment actually selected is worth
+		// reporting; a placeholder in the other one is dead weight.
+		if selected != "" && !isSelected {
+			continue
+		}
+
+		switch {
+		case raw != "" && placeholder.Is(raw):
+			problems = append(problems, Warn("ai",
+				fmt.Sprintf("%s is still the documented placeholder %q, so it does not configure %s.", c.env, raw, c.provider),
+				"put a real key here, set one in the studio (Settings → AI & Models), or remove the variable"))
+		case raw == "" && isSelected:
+			problems = append(problems, Warn("ai",
+				fmt.Sprintf("AI_PROVIDER=%s but %s is not set, so every AI feature falls back to its deterministic result.", selected, c.env),
+				fmt.Sprintf("put a real key in %s, or set one in the studio (Settings → AI & Models), which takes precedence", c.env)))
+		}
+	}
+
+	return problems
+}
+
+// Report writes the problems as one block an operator can act on in a single
+// pass. heading names the phase: "configuration check" before anything is
+// opened, "startup" for failures that only appear once a connection is tried.
+func Report(w io.Writer, problems []Problem, heading string) {
+	if len(problems) == 0 {
+		return
+	}
+
+	fatals, warnings := 0, 0
+	for _, p := range problems {
+		if p.Severity == SeverityFatal {
+			fatals++
+			continue
+		}
+		warnings++
+	}
+
+	fmt.Fprintf(w, "\n[Modern Headless CMS] %s: %s\n", heading, summarise(len(problems), fatals, warnings))
+	for i, p := range problems {
+		// The area is already in the heading, and subsystem errors tend to
+		// repeat it ("mail: MAIL_FROM must …"). Strip one copy so the line reads
+		// as a sentence rather than as a stutter.
+		detail := strings.TrimPrefix(p.Detail, p.Area+": ")
+
+		fmt.Fprintf(w, "  %d. [%s] %s: %s\n", i+1, label(p.Severity), p.Area, firstLine(detail))
+		if rest := continuation(detail); rest != "" {
+			fmt.Fprintf(w, "     %s\n", rest)
+		}
+		if p.Fix != "" {
+			fmt.Fprintf(w, "     fix: %s\n", p.Fix)
+		}
+	}
+
+	if fatals > 0 {
+		fmt.Fprintf(w, "Nothing was started. Fix all %d above, then deploy once.\n", len(problems))
+	} else {
+		fmt.Fprintln(w, "Boot continues. The warnings above matter in production and are invisible from outside.")
+	}
+}
+
+func summarise(total, fatals, warnings int) string {
+	nouns := make([]string, 0, 2)
+	if fatals > 0 {
+		nouns = append(nouns, fmt.Sprintf("%d fatal", fatals))
+	}
+	if warnings > 0 {
+		nouns = append(nouns, fmt.Sprintf("%d warning%s", warnings, plural(warnings)))
+	}
+	return fmt.Sprintf("%d problem%s (%s)", total, plural(total), strings.Join(nouns, ", "))
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func label(s Severity) string {
+	if s == SeverityFatal {
+		return "fatal"
+	}
+	return "warning"
+}
+
+func firstLine(detail string) string {
+	if i := strings.Index(detail, "\n"); i >= 0 {
+		return strings.TrimSpace(detail[:i])
+	}
+	return strings.TrimSpace(detail)
+}
+
+// continuation renders every line after the first, so a multi-line detail keeps
+// the block's indentation instead of looking like a new problem.
+func continuation(detail string) string {
+	if i := strings.Index(detail, "\n"); i >= 0 {
+		var b strings.Builder
+		for j, ln := range strings.Split(strings.TrimRight(detail[i+1:], "\n"), "\n") {
+			if j > 0 {
+				b.WriteString("\n     ")
+			}
+			b.WriteString(strings.TrimSpace(ln))
+		}
+		return b.String()
+	}
+	return ""
+}
