@@ -29,6 +29,7 @@ import { CollectionSchema, ContentItem, FieldType } from '../types';
 import { READY_TO_USE_TEMPLATES, CollectionTemplatePreset } from '../data/schemaTemplates';
 import { useAuth } from '../context/AuthContext';
 import { ActiveTab } from './Navbar';
+import { SchemaImporter } from './SchemaImporter';
 
 interface TemplateLibraryProps {
  collections: CollectionSchema[];
@@ -340,10 +341,15 @@ export const TemplateLibrary: React.FC<TemplateLibraryProps> = ({
  </button>
  </div>
  </div>
- )}
+ )}	{/* Import an existing frontend's schema */}
+	<SchemaImporter
+		collections={collections}
+		onCreateCollection={onCreateCollection}
+		onNavigateTab={onNavigateTab}
+	/>
 
- {/* Filter and Search Bar */}
- <div className="bg-paper p-4 border border-rule flex flex-col md:flex-row items-center justify-between gap-4">
+	{/* Filter and Search Bar */}
+	<div className="bg-paper p-4 border border-rule flex flex-col md:flex-row items-center justify-between gap-4">
  {/* Category Filter Pills */}
  <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
  {categories.map((cat) => (

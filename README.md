@@ -31,6 +31,7 @@ A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 
 - **Directus-style REST API** — filtering by status, full-text search, sorting on any field, pagination, and sparse fieldsets (`?fields=title,seo`)
 - **Batch operations** — bulk status updates and atomic bulk deletes with a single request
 - **Template library** — ready-made collection blueprints (blog, products, docs, events) with seed content, one-click install
+- **Import from a frontend URL** — point the CMS at an already-deployed frontend and it reads what that frontend actually exposes (HTML head, JSON-LD, sitemap, and the `/api/content/*` calls plus field names baked into its JS bundle) to propose collections, field types, confidence scores and the evidence behind each one. Nothing is created until you review and tick it; sample items are lifted from real pages as drafts
 - **Draft → published → archived** workflow with automatic `publishedAt` timestamping
 
 ### API Infrastructure
@@ -44,7 +45,7 @@ A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 
 
 ### Platform
 - **RBAC** — Admin / Editor / Viewer roles enforced on both client and server
-- **AI assistance** — Gemini-powered SEO metadata, content drafting, and media alt-text; every AI feature falls back to a rule-based generator when no API key is configured
+- **AI assistance** — Gemini-powered SEO metadata, content drafting, and media alt-text, plus optional refinement of imported schemas (names, descriptions, field types) that can never invent or drop a field; every AI feature falls back to a rule-based generator when no API key is configured
 - **Single binary deployment** — the Go server serves the built SPA and the full API from one process
 
 ---
@@ -179,6 +180,7 @@ Base URL: `http://localhost:3000/api`
 | GET | `/seo/robots.txt` | — | robots.txt with sitemap pointer |
 | POST | `/ai/seo-optimize` | Editor+ | Generate SEO metadata for content |
 | POST | `/ai/generate-content` | Editor+ | Generate article draft/summary/SEO |
+| POST | `/introspect/scan` | Admin | Scan a deployed frontend URL and propose a schema (`{ url, useAi? }`) — read-only, creates nothing |
 
 ¹ Public content reads accept an optional API key (`x-api-key` header, `?apiKey=` query, or `Authorization: Bearer`). When a key is present, rate limiting and collection scoping are enforced.
 

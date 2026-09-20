@@ -255,3 +255,68 @@ export interface ApiKeyRateLimit {
   updatedAt: string;
 }
 
+/**
+ * Schema import (POST /api/introspect/scan).
+ *
+ * The scanner reads a deployed frontend — its HTML head, JSON-LD, sitemap and
+ * app bundle — and answers with a *proposal*. Nothing is created until the user
+ * reviews it and posts the accepted parts to /api/collections.
+ */
+export interface IntrospectField {
+  id: string;
+  name: string;
+  key: string;
+  type: FieldType;
+  required?: boolean;
+  isTitleField?: boolean;
+  helpText?: string;
+  options?: string[];
+  /** How sure the scanner is that this field exists: 0..1. */
+  confidence: number;
+  /** Why it believes so, as human-readable evidence strings. */
+  evidence?: string[];
+}
+
+export interface IntrospectSeedItem {
+  slug: string;
+  status?: ContentStatus;
+  data: Record<string, FieldValue>;
+  /** The page the sample values were read from. */
+  source?: string;
+  collectionSlug?: string;
+}
+
+export interface IntrospectCollection {
+  slug: string;
+  name: string;
+  description: string;
+  icon: string;
+  confidence: number;
+  evidence?: string[];
+  fields: IntrospectField[];
+  seedItems?: IntrospectSeedItem[];
+}
+
+export interface IntrospectSignal {
+  kind: string;
+  detail: string;
+  source?: string;
+  count?: number;
+}
+
+export interface IntrospectProposal {
+  sourceUrl: string;
+  finalUrl?: string;
+  fetchedAt: string;
+  durationMs: number;
+  framework?: string;
+  siteTitle?: string;
+  /** Which signal groups the proposal was built from. */
+  strategy: string;
+  collections: IntrospectCollection[];
+  signals: IntrospectSignal[];
+  warnings: string[];
+  aiRefined?: boolean;
+  pagesFetched: number;
+  bundlesFetched: number;
+}

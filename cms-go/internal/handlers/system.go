@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/introspect"
 	"moderncms/internal/middleware"
 	"moderncms/internal/ratelimit"
 	"moderncms/internal/storage"
@@ -26,6 +28,8 @@ type Deps struct {
 	Limiter    *ratelimit.Limiter  // PostgreSQL-backed rate limiter
 	Dispatcher *webhook.Dispatcher // webhook delivery
 	Storage    storage.Store       // media backend: local disk or S3-compatible
+	Introspect *introspect.Scanner // frontend schema scanner (Admin-only)
+	ScanGate   sync.Mutex          // one outbound scan at a time
 }
 
 // storageKind reports the active media backend, defaulting to local disk for
@@ -79,6 +83,7 @@ func (d *Deps) Health(c *gin.Context) {
 			"dynamicSchema":     true,
 			"sitemapGeneration": true,
 			"aiOptimization":    os.Getenv("GEMINI_API_KEY") != "",
+			"schemaImport":      d.Introspect != nil,
 			"storage":           d.storageKind(),
 		},
 	})

@@ -221,6 +221,24 @@ docker compose --profile minio -f docker-compose.dokploy.yml up --build
 # konsol MinIO: http://localhost:9001
 ```
 
+## Langkah 11 — Import schema dari frontend (opsional, tanpa konfigurasi)
+
+Tab **Blueprints → Import schema from a deployed frontend** memindai URL frontend Anda dan mengusulkan koleksi beserta field-nya. Tidak ada env tambahan yang wajib; yang perlu Anda tahu:
+
+- **Admin-only.** Endpoint `POST /api/introspect/scan` menolak Editor dan Viewer (403), dan pemindaian tidak membuat apa pun — penerapan tetap lewat `POST /api/collections`.
+- **Butuh egress keluar** dari container (HTTPS ke frontend Anda). Kalau server tanpa internet keluar, pemindaian akan gagal dengan 502.
+- **Alamat privat diblokir** secara default: loopback, `10/8`, `172.16/12`, `192.168/16`, link-local, dan `169.254.169.254` (metadata cloud). Ini yang mencegah endpoint ini jadi pintu SSRF ke jaringan internal Anda, dan blokir itu juga berlaku di **setiap hop redirect**.
+- **`INTROSPECT_ALLOW_PRIVATE=1`** mematikan guard itu dan hanya boleh dipakai untuk fixture lokal/testing. Jangan pernah menyalakannya di server yang bisa diakses publik.
+
+Setelan opsional:
+
+```env
+INTROSPECT_TIMEOUT_SECONDS=45   # batas total satu pemindaian (default 45)
+INTROSPECT_MAX_BUNDLES=6        # maksimum file JS yang diunduh (default 6)
+```
+
+Kalau `GEMINI_API_KEY` di-set, hasil pemindaian dirapikan AI (nama, deskripsi, tipe field). Lapisan itu tidak pernah menambah atau menghapus field — ia hanya memperbaiki yang sudah ditemukan.
+
 ## Update & rollback
 
 - **Update:** push ke branch yang di-deploy, lalu **Deploy** (atau aktifkan auto-deploy dari Git webhook).
@@ -246,6 +264,9 @@ docker compose --profile minio -f docker-compose.dokploy.yml up --build
 | `Bind for 0.0.0.0:3000 failed: port is already allocated` | Compose Anda mem-publish port host 3000, yang sudah dipakai panel Dokploy sendiri. **Perbaikan cepat tanpa ubah kode:** set env `APP_PORT=8080` di service Dokploy lalu deploy ulang. **Perbaikan benar:** compose di repo ini kini memakai `expose: 3000` (Traefik yang mengarahkan domain), jadi tarik commit terbaru lalu deploy ulang |
 | Container `unhealthy` dan domain tak jalan | Dokploy tidak me-root domain ke container yang healthcheck-nya gagal. Cek `/api/health` dari dalam container, atau hapus healthcheck dari compose bila lingkungan Anda memblokir loopback |
 | Domain compose 404 walau deploy sukses | Domain pada compose diset lewat label Traefik: pastikan service `app`, port `3000`, lalu **redeploy** — perubahan domain pada compose tidak berlaku otomatis |
+| Import schema: `… is a private address` | URL yang Anda tempel menunjuk ke jaringan internal (atau `localhost`). Pakai URL publik; guard SSRF sengaja menolaknya |
+| Import schema: 502 / timeout | Container tidak bisa keluar ke internet, atau situsnya lambat. Cek egress server; naikkan `INTROSPECT_TIMEOUT_SECONDS` bila situsnya memang berat |
+| Import schema: proposal kosong | Bundle frontend tidak menyebut `/api/content/<slug>` dan tidak ada sitemap. Pakai blueprint manual, atau arahkan pemindai ke halaman yang memuat daftar konten |
 
 ## Catatan keamanan produksi
 

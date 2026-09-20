@@ -107,12 +107,20 @@ fi
 
 # 14. Tampered token is rejected: the session falls back to anonymous Guest,
 #      never to the token's claimed identity.
-# Replace the last character with a DIFFERENT one (x->y, else x) — appending a
-# fixed char is a no-op 1-in-N times when the token already ends with it.
-LAST_CH="${VIEWER_TOKEN: -1}"
-REPL_CH="x"
-[ "$LAST_CH" = "x" ] && REPL_CH="y"
-TAMPERED_TOKEN="${VIEWER_TOKEN%?}${REPL_CH}"
+# Tamper the signature's FIRST character, not the last: the final base64url
+# character of a 32-byte HMAC carries only padding bits, so swapping it can
+# decode to the very same signature and leave the token valid — which made this
+# assertion pass or fail depending on the token. The first character always
+# changes a real byte.
+SIG_SEG="${VIEWER_TOKEN##*.}"
+SIG_HEAD="${SIG_SEG:0:1}"
+if [ "$SIG_HEAD" = "A" ]; then
+  SIG_HEAD="B"
+else
+  SIG_HEAD="A"
+fi
+TAMPERED_TOKEN="${VIEWER_TOKEN%.*}.${SIG_HEAD}${SIG_SEG:1}"
+assert_ne "the tampered token really differs from the original" "$TAMPERED_TOKEN" "$VIEWER_TOKEN"
 TAMPERED_ME=$(curl -s "$BASE/auth/me" -H "Authorization: Bearer $TAMPERED_TOKEN")
 assert_json "tampered token is not authenticated" "$TAMPERED_ME" '.data.user.id' ""
 TAMPER_USERS=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/users" \

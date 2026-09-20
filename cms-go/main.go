@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/handlers"
+	"moderncms/internal/introspect"
 	"moderncms/internal/middleware"
 	"moderncms/internal/ratelimit"
 	"moderncms/internal/scheduler"
@@ -55,7 +56,22 @@ func main() {
 
 	queries := store.NewQueries(pool)
 	dispatcher := webhook.NewDispatcher(nil, queries)
-	deps := &handlers.Deps{Queries: queries, Limiter: ratelimit.NewLimiter(pool), Dispatcher: dispatcher, Storage: mediaStore}
+
+	// Frontend schema scanner: fetches a URL the Admin supplies and proposes a
+	// schema. The private-address guard is on unless INTROSPECT_ALLOW_PRIVATE=1
+	// is set, which is meant for local fixtures only.
+	scanner := introspect.NewScanner(introspect.ConfigFromEnv())
+	if scanner.Fetcher().AllowPrivateHosts() {
+		fmt.Println("[Modern Headless CMS] INTROSPECT_ALLOW_PRIVATE=1 — the scanner will fetch private addresses (dev only)")
+	}
+
+	deps := &handlers.Deps{
+		Queries:    queries,
+		Limiter:    ratelimit.NewLimiter(pool),
+		Dispatcher: dispatcher,
+		Storage:    mediaStore,
+		Introspect: scanner,
+	}
 
 	// Background scheduler: publishes drafts whose publish_at has passed.
 	schedCtx, schedCancel := context.WithCancel(context.Background())
@@ -114,6 +130,14 @@ func main() {
 			authGroup.PUT("/users/:id/role", middleware.RequireRole(middleware.RoleAdmin), deps.UpdateUserRole)
 			authGroup.DELETE("/users/:id", middleware.RequireRole(middleware.RoleAdmin), deps.DeleteUser)
 		}
+	}
+
+	// Schema import: scans a deployed frontend and proposes a schema. Admin
+	// only, and read-only — applying a proposal goes through POST /collections
+	// so schema mutation has a single code path.
+	intro := api.Group("/introspect")
+	{
+		intro.POST("/scan", middleware.RequireRole(middleware.RoleAdmin), deps.IntrospectScan)
 	}
 
 	// Collections (schema).
