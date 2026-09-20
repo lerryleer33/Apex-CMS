@@ -1,0 +1,103 @@
+# Production-parity stack for local verification before deploying.
+#
+# It runs the exact image Dokploy builds (same Dockerfile) plus a Postgres
+# instance, with the same env contract used in production. If this works on
+# your machine, Dokploy will work too.
+#
+#   JWT_SECRET=$(openssl rand -hex 32) \
+#   ADMIN_EMAIL=you@example.com \
+#   ADMIN_PASSWORD='change-me-please' \
+#   docker compose -f docker-compose.dokploy.yml up --build
+#
+# Then open http://localhost:3000
+#
+# Can also be pasted into Dokploy's "Compose" deployment type, in which case
+# attach the domain from the Dokploy UI (or add Traefik labels) and keep the
+# app service port at 3000.
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cms_dev_password}
+      POSTGRES_DB: cms
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cms -d cms"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Intentionally not published: the database stays on the internal network.
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Full DSN form — wins over the individual PG* variables.
+      DATABASE_URL: postgres://cms:${POSTGRES_PASSWORD:-cms_dev_password}@db:5432/cms?sslmode=disable
+      # Required in production: without it every restart invalidates all tokens.
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET, e.g. openssl rand -hex 32}
+      UPLOAD_DIR: /app/uploads
+      # Media backend: leave STORAGE_DRIVER unset (local disk) or set "s3" and
+      # start the optional minio service below with --profile minio.
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      S3_USE_SSL: ${S3_USE_SSL:-false}
+      # 0 keeps the well-known demo logins out of a public deployment.
+      SEED_DEMO_USERS: ${SEED_DEMO_USERS:-0}
+      # Optional owner account, created only when the users table has no entry
+      # with this email — an existing password is never overwritten.
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-Site Admin}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      # Media library must outlive redeploys.
+      - uploads:/app/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  # Optional S3-compatible object store, used only with:
+  #   docker compose --profile minio -f docker-compose.dokploy.yml up --build
+  # together with STORAGE_DRIVER=s3, S3_ENDPOINT=minio:9000, S3_BUCKET=cms-media
+  # and the matching credentials. The console is on http://localhost:9001.
+  minio:
+    image: minio/minio:latest
+    profiles: ["minio"]
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-cms-minio}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-cms-minio-secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
+  uploads:
+  miniodata:

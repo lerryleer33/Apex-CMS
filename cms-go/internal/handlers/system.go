@@ -12,6 +12,7 @@ import (
 
 	"moderncms/internal/middleware"
 	"moderncms/internal/ratelimit"
+	"moderncms/internal/storage"
 	"moderncms/internal/store"
 	"moderncms/internal/webhook"
 )
@@ -20,10 +21,20 @@ const cmsVersion = "1.2.0"
 
 // Deps bundles shared dependencies for all handlers.
 type Deps struct {
-	Store      *store.Store          // legacy in-memory seed source (deprecated)
-	Queries    *store.Queries        // PostgreSQL data access
-	Limiter    *ratelimit.Limiter    // PostgreSQL-backed rate limiter
-	Dispatcher *webhook.Dispatcher   // webhook delivery
+	Store      *store.Store        // legacy in-memory seed source (deprecated)
+	Queries    *store.Queries      // PostgreSQL data access
+	Limiter    *ratelimit.Limiter  // PostgreSQL-backed rate limiter
+	Dispatcher *webhook.Dispatcher // webhook delivery
+	Storage    storage.Store       // media backend: local disk or S3-compatible
+}
+
+// storageKind reports the active media backend, defaulting to local disk for
+// callers that build Deps without a store (tests, legacy paths).
+func (d *Deps) storageKind() string {
+	if d.Storage == nil {
+		return storage.DriverLocal
+	}
+	return d.Storage.Kind()
 }
 
 func nowPtr() *time.Time {
@@ -68,6 +79,7 @@ func (d *Deps) Health(c *gin.Context) {
 			"dynamicSchema":     true,
 			"sitemapGeneration": true,
 			"aiOptimization":    os.Getenv("GEMINI_API_KEY") != "",
+			"storage":           d.storageKind(),
 		},
 	})
 }

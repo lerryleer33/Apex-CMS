@@ -109,6 +109,14 @@ func (d *Dispatcher) Deliver(wh *store.WebhookSubscription, event store.WebhookE
 	}
 	log.DurationMs = time.Since(start).Milliseconds()
 
+	// Persist the subscription's last-delivery status for every dispatch
+	// (previously only test pings updated it).
+	if log.Status != "" {
+		ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel2()
+		_ = d.Queries.UpdateWebhookDeliveryStatus(ctx2, wh.ID, log.Status, log.StatusCode, wh.LastDeliveryAt)
+	}
+
 	d.record(log)
 	return log
 }

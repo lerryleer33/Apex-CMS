@@ -67,6 +67,21 @@ export interface ContentItem {
   createdAt: string;
   updatedAt: string;
   publishedAt?: string;
+  publishAt?: string;
+  deletedAt?: string;
+  deletedBy?: string;
+}
+
+export interface ContentRevision {
+  id: string;
+  itemId: string;
+  version: number;
+  data: Record<string, FieldValue>;
+  seo: SeoMetadata;
+  slug: string;
+  status: string;
+  editedBy: string;
+  createdAt: string;
 }
 
 export interface SeoAuditResult {

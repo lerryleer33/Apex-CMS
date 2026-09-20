@@ -213,12 +213,15 @@ func (d *Deps) UpdateMedia(c *gin.Context) {
 }
 
 // DeleteMedia mirrors DELETE /api/media/:id.
+// Locally stored files (/uploads/...) are removed from disk as well.
 func (d *Deps) DeleteMedia(c *gin.Context) {
 	if blocked := requireWrite(c); blocked {
 		return
 	}
 	id := c.Param("id")
 
+	// Fetch first so we can clean the file from disk after the row goes away.
+	asset, getErr := d.Queries.GetMedia(c.Request.Context(), id)
 	found, err := d.Queries.DeleteMedia(c.Request.Context(), id)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
@@ -227,6 +230,12 @@ func (d *Deps) DeleteMedia(c *gin.Context) {
 	if !found {
 		fail(c, http.StatusNotFound, "Asset not found")
 		return
+	}
+	if getErr == nil && asset != nil {
+		d.deleteMediaFile(c.Request.Context(), asset.URL)
+		if asset.ThumbnailURL != asset.URL {
+			d.deleteMediaFile(c.Request.Context(), asset.ThumbnailURL)
+		}
 	}
 	ok(c, nil, gin.H{"message": "Asset deleted successfully"})
 }

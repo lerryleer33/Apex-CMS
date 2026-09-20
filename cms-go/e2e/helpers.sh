@@ -36,14 +36,39 @@ BASE_URL="${BASE_URL:-http://localhost:3000}"
 
 # --- HTTP helpers ---
 # jq availability is assumed; asserted by the runner.
-http() { # method path [json-body] [extra-header...]
+
+# role_token <Role> — exchange demo credentials for a real JWT (cached).
+role_token() {
+  local role="$1"
+  local email
+  case "$role" in
+    Admin)  email="alex.rivera@cms-studio.io" ;;
+    Editor) email="elena.rostova@cms-studio.io" ;;
+    *)      email="marcus.chen@cms-studio.io" ;;
+  esac
+  local var="TOKEN_$(echo "$role" | tr '[:lower:]' '[:upper:]')"
+  if [ -z "${!var:-}" ]; then
+    local resp
+    resp=$(curl -s -X POST "$BASE/auth/login" -H 'Content-Type: application/json' \
+      -d "{\"email\":\"$email\",\"password\":\"demo1234\"}")
+    printf -v "$var" '%s' "$(echo "$resp" | jq -r '.data.token // empty')"
+  fi
+  printf '%s' "${!var:-}"
+}
+
+# http METHOD PATH [json-body] [extra-header...]
+# Requests carry a real Bearer token for $ROLE (default Admin), matching the
+# production auth model. Callers may still pass extra curl headers.
+http() {
   local method="$1" path="$2" body="${3:-}"; shift 3 2>/dev/null || shift "$#"
+  local token
+  token=$(role_token "${ROLE:-Admin}")
   if [ -n "$body" ]; then
     curl -s -X "$method" "$BASE$path" -H 'Content-Type: application/json' \
-      ${ROLE:+-H "x-user-role: $ROLE"} "$@" -d "$body"
+      -H "Authorization: Bearer $token" "$@" -d "$body"
   else
     curl -s -X "$method" "$BASE$path" \
-      ${ROLE:+-H "x-user-role: $ROLE"} "$@"
+      -H "Authorization: Bearer $token" "$@"
   fi
 }
 
@@ -74,7 +99,9 @@ assert_status() {
   local desc="$1" path="$2" want="$3" method="${4:-GET}" body="${5:-}" role="${6:-}"
   local args=(-s -o /dev/null -w '%{http_code}' -X "$method" "$BASE$path")
   [ -n "$body" ] && args+=(-H 'Content-Type: application/json' -d "$body")
-  [ -n "$role" ] && args+=(-H "x-user-role: $role")
+  if [ -n "$role" ]; then
+    args+=("-H" "Authorization: Bearer $(role_token "$role")")
+  fi
   local got; got=$(curl "${args[@]}")
   assert_eq "$desc" "$got" "$want"
 }

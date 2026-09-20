@@ -1,0 +1,26 @@
+# Build context hygiene — smaller context means faster Dokploy builds.
+
+# Node
+node_modules
+dist
+*.log
+
+# Go build artifacts and the e2e suite (shell suites + ~40 MB test binary)
+cms-go/cms-server
+cms-go/e2e
+
+# Local media library: never bake user uploads into the image, they belong in
+# the /app/uploads volume.
+uploads
+
+# Secrets and environment
+.env
+.env.*
+!.env.deploy.example
+
+# Version control / editor / OS noise
+.git
+.gitignore
+.cursor
+.freebuff
+.DS_Store

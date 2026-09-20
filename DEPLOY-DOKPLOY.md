@@ -1,0 +1,247 @@
+# Deploy ke Dokploy
+
+Panduan ini men-deploy **Modern Headless CMS** ke [Dokploy](https://dokploy.com) sebagai **satu container** (Go menyajikan API + SPA), dengan Postgres sebagai database service dan volume persisten untuk media.
+
+## Arsitektur yang di-deploy
+
+| Bagian | Disajikan oleh | Port |
+|---|---|---|
+| REST API | Go (Gin) | `/api/*` |
+| File media | disk lokal (`UPLOAD_DIR`) | `/uploads/*` |
+| SPA (React + Vite) | `dist/` yang di-build di image | sisanya + fallback routing |
+
+Satu origin → tidak ada preflight CORS, tidak perlu dua domain.
+
+## File yang sudah disiapkan
+
+```
+Dockerfile                    multi-stage: node (SPA) → golang (API) → alpine (runtime)
+.dockerignore                 context build tetap kecil (node_modules, dist, uploads, e2e dikecualikan)
+docker-compose.dokploy.yml    stack uji lokal (app + Postgres + volume, MinIO opsional)
+.env.deploy.example           daftar lengkap environment variable produksi
+```
+
+Media secara default disimpan di disk container (`/app/uploads`). Kalau nanti Anda butuh lebih dari satu replika atau ingin media dilayani CDN, lihat [Langkah 10 — Object storage (MinIO)](#langkah-10--object-storage-minio-opsional).
+
+> Catatan kejujuran: image ini belum pernah di-build di mesin kerja Anda karena Docker tidak terpasang di sana. Langkah 0 di bawah adalah cara memverifikasinya lebih dulu; kalau Anda tidak punya Docker lokal, lewati saja — Dokploy akan mem-build-nya dan setiap masalah akan terlihat di log build.
+
+## Langkah 0 — Uji lokal dulu (opsional, sangat disarankan)
+
+```bash
+JWT_SECRET=$(openssl rand -hex 32) \
+ADMIN_EMAIL=you@example.com \
+ADMIN_PASSWORD='change-me-please' \
+docker compose -f docker-compose.dokploy.yml up --build
+
+# di terminal lain:
+curl -s http://localhost:3000/api/health
+open http://localhost:3000        # login dengan ADMIN_EMAIL/ADMIN_PASSWORD
+```
+
+Kalau stack ini jalan, deployment Dokploy akan jalan — image dan environment-nya identik.
+
+## Langkah 1 — Push repo
+
+Dokploy mengambil kode dari Git (GitHub/GitLab/Gitea/Bitbucket). Push branch yang ingin di-deploy:
+
+```bash
+git add Dockerfile .dockerignore docker-compose.dokploy.yml .env.deploy.example DEPLOY-DOKPLOY.md
+git commit -m "Add Docker/Dokploy deployment artifacts"
+git push origin main
+```
+
+Jangan pernah commit file `.env` berisi rahasia; `.dockerignore` sudah mengabaikannya.
+
+## Langkah 2 — Buat Project di Dokploy
+
+**Projects → Create Project** (misal `modern-cms`) → buka project itu → pilih environment (default `production`).
+
+## Langkah 3 — Buat database Postgres
+
+**Create Service → Database → Postgres**
+
+- Name: `cms-db`
+- Database Name: `cms`
+- User: `cms`
+- Password: biarkan generated (simpan!)
+- External Port: **kosongkan** — biarkan hanya di jaringan internal
+
+Setelah dibuat, salin **Internal Connection URL** (formatnya `postgres://cms:PASSWORD@cms-db:5432/cms`). Ini yang dipakai aplikasi.
+
+## Langkah 4 — Buat Application
+
+**Create Service → Application**
+
+| Field | Nilai |
+|---|---|
+| Name | `modern-cms-app` |
+| Provider | GitHub/Git (hubungkan akun bila perlu) |
+| Repository | repo CMS Anda |
+| Branch | `main` |
+| Build Path | `/` |
+| Build Type | **Dockerfile** |
+| Dockerfile Path | `./Dockerfile` |
+| Docker Context Path | `.` |
+
+**Build Type harus `Dockerfile`, bukan Nixpacks.** Nixpacks tidak mengenali monorepo Node + Go ini dan akan gagal saat build.
+
+## Langkah 5 — Environment variables
+
+**Application → Environment**, tempel (lihat `.env.deploy.example` untuk daftar lengkap):
+
+```env
+DATABASE_URL=postgres://cms:PASSWORD_ANDA@cms-db:5432/cms?sslmode=disable
+JWT_SECRET=hasil_openssl_rand_hex_32
+UPLOAD_DIR=/app/uploads
+SEED_DEMO_USERS=0
+ADMIN_EMAIL=you@example.com
+ADMIN_PASSWORD=ganti-dengan-yang-kuat
+ADMIN_NAME=Nama Anda
+```
+
+Penjelasan yang paling penting:
+
+- **`JWT_SECRET`** — `openssl rand -hex 32`. Kalau kosong, server memakai secret dev publik: token bisa dipalsukan dan setiap restart melogout semua orang.
+- **`SEED_DEMO_USERS=0`** — tanpa ini, setiap boot membuat kredensial demo yang passwordnya tertulis di repo ini: `alex.rivera@cms-studio.io` / `demo1234` dengan role **Admin**. Di deployment publik itu pintu masuk terbuka.
+- **`ADMIN_EMAIL` + `ADMIN_PASSWORD`** — membuat akun Admin pada boot pertama (minimal 8 karakter). Kalau email itu sudah ada, password-nya **tidak** ditimpa.
+- **`DATABASE_URL`** menang atas `PGHOST`/`PGUSER`/dst, jadi cukup satu baris ini.
+
+Alternatif tanpa `ADMIN_*`: pakai jalur bootstrap bawaan — **akun pertama yang mendaftar di database kosong otomatis jadi Admin**. Berguna kalau Anda lebih suka mengatur lewat UI.
+
+## Langkah 6 — Port & healthcheck
+
+**Application → Advanced** (nama tab bisa berbeda antar versi):
+
+- Container Port: `3000` (server juga menghormati env `PORT` bila platform memaksakan port lain)
+- Health Check: aktif, Path `/api/health`, Port `3000`
+- Restart Policy: `unless-stopped`
+
+Endpoint `/api/health` sengaja bisa diakses tanpa token, jadi healthcheck berfungsi tanpa kredensial.
+
+## Langkah 7 — Domain + HTTPS
+
+**Application → Domains → Add Domain**
+
+- Host: `cms.example.com` (arahkan DNS A record ke IP server Dokploy)
+- Path: `/`
+- Container Port: `3000`
+- HTTPS: aktifkan (Let's Encrypt)
+
+Dokploy/Traefik mengurus sertifikatnya. Tidak perlu konfigurasi CORS tambahan karena SPA dan API satu origin. Kalau Anda memakai domain terpisah untuk API (setup dua app), tambahkan origin frontend Anda ke header CORS di `cms-go/main.go` yang saat ini `Access-Control-Allow-Origin: *`.
+
+## Langkah 8 — Volume untuk media (WAJIB)
+
+**Application → Advanced → Volumes / Mounts → Add Mount**
+
+- Type: Volume
+- Name: `cms-uploads`
+- Mount Path: `/app/uploads`
+
+Tanpa ini, seluruh media library **hilang setiap redeploy** karena file disimpan di filesystem container, bukan di image. Direktori ini sudah dimiliki user non-root `app` di image, jadi tidak ada masalah permission.
+
+## Langkah 9 — Deploy & verifikasi
+
+Klik **Deploy**, lalu pantau log build (dua tahap: `npm run build`, lalu `go build`).
+
+Checklist setelah status `running`:
+
+```bash
+# 1. API hidup
+curl -s https://cms.example.com/api/health
+
+# 2. SPA tersaji
+curl -sI https://cms.example.com/ | head -1
+
+# 3. Routing SPA tidak 404 (fallback index.html)
+curl -sI https://cms.example.com/some/deep/route | head -1
+
+# 4. Endpoint API yang salah tetap JSON 404, bukan HTML
+curl -s https://cms.example.com/api/tidak-ada
+
+# 5. Login admin bootstrap berhasil
+curl -s -X POST https://cms.example.com/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"you@example.com","password":"ganti-dengan-yang-kuat"}'
+```
+
+Lalu di UI:
+
+1. Login → **Media → Upload** satu gambar → buka gambarnya di tab baru (harus tampil dari `/uploads/...`).
+2. **Redeploy** aplikasi (Deploy ulang tanpa perubahan kode).
+3. Buka lagi URL gambar tadi → **masih tampil**. Kalau hilang, volume belum ter-mount pada path `/app/uploads`.
+4. Cek **Trash** dan **History** berfungsi (soft-delete + revisi tersimpan di Postgres, bukan di disk).
+
+## Langkah 10 — Object storage (MinIO), opsional
+
+Default disk lokal berarti **satu container saja**: dua replika tidak bisa berbagi direktori. Begitu Anda perlu scaling horizontal, media di CDN, atau backup media terpisah dari server, pindah ke object storage — tanpa mengubah kode, cukup env.
+
+**A. Buat MinIO di Dokploy:** Create Service → Database → **MinIO**. Catat endpoint internal, access key, dan secret key.
+
+**B. Set env di Application:**
+
+```env
+STORAGE_DRIVER=s3
+S3_ENDPOINT=minio:9000            # host:port internal Dokploy
+S3_BUCKET=cms-media
+S3_ACCESS_KEY=...                  # dari service MinIO
+S3_SECRET_KEY=...
+S3_PATH_STYLE=true                 # MinIO butuh path-style; AWS S3 justru false
+S3_CREATE_BUCKET=true              # bucket dibuat otomatis saat boot
+# S3_PREFIX=cms/                   # opsional: namespace di dalam bucket
+# S3_PUBLIC_BASE_URL=https://cdn.example.com/cms-media   # opsional, lihat di bawah
+```
+
+Bucket boleh privat. Tanpa `S3_PUBLIC_BASE_URL`, URL media tetap `/uploads/...` dan **di-stream oleh server ini** dari bucket — jadi tidak perlu bucket policy, CORS, atau aturan Traefik tambahan. Saat Anda pasang CDN atau membuat bucket publik, set `S3_PUBLIC_BASE_URL` dan URL yang baru akan absolut; URL lama `/uploads/...` tetap dilayani, sehingga media yang di-upload sebelum pergantian tidak rusak.
+
+**C. Verifikasi setelah deploy:**
+
+1. `curl -s https://cms.example.com/api/health | jq .capabilities.storage` → harus `"s3"` (sebelumnya `"local"`).
+2. Upload satu gambar, lalu buka objeknya di konsol MinIO — file harus ada di dalam bucket, dan **tidak** ada di disk container.
+3. Buka URL gambar dari UI → harus tampil (ini menguji jalur proxy/stream).
+4. Hapus aset di Media Library → objeknya ikut hilang dari bucket.
+5. Baru setelah itu scale aplikasi ke lebih dari satu replika.
+
+Dua catatan penting untuk mode object storage:
+
+- **Alt-text AI**: generator alt-text memuat gambar ke `<canvas crossorigin="anonymous">`, jadi bila Anda memakai `S3_PUBLIC_BASE_URL` (URL lintas-origin), bucket/CDN perlu mengizinkan CORS untuk domain studio Anda. Tanpa CORS fitur itu gagal dengan tenang (fallback), bukan crash. Mode proxy `/uploads/...` tidak terkena masalah ini karena satu origin.
+- **Migrasi media lama**: objek yang sudah ada di disk tidak otomatis ikut pindah. Sebelum berganti driver, salin isi volume `/app/uploads` ke bucket dengan prefix yang sama (mis. `mc mirror /data/uploads minio/cms-media`), atau biarkan URL lama apa adanya bila masih memakai volume yang sama.
+
+Untuk uji lokal sebelum menyentuh Dokploy:
+
+```bash
+STORAGE_DRIVER=s3 S3_ENDPOINT=minio:9000 S3_BUCKET=cms-media \
+S3_ACCESS_KEY=cms-minio S3_SECRET_KEY=cms-minio-secret \
+docker compose --profile minio -f docker-compose.dokploy.yml up --build
+# konsol MinIO: http://localhost:9001
+```
+
+## Update & rollback
+
+- **Update:** push ke branch yang di-deploy, lalu **Deploy** (atau aktifkan auto-deploy dari Git webhook).
+- **Rollback:** Deploy dari commit sebelumnya. Skema database bersifat idempoten dan aditif (semua migrasi memakai `IF NOT EXISTS`), jadi image lama tetap jalan di database baru.
+
+## Troubleshooting
+
+| Gejala | Penyebab & solusi |
+|---|---|
+| Container restart terus-menerus | Log akan menunjukkan `postgres: …` — cek `DATABASE_URL` (host harus nama service DB, mis. `cms-db`, bukan `localhost`) atau tambahkan `depends_on`/healthcheck DB |
+| Situs blank / 404 di `/` | Tahap build `web` gagal atau `dist/` kosong; cek log build tahap `node` |
+| Semua route dalam 404 JSON | `dist/index.html` tidak ditemukan saat runtime — pastikan image memuat `/app/dist` (Dockerfile sudah begitu) |
+| `password authentication failed for user "cms"` | Password di `DATABASE_URL` tidak sama dengan yang di-set di service Postgres |
+| Upload hilang setelah redeploy | Volume `/app/uploads` belum ditambahkan (Langkah 8) |
+| Upload berhasil tapi gambar 404 | `UPLOAD_DIR` tidak sama dengan mount path; keduanya harus `/app/uploads` |
+| Semua user ter-logout setelah deploy | `JWT_SECRET` berubah atau tidak di-set sama sekali |
+| Webhook ke layanan luar gagal TLS | Seharusnya tidak terjadi: `ca-certificates` sudah ada di image. Kalau tetap gagal, cek egress jaringan server |
+| Boot gagal dengan `storage: STORAGE_DRIVER=s3 requires …` | Env S3 kurang lengkap — pesan errornya menyebut variabel yang hilang. Server sengaja gagal saat boot, bukan saat upload pertama |
+| Boot gagal `s3 bucket "…" unreachable at …` | Endpoint/host salah atau MinIO belum siap. Endpoint pakai `host:port` internal (mis. `minio:9000`), bukan `localhost` |
+| Upload sukses tapi gambar 404/502 di mode s3 | Objek tidak ada di bucket, atau kredensial salah baca. Cek `capabilities.storage` di `/api/health` dan isi bucket di konsol MinIO |
+| Media hilang setelah pindah driver | Objek lama masih di volume disk, tidak ikut pindah. Salin dengan `mc mirror` (lihat Langkah 10) |
+| Build gagal di Nixpacks | Ganti Build Type ke **Dockerfile** (Langkah 4) |
+
+## Catatan keamanan produksi
+
+- `SEED_DEMO_USERS=0` dan `JWT_SECRET` wajib diisi.
+- Ganti password admin bootstrap setelah login pertama (UI: profil → ganti password, atau `PUT /api/auth/password`).
+- Postgres tidak perlu di-expose ke internet; biarkan di jaringan internal Dokploy.
+- Untuk Postgres terkelola di luar Dokploy yang mewajibkan TLS, ubah `sslmode` menjadi `require` di `DATABASE_URL`.
+- Backup: aktifkan backup terjadwal pada service Postgres di Dokploy + salin berkala volume `cms-uploads`.

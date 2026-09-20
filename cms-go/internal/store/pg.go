@@ -11,9 +11,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"moderncms/internal/auth"
 )
 
 //go:embed schema.sql
@@ -63,9 +66,19 @@ func (c PGConfig) URL() string {
 		c.User, c.Password, c.Host, c.Port, c.Database)
 }
 
+// ConnectionString resolves the DSN to connect with. A full DATABASE_URL wins
+// when present (Dokploy, Railway, Fly, Heroku… inject one for managed
+// databases); otherwise the individual PG* parts are assembled.
+func (c PGConfig) ConnectionString() string {
+	if url := strings.TrimSpace(os.Getenv("DATABASE_URL")); url != "" {
+		return url
+	}
+	return c.URL()
+}
+
 // Connect opens a pgx pool and ensures the schema + seed data exist.
 func Connect(ctx context.Context, cfg PGConfig) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, cfg.URL())
+	pool, err := pgxpool.New(ctx, cfg.ConnectionString())
 	if err != nil {
 		return nil, fmt.Errorf("pgxpool.New: %w", err)
 	}
@@ -83,10 +96,99 @@ func Connect(ctx context.Context, cfg PGConfig) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// demoSeedingEnabled reports whether the built-in demo personas should be
+// seeded. Enabled by default for local development; set SEED_DEMO_USERS=0
+// (or false/no/off) on any publicly reachable deployment.
+func demoSeedingEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("SEED_DEMO_USERS"))) {
+	case "0", "false", "no", "off":
+		return false
+	}
+	return true
+}
+
+// seedBootstrapAdmin creates the first Admin account from ADMIN_EMAIL and
+// ADMIN_PASSWORD. An existing user with that email is left untouched (password
+// changes go through /api/auth/password), so the env vars stay declarative and
+// never silently reset a live credential.
+func seedBootstrapAdmin(ctx context.Context, pool *pgxpool.Pool) error {
+	email := strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL")))
+	password := os.Getenv("ADMIN_PASSWORD")
+	if email == "" || password == "" {
+		return nil
+	}
+	if len(password) < 8 {
+		return fmt.Errorf("ADMIN_PASSWORD must be at least 8 characters")
+	}
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	name := envOr("ADMIN_NAME", "Site Admin")
+	id := "user_admin_" + strings.NewReplacer("@", "_", ".", "_").Replace(email)
+	_, err = pool.Exec(ctx,
+		`INSERT INTO users (id, name, email, password_hash, role, avatar, title, created_at, updated_at)
+		 VALUES ($1,$2,$3,$4,'Admin',$5,'Administrator',now(),now()) ON CONFLICT (email) DO NOTHING`,
+		id, name, email, hash, initialsOf(name))
+	if err != nil {
+		return fmt.Errorf("bootstrap admin: %w", err)
+	}
+	return nil
+}
+
+// initialsOf renders up to two uppercase initials for avatar badges.
+func initialsOf(name string) string {
+	out := ""
+	for _, field := range strings.Fields(name) {
+		out += strings.ToUpper(field[:1])
+		if len(out) == 2 {
+			break
+		}
+	}
+	if out == "" {
+		return "SA"
+	}
+	return out
+}
+
 // seedIfEmpty inserts seed rows only when their tables are still empty,
 // so user data is never overwritten across restarts.
 func seedIfEmpty(ctx context.Context, pool *pgxpool.Pool) error {
 	var n int
+
+	// Demo personas: ensured on every boot (idempotent) so local login
+	// credentials always work, even on existing databases. Disable in
+	// production with SEED_DEMO_USERS=0 — otherwise a publicly reachable
+	// deployment ships a known Admin password.
+	if demoSeedingEnabled() {
+		demoPassword := envOr("DEMO_PASSWORD", "demo1234")
+		demoUsers := []User{
+			{ID: "user_admin_alex", Name: "Alex Rivera", Email: "alex.rivera@cms-studio.io",
+				Role: "Admin", Avatar: "AR", Title: "Lead Systems Architect"},
+			{ID: "user_editor_elena", Name: "Elena Rostova", Email: "elena.rostova@cms-studio.io",
+				Role: "Editor", Avatar: "ER", Title: "Senior Content Strategist"},
+			{ID: "user_viewer_marcus", Name: "Marcus Chen", Email: "marcus.chen@cms-studio.io",
+				Role: "Viewer", Avatar: "MC", Title: "Auditor & Stakeholder"},
+		}
+		for _, u := range demoUsers {
+			hash, err := auth.HashPassword(demoPassword)
+			if err != nil {
+				return err
+			}
+			u.PasswordHash = hash
+			_, _ = pool.Exec(ctx,
+				`INSERT INTO users (id, name, email, password_hash, role, avatar, title, created_at, updated_at)
+				 VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now()) ON CONFLICT (email) DO NOTHING`,
+				u.ID, u.Name, u.Email, u.PasswordHash, u.Role, u.Avatar, u.Title)
+		}
+	}
+
+	// Bootstrap admin: created from ADMIN_EMAIL/ADMIN_PASSWORD when both are
+	// set, so a fresh production database has a real owner account instead of
+	// a demo persona.
+	if err := seedBootstrapAdmin(ctx, pool); err != nil {
+		return err
+	}
 
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM collections`).Scan(&n); err != nil {
 		return err

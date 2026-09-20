@@ -40,22 +40,25 @@ sleep 1  # deliveries are async
 
 body=$(http GET /webhooks/deliveries)
 assert_json "delivery was logged"             "$body" '.meta.total > 0' "true"
-assert_json "delivery event is content.create" "$body" '.data[0].event' "content.create"
-assert_json "delivery succeeded"              "$body" '.data[0].status' "success"
-assert_json "mock receiver returned 200"      "$body" '.data[0].statusCode' "200"
-assert_ne "payload was signed (HMAC)"         "$(echo "$body" | jq -r '.data[0].signature // "null"')" "null"
+# Other webhooks (seeded wildcard sample, leftovers from other suites) share
+# the same delivery log — isolate THIS hook's deliveries before asserting.
+mine=$(echo "$body" | jq -c --arg id "$WH_ID" '{data: [.data[] | select(.webhookId==$id)]}')
+assert_json "delivery event is content.create" "$mine" '.data[0].event' "content.create"
+assert_json "delivery succeeded"              "$mine" '.data[0].status' "success"
+assert_json "mock receiver returned 200"      "$mine" '.data[0].statusCode' "200"
+assert_ne "payload was signed (HMAC)"         "$(echo "$mine" | jq -r '.data[0].signature // "null"')" "null"
 
 # delivery payload shape (stored in the log)
-assert_json "payload contains event"          "$body" '.data[0].payload.event' "content.create"
-assert_json "payload contains collection"     "$body" '.data[0].payload.collection' "articles"
-CREATED_TITLE=$(echo "$body" | jq -r '.data[0].payload.data.data.title')
+assert_json "payload contains event"          "$mine" '.data[0].payload.event' "content.create"
+assert_json "payload contains collection"     "$mine" '.data[0].payload.collection' "articles"
+CREATED_TITLE=$(echo "$mine" | jq -r '.data[0].payload.data.data.title')
 assert_eq "payload data carries item title"   "$CREATED_TITLE" "$ITEM_TITLE"
 
 # verify the HMAC ourselves: re-sign the exact delivered bytes with the known secret
-STORED_SIG=$(echo "$body" | jq -r '.data[0].signature')
-STORED_TS=$(echo "$body" | jq -r '.data[0].payload.timestamp')
-CREATED_AT=$(echo "$body" | jq -r '.data[0].payload.data.createdAt')
-UPDATED_AT=$(echo "$body" | jq -r '.data[0].payload.data.updatedAt')
+STORED_SIG=$(echo "$mine" | jq -r '.data[0].signature')
+STORED_TS=$(echo "$mine" | jq -r '.data[0].payload.timestamp')
+CREATED_AT=$(echo "$mine" | jq -r '.data[0].payload.data.createdAt')
+UPDATED_AT=$(echo "$mine" | jq -r '.data[0].payload.data.updatedAt')
 CALC_SIG=$(python3 - "$SECRET" "$STORED_TS" "$CREATED_AT" "$UPDATED_AT" "$ITEM_TITLE" "$ITEM_ID" <<'PYEOF'
 import sys, hmac, hashlib, json
 secret, ts, created, updated, title, item_id = sys.argv[1:7]
@@ -87,21 +90,39 @@ assert_eq "last delivery status recorded" "$LAST_STATUS" "success"
 
 section "Webhooks: scoping & disabled filters"
 
-# hook only listens to articles; create in a fresh collection — no dispatch expected
+# Deliveries from ALL webhooks (incl. the wildcard sample hook) land in the
+# same log, so scoping is asserted against THIS hook's deliveries only.
+WH_DELIVERIES() {
+  http GET /webhooks/deliveries | jq --arg id "$WH_ID" '[.data[] | select(.webhookId==$id)] | length'
+}
+
+# re-narrow the scope to articles (the dispatch section restored it to *)
+ROLE=Admin http PUT "/webhooks/$WH_ID" '{"collections":["articles"]}' > /dev/null
+
+# hook only listens to articles; create in a fresh collection — no dispatch expected.
+# Assert directly: zero deliveries from this hook may reference the unscoped collection.
 NSLUG="nohook-$(uid)"
 ROLE=Admin http POST /collections "{\"name\":\"NoHook\",\"slug\":\"$NSLUG\"}" > /dev/null
-BEFORE=$(http GET /webhooks/deliveries | jq '.meta.total')
 ROLE=Editor http POST "/content/$NSLUG" '{"data":{"title":"Unhooked"}}' > /dev/null
 sleep 1
-AFTER=$(http GET /webhooks/deliveries | jq '.meta.total')
-assert_eq "no dispatch for unscoped collection" "$AFTER" "$BEFORE"
+UNSCOPED=$(http GET /webhooks/deliveries | jq --arg id "$WH_ID" --arg col "$NSLUG" '[.data[] | select(.webhookId==$id and .collection==$col)] | length')
+assert_eq "no dispatch for unscoped collection" "$UNSCOPED" "0"
+
+# articles deliveries still fire while an *unrelated* collection doesn't.
+# Assert on payload title — unique per run, so the create cannot collide with
+# leftovers from previous runs (constant titles break on shared databases).
+SS_TITLE="Still Scoped $(uid)"
+ROLE=Editor http POST /content/articles "{\"data\":{\"title\":\"$SS_TITLE\"}}" > /dev/null
+sleep 2
+SCOPED_TITLE=$(http GET /webhooks/deliveries | jq -r --arg id "$WH_ID" --arg t "$SS_TITLE" '[.data[] | select(.webhookId==$id and .collection=="articles" and .payload.data.data.title==$t)] | length')
+assert_eq "scoped collection still fires" "$SCOPED_TITLE" "1"
 
 # disabled webhook must not fire
 ROLE=Admin http PUT "/webhooks/$WH_ID" '{"enabled":false}' > /dev/null
-BEFORE=$(http GET /webhooks/deliveries | jq '.meta.total')
+BEFORE=$(WH_DELIVERIES)
 ROLE=Editor http POST /content/articles '{"data":{"title":"While Disabled"}}' > /dev/null
-sleep 1
-AFTER=$(http GET /webhooks/deliveries | jq '.meta.total')
+sleep 2
+AFTER=$(WH_DELIVERIES)
 assert_eq "disabled webhook does not fire"    "$AFTER" "$BEFORE"
 ROLE=Admin http PUT "/webhooks/$WH_ID" '{"enabled":true}' > /dev/null
 

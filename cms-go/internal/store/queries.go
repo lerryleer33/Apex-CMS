@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -91,8 +93,8 @@ func (q *Queries) DeleteCollection(ctx context.Context, id string) error {
 
 func (q *Queries) ListContentByCollection(ctx context.Context, collection string) ([]ContentItem, error) {
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at
-		 FROM content_items WHERE collection_slug = $1`, collection)
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items WHERE collection_slug = $1 AND deleted_at IS NULL`, collection)
 	if err != nil {
 		return nil, err
 	}
@@ -102,8 +104,8 @@ func (q *Queries) ListContentByCollection(ctx context.Context, collection string
 
 func (q *Queries) ListAllContent(ctx context.Context) ([]ContentItem, error) {
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at
-		 FROM content_items`)
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items WHERE deleted_at IS NULL`)
 	if err != nil {
 		return nil, err
 	}
@@ -115,10 +117,10 @@ func (q *Queries) GetContent(ctx context.Context, collection, idOrSlug string) (
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at
-		 FROM content_items WHERE collection_slug = $1 AND (id = $2 OR slug = $2)`,
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items WHERE collection_slug = $1 AND (id = $2 OR slug = $2) AND deleted_at IS NULL`,
 		collection, idOrSlug).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
 	if err != nil {
 		return nil, err
 	}
@@ -132,9 +134,9 @@ func (q *Queries) GetContentByID(ctx context.Context, id string) (*ContentItem, 
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at
-		 FROM content_items WHERE id = $1`, id).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt)
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items WHERE id = $1 AND deleted_at IS NULL`, id).
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
 	if err != nil {
 		return nil, err
 	}
@@ -154,14 +156,16 @@ func (q *Queries) InsertContent(ctx context.Context, it ContentItem) error {
 		return err
 	}
 	_, err = q.Pool.Exec(ctx,
-		`INSERT INTO content_items (id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		it.ID, it.CollectionSlug, it.Status, it.Slug, data, seo, it.CreatedAt, it.UpdatedAt, it.PublishedAt)
+		`INSERT INTO content_items (id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		it.ID, it.CollectionSlug, it.Status, it.Slug, data, seo, it.CreatedAt, it.UpdatedAt, it.PublishedAt, it.PublishAt)
 	return err
 }
 
 // UpdateContent deep-merges data/seo JSONB in the database and updates scalars.
-func (q *Queries) UpdateContent(ctx context.Context, id string, status, slug *string, dataPatch, seoPatch []byte, publishedAt *time.Time) (*ContentItem, error) {
+// publishAt is written verbatim (never COALESCE): callers pass the resolved
+// value — current one when untouched, nil to clear a schedule.
+func (q *Queries) UpdateContent(ctx context.Context, id string, status, slug *string, dataPatch, seoPatch []byte, publishedAt, publishAt *time.Time) (*ContentItem, error) {
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
@@ -171,11 +175,12 @@ func (q *Queries) UpdateContent(ctx context.Context, id string, status, slug *st
 		   data         = CASE WHEN $4::jsonb IS NULL THEN data ELSE data || $4::jsonb END,
 		   seo          = CASE WHEN $5::jsonb IS NULL THEN seo  ELSE seo  || $5::jsonb END,
 		   published_at = COALESCE($6, published_at),
+		   publish_at   = $7,
 		   updated_at   = now()
 		 WHERE id = $1
-		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at`,
-		id, status, slug, dataPatch, seoPatch, publishedAt).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt)
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
+		id, status, slug, dataPatch, seoPatch, publishedAt, publishAt).
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
 	if err != nil {
 		return nil, err
 	}
@@ -190,9 +195,9 @@ func (q *Queries) DeleteContent(ctx context.Context, id string) (*ContentItem, e
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
 		`DELETE FROM content_items WHERE id = $1
-		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at`,
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
 		id).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +205,127 @@ func (q *Queries) DeleteContent(ctx context.Context, id string) (*ContentItem, e
 		return nil, err
 	}
 	return &it, nil
+}
+
+// DueScheduledContent returns draft items whose publish_at has passed.
+func (q *Queries) DueScheduledContent(ctx context.Context, now time.Time) ([]ContentItem, error) {
+	rows, err := q.Pool.Query(ctx,
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items
+		 WHERE status = 'draft' AND publish_at IS NOT NULL AND publish_at <= $1`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanContentItems(rows)
+}
+
+// PublishIfDue atomively promotes a still-draft item whose publish_at has
+// passed. Returns nil when the item was already published, rescheduled, or
+// deleted in the meantime — making the scheduler idempotent under races.
+func (q *Queries) PublishIfDue(ctx context.Context, id string, now time.Time) (*ContentItem, error) {
+	var it ContentItem
+	var data, seo []byte
+	err := q.Pool.QueryRow(ctx,
+		`UPDATE content_items SET
+		   status       = 'published',
+		   published_at = now(),
+		   publish_at   = NULL,
+		   updated_at   = now()
+		 WHERE id = $1 AND status = 'draft' AND publish_at IS NOT NULL AND publish_at <= $2
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
+		id, now).
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if err := unmarshalItem(&it, data, seo); err != nil {
+		return nil, err
+	}
+	return &it, nil
+}
+
+// PruneRevisions keeps only the newest keepN revisions per item and returns
+// how many rows were removed. Versions are NOT renumbered — version numbers
+// are stable identifiers, and gaps are expected after pruning.
+func (q *Queries) PruneRevisions(ctx context.Context, keepN int) (int64, error) {
+	tag, err := q.Pool.Exec(ctx, `
+		DELETE FROM content_revisions
+		WHERE id IN (
+			SELECT id FROM (
+				SELECT id, ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY version DESC) AS rn
+				FROM content_revisions
+			) ranked
+			WHERE rn > $1
+		)`, keepN)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// ---------- Content revisions ----------
+
+// InsertRevision stores an immutable snapshot with the next version number.
+func (q *Queries) InsertRevision(ctx context.Context, itemID, slug, status, editedBy string, data, seo []byte) error {
+	_, err := q.Pool.Exec(ctx, `
+		INSERT INTO content_revisions (id, item_id, version, data, seo, slug, status, edited_by, created_at)
+		SELECT 'rev_' || $1::text || '_' || (COALESCE(MAX(version), 0) + 1),
+		       $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4, $5, $6, now()
+		FROM content_revisions WHERE item_id = $1`,
+		itemID, data, seo, slug, status, editedBy)
+	return err
+}
+
+// ListRevisions returns an item's revisions, newest first.
+func (q *Queries) ListRevisions(ctx context.Context, itemID string, limit int) ([]ContentRevision, error) {
+	rows, err := q.Pool.Query(ctx, `
+		SELECT id, item_id, version, data, seo, slug, status, edited_by, created_at
+		FROM content_revisions WHERE item_id = $1 ORDER BY version DESC LIMIT $2`,
+		itemID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []ContentRevision
+	for rows.Next() {
+		var r ContentRevision
+		var data, seo []byte
+		if err := rows.Scan(&r.ID, &r.ItemID, &r.Version, &data, &seo, &r.Slug, &r.Status, &r.EditedBy, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		r.Data = map[string]json.RawMessage{}
+		if err := json.Unmarshal(data, &r.Data); err != nil {
+			return nil, err
+		}
+		r.SEO = json.RawMessage(seo)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// GetRevision returns one revision of an item.
+func (q *Queries) GetRevision(ctx context.Context, itemID, revisionID string) (*ContentRevision, error) {
+	var r ContentRevision
+	var data, seo []byte
+	err := q.Pool.QueryRow(ctx, `
+		SELECT id, item_id, version, data, seo, slug, status, edited_by, created_at
+		FROM content_revisions WHERE item_id = $1 AND id = $2`,
+		itemID, revisionID).
+		Scan(&r.ID, &r.ItemID, &r.Version, &data, &seo, &r.Slug, &r.Status, &r.EditedBy, &r.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	r.Data = map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &r.Data); err != nil {
+		return nil, err
+	}
+	r.SEO = json.RawMessage(seo)
+	return &r, nil
 }
 
 // ---------- Webhooks ----------
@@ -582,6 +708,209 @@ func (q *Queries) getAPIKey(ctx context.Context, id string) (*APIKey, error) {
 	return scanAPIKey(row)
 }
 
+// ---------- Users ----------
+
+func scanUser(row rowScanner) (*User, error) {
+	var u User
+	err := row.Scan(&u.ID, &u.Name, &u.Email, &u.PasswordHash, &u.Role,
+		&u.Avatar, &u.Title, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (q *Queries) GetUserByEmail(ctx context.Context, email string) (*User, error) {
+	return scanUser(q.Pool.QueryRow(ctx,
+		`SELECT id, name, email, password_hash, role, avatar, title, created_at, updated_at
+		 FROM users WHERE email = $1`, strings.ToLower(email)))
+}
+
+func (q *Queries) GetUserByID(ctx context.Context, id string) (*User, error) {
+	return scanUser(q.Pool.QueryRow(ctx,
+		`SELECT id, name, email, password_hash, role, avatar, title, created_at, updated_at
+		 FROM users WHERE id = $1`, id))
+}
+
+func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := q.Pool.Query(ctx,
+		`SELECT id, name, email, password_hash, role, avatar, title, created_at, updated_at
+		 FROM users ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *u)
+	}
+	return out, rows.Err()
+}
+
+func (q *Queries) CountUsers(ctx context.Context) (int, error) {
+	var n int
+	err := q.Pool.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n)
+	return n, err
+}
+
+func (q *Queries) InsertUser(ctx context.Context, u User) error {
+	_, err := q.Pool.Exec(ctx,
+		`INSERT INTO users (id, name, email, password_hash, role, avatar, title, created_at, updated_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		u.ID, u.Name, strings.ToLower(u.Email), u.PasswordHash, u.Role,
+		u.Avatar, u.Title, u.CreatedAt, u.UpdatedAt)
+	return err
+}
+
+func (q *Queries) UpdateUserRole(ctx context.Context, id, role string) error {
+	_, err := q.Pool.Exec(ctx,
+		`UPDATE users SET role=$2, updated_at=now() WHERE id=$1`, id, role)
+	return err
+}
+
+func (q *Queries) UpdateUserPassword(ctx context.Context, id, passwordHash string) error {
+	_, err := q.Pool.Exec(ctx,
+		`UPDATE users SET password_hash=$2, updated_at=now() WHERE id=$1`, id, passwordHash)
+	return err
+}
+
+func (q *Queries) DeleteUser(ctx context.Context, id string) error {
+	_, err := q.Pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, id)
+	return err
+}
+
+// SoftDeleteContent moves an item to trash (sets deleted_at/deleted_by) and
+// clears any pending publish schedule — trashed drafts never auto-publish.
+func (q *Queries) SoftDeleteContent(ctx context.Context, id, deletedBy string) (*ContentItem, error) {
+	var it ContentItem
+	var data, seo []byte
+	err := q.Pool.QueryRow(ctx,
+		`UPDATE content_items SET deleted_at = now(), deleted_by = $2, publish_at = NULL, updated_at = now()
+		 WHERE id = $1 AND deleted_at IS NULL
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
+		id, deletedBy).
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
+	if err != nil {
+		return nil, err
+	}
+	if err := unmarshalItem(&it, data, seo); err != nil {
+		return nil, err
+	}
+	return &it, nil
+}
+
+// ListTrash returns all trashed items, newest deletion first.
+func (q *Queries) ListTrash(ctx context.Context) ([]ContentItem, error) {
+	rows, err := q.Pool.Query(ctx,
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanContentItems(rows)
+}
+
+// GetTrashedContent fetches one trashed item by id.
+func (q *Queries) GetTrashedContent(ctx context.Context, id string) (*ContentItem, error) {
+	var it ContentItem
+	var data, seo []byte
+	err := q.Pool.QueryRow(ctx,
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items WHERE id = $1 AND deleted_at IS NOT NULL`, id).
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
+	if err != nil {
+		return nil, err
+	}
+	if err := unmarshalItem(&it, data, seo); err != nil {
+		return nil, err
+	}
+	return &it, nil
+}
+
+// RestoreFromTrash brings an item back to life, re-suffixing its slug when a
+// live item has since claimed it (trash releases slugs by design).
+func (q *Queries) RestoreFromTrash(ctx context.Context, id string) (*ContentItem, error) {
+	var it ContentItem
+	var data, seo []byte
+	err := q.Pool.QueryRow(ctx, `
+		UPDATE content_items SET
+		  deleted_at  = NULL,
+		  deleted_by  = '',
+		  slug        = CASE
+		    WHEN EXISTS (SELECT 1 FROM content_items live
+		                 WHERE live.collection_slug = content_items.collection_slug
+		                   AND live.slug = content_items.slug
+		                   AND live.deleted_at IS NULL)
+		      THEN content_items.slug || '-restored-' || substr(md5(random()::text), 1, 4)
+		    ELSE slug END,
+		  updated_at  = now()
+		 WHERE id = $1 AND deleted_at IS NOT NULL
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`, id).
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
+	if err != nil {
+		return nil, err
+	}
+	if err := unmarshalItem(&it, data, seo); err != nil {
+		return nil, err
+	}
+	return &it, nil
+}
+
+// PurgedItem is the minimal identity of a permanently deleted row.
+type PurgedItem struct {
+	ID             string `json:"id"`
+	CollectionSlug string `json:"collectionSlug"`
+	Slug           string `json:"slug"`
+	Status         string `json:"status"`
+}
+
+// PurgeTrashItems permanently deletes trashed items older than the given age
+// and returns what was removed.
+func (q *Queries) PurgeTrashItems(ctx context.Context, olderThan time.Duration) ([]PurgedItem, error) {
+	rows, err := q.Pool.Query(ctx, `
+		DELETE FROM content_items
+		 WHERE deleted_at IS NOT NULL AND deleted_at < $1
+		 RETURNING id, collection_slug, slug, status`, time.Now().UTC().Add(-olderThan))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []PurgedItem
+	for rows.Next() {
+		var p PurgedItem
+		if err := rows.Scan(&p.ID, &p.CollectionSlug, &p.Slug, &p.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// PurgeTrashItem permanently deletes one trashed item by id (delete forever).
+func (q *Queries) PurgeTrashItem(ctx context.Context, id string) (*ContentItem, error) {
+	var it ContentItem
+	var data, seo []byte
+	err := q.Pool.QueryRow(ctx,
+		`DELETE FROM content_items WHERE id = $1 AND deleted_at IS NOT NULL
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
+		id).
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
+	if err != nil {
+		return nil, err
+	}
+	if err := unmarshalItem(&it, data, seo); err != nil {
+		return nil, err
+	}
+	return &it, nil
+}
+
 // mergeJSON is used by the merge-style updaters above.
 func mergeJSON(base, patch []byte) ([]byte, error) {
 	var baseMap, patchMap map[string]interface{}
@@ -619,7 +948,7 @@ func scanContentItems(rows interface {
 		var it ContentItem
 		var data, seo []byte
 		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo,
-			&it.CreatedAt, &it.UpdatedAt, &it.PublishedAt); err != nil {
+			&it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy); err != nil {
 			return nil, err
 		}
 		if err := unmarshalItem(&it, data, seo); err != nil {

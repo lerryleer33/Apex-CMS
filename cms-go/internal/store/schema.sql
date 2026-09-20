@@ -22,13 +22,47 @@ CREATE TABLE IF NOT EXISTS content_items (
     seo             JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    published_at    TIMESTAMPTZ
+    published_at    TIMESTAMPTZ,
+    publish_at      TIMESTAMPTZ
 );
+
+-- Scheduled publishing: migration-safe column add + partial index for the ticker.
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS publish_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_content_publish_due
+    ON content_items (publish_at)
+    WHERE status = 'draft' AND publish_at IS NOT NULL;
+
+-- Trash / soft delete: trashed items stay queryable for restore until purged.
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS deleted_by TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_content_deleted
+    ON content_items (deleted_at)
+    WHERE deleted_at IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_content_collection ON content_items(collection_slug);
 CREATE INDEX IF NOT EXISTS idx_content_status     ON content_items(collection_slug, status);
 CREATE INDEX IF NOT EXISTS idx_content_data_gin   ON content_items USING gin (data jsonb_path_ops);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_content_coll_slug ON content_items(collection_slug, slug);
+-- Slug uniqueness only applies to live items: a trashed item releases its
+-- slug so a new item can claim it (restore re-suffixes on collision).
+DROP INDEX IF EXISTS uq_content_coll_slug;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_content_coll_slug
+    ON content_items(collection_slug, slug)
+    WHERE deleted_at IS NULL;
+
+-- Content revisions: immutable snapshot of data+seo taken on every create/update.
+CREATE TABLE IF NOT EXISTS content_revisions (
+    id              TEXT PRIMARY KEY,
+    item_id         TEXT NOT NULL REFERENCES content_items(id) ON DELETE CASCADE,
+    version         INTEGER NOT NULL,
+    data            JSONB NOT NULL DEFAULT '{}'::jsonb,
+    seo             JSONB NOT NULL DEFAULT '{}'::jsonb,
+    slug            TEXT NOT NULL,
+    status          TEXT NOT NULL,
+    edited_by       TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (item_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_revisions_item ON content_revisions(item_id, version DESC);
 
 CREATE TABLE IF NOT EXISTS webhooks (
     id                        TEXT PRIMARY KEY,
@@ -113,3 +147,16 @@ CREATE TABLE IF NOT EXISTS media_assets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_media_folder ON media_assets(folder);
+
+CREATE TABLE IF NOT EXISTS users (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    email         TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'Viewer'
+                  CHECK (role IN ('Admin', 'Editor', 'Viewer')),
+    avatar        TEXT NOT NULL DEFAULT '',
+    title         TEXT NOT NULL DEFAULT '',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -47,10 +47,10 @@ section "AI: generate-content (smart fallback)"
 
 body=$(ROLE=Editor http POST /ai/generate-content '{"title":"Why Go Powers Modern Backends","type":"article","tone":"technical"}')
 assert_json "generate-content success"         "$body" '.success' "true"
-assert_json "generated title echoed"           "$body" '.data.data.title' "Why Go Powers Modern Backends"
-assert_ne "generated content markdown"         "$(echo "$body" | jq -r '.data.data.content // "null"')" "null"
-assert_json "generated excerpt present"        "$body" '.data.data.excerpt != ""' "true"
-assert_json "readTime estimated"               "$body" '.data.data.readTime >= 1' "true"
+assert_json "generated title echoed"           "$body" '.data.title' "Why Go Powers Modern Backends"
+assert_ne "generated content markdown"         "$(echo "$body" | jq -r '.data.content // "null"')" "null"
+assert_json "generated excerpt present"        "$body" '.data.excerpt != ""' "true"
+assert_json "readTime estimated"               "$body" '.data.readTime >= 1' "true"
 
 body=$(ROLE=Editor http POST /ai/generate-content '{"title":""}')
 assert_json "empty title rejected 400"         "$body" '.success' "false"

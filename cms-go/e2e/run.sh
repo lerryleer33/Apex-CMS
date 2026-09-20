@@ -36,7 +36,7 @@ if [ "$WITH_DIST" = 1 ]; then
     (cd .. && npm run build) || exit 1
   fi
   export SERVE_DIST=1
-  export RESTART_CMD="( cd .. && ./e2e/cms-server > /tmp/e2e-server.log 2>&1 ) & sleep 1"
+  export RESTART_CMD="( cd .. && PORT=3000 ./e2e/cms-server > /tmp/e2e-server.log 2>&1 ) & sleep 1"
 fi
 
 # --- server lifecycle --------------------------------------------------------
@@ -50,7 +50,9 @@ wait_for_server() {
 }
 
 start_server() {
-  ( cd .. && ./e2e/cms-server > /tmp/e2e-server.log 2>&1 ) &
+  # Pin the port: the ambient environment may carry PORT (some dev harnesses
+  # export PORT=0), and these suites all address localhost:3000.
+  ( cd .. && PORT=3000 ./e2e/cms-server > /tmp/e2e-server.log 2>&1 ) &
   SERVER_PID=$!
   wait_for_server || exit 1
 }
@@ -68,7 +70,7 @@ start_server
 # --- run suites ---------------------------------------------------------------
 # Suite 07 (persistence/SPA) restarts the server itself via RESTART_CMD;
 # the restart kills the pkill-tracked process, so re-arm afterwards.
-SUITES=(01_system_collections.sh 02_content.sh 03_webhooks.sh 04_ratelimit.sh 05_media.sh 06_seo_ai.sh)
+SUITES=(01_system_collections.sh 02_content.sh 03_webhooks.sh 04_ratelimit.sh 05_media.sh 06_seo_ai.sh 08_media_upload.sh 09_auth.sh 10_scheduled.sh 11_versioning.sh 12_trash.sh 13_s3_storage.sh)
 [ "$WITH_DIST" = 1 ] && SUITES+=(07_persistence_spa.sh)
 
 FAILED_SUITES=()

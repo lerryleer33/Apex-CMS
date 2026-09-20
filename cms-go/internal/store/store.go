@@ -88,6 +88,22 @@ type ContentItem struct {
 	CreatedAt     time.Time              `json:"createdAt"`
 	UpdatedAt     time.Time              `json:"updatedAt"`
 	PublishedAt   *time.Time             `json:"publishedAt,omitempty"`
+	PublishAt     *time.Time             `json:"publishAt,omitempty"`
+	DeletedAt     *time.Time             `json:"deletedAt,omitempty"`
+	DeletedBy     string                 `json:"deletedBy,omitempty"`
+}
+
+// ContentRevision is an immutable snapshot of an item's content at save time.
+type ContentRevision struct {
+	ID       string                 `json:"id"`
+	ItemID   string                 `json:"itemId"`
+	Version  int                    `json:"version"`
+	Data     map[string]json.RawMessage `json:"data"`
+	SEO      json.RawMessage        `json:"seo"`
+	Slug     string                 `json:"slug"`
+	Status   string                 `json:"status"`
+	EditedBy string                 `json:"editedBy"`
+	CreatedAt time.Time             `json:"createdAt"`
 }
 
 // WebhookEvent enumerates content lifecycle events.
@@ -98,6 +114,7 @@ const (
 	EventUpdate WebhookEvent = "content.update"
 	EventDelete WebhookEvent = "content.delete"
 	EventPing   WebhookEvent = "test.ping"
+	EventPublish WebhookEvent = "content.publish"
 )
 
 // WebhookSubscription is a registered webhook endpoint.
@@ -196,6 +213,20 @@ type APIKey struct {
 	CurrentUsage       UsageWindow `json:"currentUsage"`
 	CreatedAt          time.Time   `json:"createdAt"`
 	UpdatedAt          time.Time   `json:"updatedAt"`
+}
+
+// User is an authenticated CMS account. PasswordHash is only populated
+// internally and is never serialized to JSON.
+type User struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Email        string    `json:"email"`
+	PasswordHash string    `json:"-"`
+	Role         string    `json:"role"`
+	Avatar       string    `json:"avatar,omitempty"`
+	Title        string    `json:"title,omitempty"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 // Store is the concurrency-safe in-memory database.

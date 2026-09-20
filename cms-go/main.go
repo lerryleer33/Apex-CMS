@@ -4,21 +4,34 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/handlers"
 	"moderncms/internal/middleware"
 	"moderncms/internal/ratelimit"
+	"moderncms/internal/scheduler"
+	"moderncms/internal/storage"
 	"moderncms/internal/store"
 	"moderncms/internal/webhook"
 )
 
-const port = "3000"
+// defaultPort is used when PORT is not set. Hosting platforms (Dokploy and
+// friends) inject PORT, so it must stay overridable.
+const defaultPort = "3000"
+
+func listenPort() string {
+	if p := strings.TrimSpace(os.Getenv("PORT")); p != "" {
+		return p
+	}
+	return defaultPort
+}
 
 func main() {
 	// PostgreSQL persistence (auto-creates schema + seeds on first run).
@@ -30,9 +43,24 @@ func main() {
 	}
 	defer pool.Close()
 
+	// Media backend: local disk by default, any S3-compatible bucket with
+	// STORAGE_DRIVER=s3. Misconfiguration fails fast here, at boot, rather than
+	// on the first upload.
+	mediaStore, err := storage.NewFromEnv()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "storage:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("[Modern Headless CMS] media storage driver: %s\n", mediaStore.Kind())
+
 	queries := store.NewQueries(pool)
 	dispatcher := webhook.NewDispatcher(nil, queries)
-	deps := &handlers.Deps{Queries: queries, Limiter: ratelimit.NewLimiter(pool), Dispatcher: dispatcher}
+	deps := &handlers.Deps{Queries: queries, Limiter: ratelimit.NewLimiter(pool), Dispatcher: dispatcher, Storage: mediaStore}
+
+	// Background scheduler: publishes drafts whose publish_at has passed.
+	schedCtx, schedCancel := context.WithCancel(context.Background())
+	defer schedCancel()
+	go scheduler.New(queries, dispatcher, 15*time.Second).Run(schedCtx)
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
@@ -50,11 +78,42 @@ func main() {
 		c.Next()
 	})
 
+	// Uploaded media is served under /uploads/.
+	//   local driver → straight from disk (UPLOAD_DIR, default ./uploads)
+	//   s3 driver    → streamed from the bucket, so a private bucket works and
+	//                  URLs written while on the local driver keep resolving
+	if _, isObjectStore := mediaStore.(storage.Opener); isObjectStore {
+		proxy := handlers.UploadProxy(mediaStore)
+		r.GET("/uploads/*key", proxy)
+		r.HEAD("/uploads/*key", proxy)
+	} else if local, isLocal := mediaStore.(*storage.LocalStore); isLocal {
+		// Serve exactly the directory uploads are written to: honouring
+		// UPLOAD_DIR in one place and hardcoding it in the other would make
+		// media 404 whenever the two disagreed.
+		r.Static("/uploads", local.Dir)
+	} else {
+		r.Static("/uploads", "uploads")
+	}
+
+	// Authenticate every request: verifies Bearer JWTs and attaches the
+	// per-user role. Dev-only header trust can be re-enabled for e2e suites
+	// with DEV_HEADER_AUTH=1 (ignored as soon as JWT_SECRET is set).
+	r.Use(middleware.AuthRequired())
+
 	// System & auth.
 	api := r.Group("/api")
 	{
 		api.GET("/health", deps.Health)
-		api.GET("/auth/me", deps.AuthMe)
+		authGroup := api.Group("/auth")
+		{
+			authGroup.POST("/register", deps.Register)
+			authGroup.POST("/login", deps.Login)
+			authGroup.GET("/me", deps.Me)
+			authGroup.PUT("/password", deps.ChangePassword)
+			authGroup.GET("/users", middleware.RequireRole(middleware.RoleAdmin), deps.ListUsers)
+			authGroup.PUT("/users/:id/role", middleware.RequireRole(middleware.RoleAdmin), deps.UpdateUserRole)
+			authGroup.DELETE("/users/:id", middleware.RequireRole(middleware.RoleAdmin), deps.DeleteUser)
+		}
 	}
 
 	// Collections (schema).
@@ -77,6 +136,17 @@ func main() {
 	api.POST("/content/:collection", writeRole, deps.CreateContent)
 	api.PUT("/content/:collection/:id", writeRole, deps.UpdateContent)
 	api.DELETE("/content/:collection/:id", writeRole, deps.DeleteContent)
+	// Revision history (registered as separate subtrees so the :idOrSlug
+	// route above cannot swallow the literal "revisions" segment).
+	api.GET("/revisions/:collection/:id", deps.ListRevisions)
+	api.POST("/revisions/:collection/:id/:revisionId/restore", writeRole, deps.RestoreRevision)
+
+	// Trash: soft-deleted content stays recoverable until purged.
+	api.GET("/trash", deps.ListTrash)
+	api.POST("/trash/empty", middleware.RequireRole(middleware.RoleAdmin), deps.EmptyTrash)
+	api.POST("/trash/purge-expired", writeRole, deps.PurgeExpiredTrash)
+	api.POST("/trash/:id/restore", writeRole, deps.RestoreFromTrash)
+	api.DELETE("/trash/:id", writeRole, deps.PurgeTrashItem)
 
 	// Webhooks.
 	wh := api.Group("/webhooks")
@@ -116,6 +186,7 @@ func main() {
 	{
 		media.GET("", deps.ListMedia)
 		media.POST("/ai-alt-text", aiWrite, deps.AIAltText)
+		media.POST("/upload", aiWrite, deps.UploadMedia)
 		media.POST("", aiWrite, deps.CreateMedia)
 		media.PUT("/:id", aiWrite, deps.UpdateMedia)
 		media.DELETE("/:id", aiWrite, deps.DeleteMedia)
@@ -136,6 +207,14 @@ func main() {
 				c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "Not found"})
 				return
 			}
+			// Paths that look like files (media, JS, images...) that no longer
+			// exist must 404 — serving the SPA shell for them breaks caching and
+			// makes deleted uploads indistinguishable from live ones.
+			p := c.Request.URL.Path
+			if strings.Contains(filepath.Base(p), ".") && !strings.HasSuffix(p, "/") {
+				c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "Not found"})
+				return
+			}
 			c.File(filepath.Join(dist, "index.html"))
 		})
 	} else {
@@ -144,9 +223,16 @@ func main() {
 		})
 	}
 
-	addr := fmt.Sprintf("0.0.0.0:%s", port)
-	fmt.Printf("[Modern Headless CMS] Go server running on http://%s\n", addr)
-	if err := r.Run(addr); err != nil {
+	// Bind explicitly so the log shows the address actually served. A bare
+	// r.Run(addr) would print the requested address even when the OS picked a
+	// different port (PORT=0), which makes hosting problems hard to diagnose.
+	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%s", listenPort()))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "listen:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("[Modern Headless CMS] Go server listening on http://%s\n", ln.Addr().String())
+	if err := http.Serve(ln, r); err != nil {
 		fmt.Fprintln(os.Stderr, "server error:", err)
 		os.Exit(1)
 	}

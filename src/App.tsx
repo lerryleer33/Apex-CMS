@@ -18,386 +18,487 @@ import { MediaLibrary } from './components/MediaLibrary';
 import { TemplateLibrary } from './components/TemplateLibrary';
 import { RoleBanner } from './components/RoleBanner';
 import { RoleModal } from './components/RoleModal';
+import { LandingPage } from './components/LandingPage';
+import { LoginPage, RegisterPage } from './components/AuthPages';
+import { NotFoundPage } from './components/NotFoundPage';
+import { useAuth } from './context/AuthContext';
+import { TrashView } from './components/TrashView';
 
+/**
+ * Router map:
+ * / -> Landing page (always public)
+ * /login -> Login page
+ * /register -> Registration page
+ * /studio -> CMS studio (requires sign-in; redirects to /login)
+ * anything else -> 404 page (legacy paths are resolved in AuthContext/routes.ts)
+ */
 export default function App() {
-  const [collections, setCollections] = useState<CollectionSchema[]>(INITIAL_COLLECTIONS);
-  const [items, setItems] = useState<ContentItem[]>(INITIAL_CONTENT_ITEMS);
-  const [selectedColSlug, setSelectedColSlug] = useState<string>('articles');
-  const [activeTab, setActiveTab] = useState<ActiveTab>('content');
-  const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [webhooksCount, setWebhooksCount] = useState<number>(0);
-  const [mediaCount, setMediaCount] = useState<number>(6);
+ const { isAuthenticated, authScreen } = useAuth();
 
-  // Fetch from server on mount
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const colRes = await fetch('/api/collections');
-        if (colRes.ok) {
-          const colData: ApiResponse<CollectionSchema[]> = await colRes.json();
-          if (colData.success && colData.data?.length) {
-            setCollections(colData.data);
-          }
-        }
+ // Signed-in users can also visit the landing page / auth pages directly.
+ if (authScreen === 'studio') {
+ if (!isAuthenticated) {
+ return <LoginPage />;
+ }
+ return <StudioApp />;
+ }
 
-        const itemsRes = await fetch('/api/content/articles');
-        if (itemsRes.ok) {
-          const itemsData: ApiResponse<ContentItem[]> = await itemsRes.json();
-          if (itemsData.success && itemsData.data?.length) {
-            // Merge with initial products to have full coverage
-            const serverItems = itemsData.data;
-            const otherInitials = INITIAL_CONTENT_ITEMS.filter(i => i.collectionSlug !== 'articles');
-            setItems([...serverItems, ...otherInitials]);
-          }
-        }
+ if (authScreen === 'login') {
+ return <LoginPage />;
+ }
 
-        const whRes = await fetch('/api/webhooks');
-        if (whRes.ok) {
-          const whData: ApiResponse<WebhookSubscription[]> = await whRes.json();
-          if (whData.success) {
-            setWebhooksCount(whData.data?.length || 0);
-          }
-        }
+ if (authScreen === 'register') {
+ return <RegisterPage />;
+ }
 
-        const mediaRes = await fetch('/api/media');
-        if (mediaRes.ok) {
-          const mediaData: ApiResponse<ContentItem[]> = await mediaRes.json();
-          if (mediaData.success && Array.isArray(mediaData.data)) {
-            setMediaCount(mediaData.data.length);
-          }
-        }
-      } catch (err) {
-        console.warn('Using client initial state cache:', err);
-      }
-    }
-    loadData();
-  }, []);
+ if (authScreen === 'not-found') {
+ return <NotFoundPage />;
+ }
 
-  // Save content item
-  const handleSaveItem = async (itemToSave: ContentItem) => {
-    const isExisting = items.some(i => i.id === itemToSave.id);
+ return <LandingPage />;
+}
 
-    try {
-      if (isExisting) {
-        await fetch(`/api/content/${itemToSave.collectionSlug}/${itemToSave.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(itemToSave)
-        });
-      } else {
-        await fetch(`/api/content/${itemToSave.collectionSlug}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(itemToSave)
-        });
-      }
-    } catch (e) {
-      console.warn('Saved in client state:', e);
-    }
+function StudioApp() {
+ const { authFetch } = useAuth();
+ const [collections, setCollections] = useState<CollectionSchema[]>(INITIAL_COLLECTIONS);
+ const [items, setItems] = useState<ContentItem[]>(INITIAL_CONTENT_ITEMS);
+ const [selectedColSlug, setSelectedColSlug] = useState<string>('articles');
+ const [activeTab, setActiveTab] = useState<ActiveTab>('content');
+ const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
+ const [searchQuery, setSearchQuery] = useState<string>('');
+ const [webhooksCount, setWebhooksCount] = useState<number>(0);
+ const [mediaCount, setMediaCount] = useState<number>(6);
+ const [trashItems, setTrashItems] = useState<ContentItem[]>([]);
 
-    setItems(prev => {
-      if (isExisting) {
-        return prev.map(i => i.id === itemToSave.id ? itemToSave : i);
-      }
-      return [itemToSave, ...prev];
-    });
+ // Trash: server list is source of truth; local seed items have no trash state.
+ const refreshTrash = React.useCallback(async () => {
+ try {
+ const res = await authFetch('/api/trash');
+ if (res.ok) {
+ const data: ApiResponse<ContentItem[]> = await res.json();
+ if (data.success) setTrashItems(data.data || []);
+ }
+ } catch (e) {
+ console.warn('Trash fetch failed:', e);
+ }
+ }, [authFetch]);
 
-    setEditingItem(null);
-  };
+ useEffect(() => { refreshTrash(); }, [refreshTrash]);
 
-  // Delete content item
-  const handleDeleteItem = async (id: string) => {
-    const target = items.find(i => i.id === id);
-    if (target) {
-      try {
-        await fetch(`/api/content/${target.collectionSlug}/${id}`, { method: 'DELETE' });
-      } catch (e) {
-        console.warn(e);
-      }
-    }
-    setItems(prev => prev.filter(i => i.id !== id));
-    if (editingItem?.id === id) {
-      setEditingItem(null);
-    }
-  };
+ // Fetch from server on mount
+ useEffect(() => {
+ async function loadData() {
+ try {
+ const colRes = await authFetch('/api/collections');
+ if (colRes.ok) {
+ const colData: ApiResponse<CollectionSchema[]> = await colRes.json();
+ if (colData.success && colData.data?.length) {
+ setCollections(colData.data);
+ }
+ }
 
-  // Batch status update across items
-  const handleBatchStatusUpdate = async (ids: string[], newStatus: ContentStatus) => {
-    try {
-      const res = await fetch('/api/content-batch/status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, status: newStatus })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to update items');
-      }
+ const itemsRes = await authFetch('/api/content/articles');
+ if (itemsRes.ok) {
+ const itemsData: ApiResponse<ContentItem[]> = await itemsRes.json();
+ if (itemsData.success && itemsData.data?.length) {
+ // Merge with initial products to have full coverage
+ const serverItems = itemsData.data;
+ const otherInitials = INITIAL_CONTENT_ITEMS.filter(i => i.collectionSlug !== 'articles');
+ setItems([...serverItems, ...otherInitials]);
+ }
+ }
 
-      const now = new Date().toISOString();
-      setItems(prev => prev.map(item => {
-        if (ids.includes(item.id)) {
-          const isNowPublished = newStatus === 'published' && item.status !== 'published';
-          return {
-            ...item,
-            status: newStatus,
-            updatedAt: now,
-            publishedAt: isNowPublished ? now : item.publishedAt
-          };
-        }
-        return item;
-      }));
+ const whRes = await authFetch('/api/webhooks');
+ if (whRes.ok) {
+ const whData: ApiResponse<WebhookSubscription[]> = await whRes.json();
+ if (whData.success) {
+ setWebhooksCount(whData.data?.length || 0);
+ }
+ }
 
-      return { success: true, count: data.updatedCount || ids.length, message: data.message };
-    } catch (err) {
-      console.warn('Batch status update fallback:', err);
-      const now = new Date().toISOString();
-      setItems(prev => prev.map(item => {
-        if (ids.includes(item.id)) {
-          const isNowPublished = newStatus === 'published' && item.status !== 'published';
-          return {
-            ...item,
-            status: newStatus,
-            updatedAt: now,
-            publishedAt: isNowPublished ? now : item.publishedAt
-          };
-        }
-        return item;
-      }));
-      return { success: true, count: ids.length, message: `Updated ${ids.length} items to ${newStatus}` };
-    }
-  };
+ const mediaRes = await authFetch('/api/media');
+ if (mediaRes.ok) {
+ const mediaData: ApiResponse<ContentItem[]> = await mediaRes.json();
+ if (mediaData.success && Array.isArray(mediaData.data)) {
+ setMediaCount(mediaData.data.length);
+ }
+ }
+ } catch (err) {
+ console.warn('Using client initial state cache:', err);
+ }
+ }
+ loadData();
+ }, []);
 
-  // Batch delete content items
-  const handleBatchDelete = async (ids: string[]) => {
-    try {
-      const res = await fetch('/api/content-batch/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to delete items');
-      }
+ // Save content item
+ const handleSaveItem = async (itemToSave: ContentItem) => {
+ const isExisting = items.some(i => i.id === itemToSave.id);
 
-      setItems(prev => prev.filter(item => !ids.includes(item.id)));
-      if (editingItem && ids.includes(editingItem.id)) {
-        setEditingItem(null);
-      }
+ try {
+ if (isExisting) {
+ await authFetch(`/api/content/${itemToSave.collectionSlug}/${itemToSave.id}`, {
+ method: 'PUT',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(itemToSave)
+ });
+ } else {
+ await authFetch(`/api/content/${itemToSave.collectionSlug}`, {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(itemToSave)
+ });
+ }
+ } catch (e) {
+ console.warn('Saved in client state:', e);
+ }
 
-      return { success: true, count: data.deletedCount || ids.length, message: data.message };
-    } catch (err) {
-      console.warn('Batch delete fallback:', err);
-      setItems(prev => prev.filter(item => !ids.includes(item.id)));
-      if (editingItem && ids.includes(editingItem.id)) {
-        setEditingItem(null);
-      }
-      return { success: true, count: ids.length, message: `Deleted ${ids.length} items` };
-    }
-  };
+ setItems(prev => {
+ if (isExisting) {
+ return prev.map(i => i.id === itemToSave.id ? itemToSave : i);
+ }
+ return [itemToSave, ...prev];
+ });
 
-  // Create new content item
-  const handleNewItem = () => {
-    const currentCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
-    const initialData: Record<string, FieldValue> = {};
-    currentCollection.fields.forEach(f => {
-      if (f.defaultValue !== undefined) {
-        initialData[f.key] = f.defaultValue;
-      }
-    });
+ setEditingItem(null);
+ };
 
-    const newItem: ContentItem = {
-      id: `item_${Date.now()}`,
-      collectionSlug: currentCollection.slug,
-      status: 'draft',
-      slug: `new-${currentCollection.slug}-item`,
-      data: initialData,
-      seo: {
-        metaTitle: '',
-        metaDescription: '',
-        focusKeyword: '',
-        robots: 'index, follow',
-        schemaType: currentCollection.slug === 'products' ? 'Product' : 'Article'
-      },
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
+ // Delete content item (soft delete — lands in trash, recoverable)
+ const handleDeleteItem = async (id: string) => {
+ const target = items.find(i => i.id === id);
+ if (target) {
+ try {
+ await authFetch(`/api/content/${target.collectionSlug}/${id}`, { method: 'DELETE' });
+ } catch (e) {
+ console.warn(e);
+ }
+ }
+ setItems(prev => prev.filter(i => i.id !== id));
+ if (editingItem?.id === id) {
+ setEditingItem(null);
+ }
+ refreshTrash();
+ };
 
-    setEditingItem(newItem);
-  };
+ // Batch status update across items
+ const handleBatchStatusUpdate = async (ids: string[], newStatus: ContentStatus) => {
+ try {
+ const res = await authFetch('/api/content-batch/status', {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify({ ids, status: newStatus })
+ });
+ const data = await res.json();
+ if (!res.ok || !data.success) {
+ throw new Error(data.error || 'Failed to update items');
+ }
 
-  // Create collection
-  const handleCreateCollection = async (collectionData: Partial<CollectionSchema> & { seedItems?: ContentItem[] }) => {
-    try {
-      const res = await fetch('/api/collections', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(collectionData)
-      });
-      const resData = await res.json();
-      if (resData.success && resData.data) {
-        setCollections(prev => [...prev, resData.data]);
-        if (Array.isArray(collectionData.seedItems) && collectionData.seedItems.length > 0) {
-          setItems(prev => [...collectionData.seedItems!, ...prev]);
-        }
-        setSelectedColSlug(resData.data.slug);
-        return;
-      }
-    } catch (e) {
-      console.warn(e);
-    }
+ const now = new Date().toISOString();
+ setItems(prev => prev.map(item => {
+ if (ids.includes(item.id)) {
+ const isNowPublished = newStatus === 'published' && item.status !== 'published';
+ return {
+ ...item,
+ status: newStatus,
+ updatedAt: now,
+ publishedAt: isNowPublished ? now : item.publishedAt
+ };
+ }
+ return item;
+ }));
 
-    const newCol: CollectionSchema = {
-      id: `col_${Date.now()}`,
-      name: collectionData.name || 'New Collection',
-      slug: collectionData.slug || `col-${Date.now()}`,
-      description: collectionData.description || '',
-      icon: 'Database',
-      fields: collectionData.fields || [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-    setCollections(prev => [...prev, newCol]);
-    if (Array.isArray(collectionData.seedItems) && collectionData.seedItems.length > 0) {
-      setItems(prev => [...collectionData.seedItems!, ...prev]);
-    }
-    setSelectedColSlug(newCol.slug);
-  };
+ return { success: true, count: data.updatedCount || ids.length, message: data.message };
+ } catch (err) {
+ console.warn('Batch status update fallback:', err);
+ const now = new Date().toISOString();
+ setItems(prev => prev.map(item => {
+ if (ids.includes(item.id)) {
+ const isNowPublished = newStatus === 'published' && item.status !== 'published';
+ return {
+ ...item,
+ status: newStatus,
+ updatedAt: now,
+ publishedAt: isNowPublished ? now : item.publishedAt
+ };
+ }
+ return item;
+ }));
+ return { success: true, count: ids.length, message: `Updated ${ids.length} items to ${newStatus}` };
+ }
+ };
 
-  // Update collection
-  const handleUpdateCollection = async (updated: CollectionSchema) => {
-    try {
-      await fetch(`/api/collections/${updated.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updated)
-      });
-    } catch (e) {
-      console.warn(e);
-    }
-    setCollections(prev => prev.map(c => c.id === updated.id ? updated : c));
-  };
+ // Batch delete content items (soft delete — lands in trash, recoverable)
+ const handleBatchDelete = async (ids: string[]) => {
+ try {
+ const res = await authFetch('/api/content-batch/delete', {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify({ ids })
+ });
+ const data = await res.json();
+ if (!res.ok || !data.success) {
+ throw new Error(data.error || 'Failed to delete items');
+ }
 
-  // Delete collection
-  const handleDeleteCollection = async (id: string) => {
-    try {
-      await fetch(`/api/collections/${id}`, { method: 'DELETE' });
-    } catch (e) {
-      console.warn(e);
-    }
-    setCollections(prev => prev.filter(c => c.id !== id));
-    if (collections.length > 1) {
-      const remaining = collections.filter(c => c.id !== id);
-      setSelectedColSlug(remaining[0].slug);
-    }
-  };
+ setItems(prev => prev.filter(item => !ids.includes(item.id)));
+ if (editingItem && ids.includes(editingItem.id)) {
+ setEditingItem(null);
+ }
+ refreshTrash();
 
-  const activeCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
+ return { success: true, count: data.deletedCount || ids.length, message: data.message };
+ } catch (err) {
+ console.warn('Batch delete fallback:', err);
+ setItems(prev => prev.filter(item => !ids.includes(item.id)));
+ if (editingItem && ids.includes(editingItem.id)) {
+ setEditingItem(null);
+ }
+ refreshTrash();
+ return { success: true, count: ids.length, message: `Deleted ${ids.length} items` };
+ }
+ };
 
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased selection:bg-indigo-500 selection:text-white">
-      {/* Top Navbar */}
-      <Navbar
-        activeTab={activeTab}
-        setActiveTab={(tab) => {
-          setActiveTab(tab);
-          setEditingItem(null);
-        }}
-        onNewContent={handleNewItem}
-        onNewCollection={() => setActiveTab('schema')}
-        searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
-        collectionsCount={collections.length}
-        itemsCount={items.length}
-        webhooksCount={webhooksCount}
-        mediaCount={mediaCount}
-      />
+ // Restore an item from trash back into the active list
+ const handleRestoreFromTrash = async (item: ContentItem) => {
+ try {
+ await authFetch(`/api/trash/${item.id}/restore`, { method: 'POST' });
+ } catch (e) {
+ console.warn('Restore failed:', e);
+ }
+ setTrashItems(prev => prev.filter(i => i.id !== item.id));
+ setItems(prev => [item, ...prev.filter(i => i.id !== item.id)]);
+ };
 
-      {/* Role Notice Banner (for non-admin roles) */}
-      <RoleBanner />
+ // Permanently delete one trashed item
+ const handlePurgeTrashedItem = async (id: string) => {
+ try {
+ await authFetch(`/api/trash/${id}`, { method: 'DELETE' });
+ } catch (e) {
+ console.warn('Purge failed:', e);
+ }
+ setTrashItems(prev => prev.filter(i => i.id !== id));
+ };
 
-      {/* RBAC Modal */}
-      <RoleModal />
+ // Empty the entire trash (Admin only)
+ const handleEmptyTrash = async () => {
+ try {
+ await authFetch('/api/trash/empty', { method: 'POST' });
+ } catch (e) {
+ console.warn('Empty trash failed:', e);
+ }
+ setTrashItems([]);
+ };
 
-      {/* Primary Views */}
-      <main>
-        {editingItem ? (
-          <ContentEditor
-            item={editingItem}
-            collection={collections.find(c => c.slug === editingItem.collectionSlug) || activeCollection}
-            onSave={handleSaveItem}
-            onDelete={handleDeleteItem}
-            onClose={() => setEditingItem(null)}
-          />
-        ) : (
-          <>
-            {activeTab === 'content' && (
-              <ContentStudio
-                collections={collections}
-                items={items}
-                selectedCollectionSlug={selectedColSlug}
-                setSelectedCollectionSlug={setSelectedColSlug}
-                onEditItem={(item) => setEditingItem(item)}
-                onNewItem={handleNewItem}
-                onDeleteItem={handleDeleteItem}
-                onBatchStatusUpdate={handleBatchStatusUpdate}
-                onBatchDelete={handleBatchDelete}
-                globalSearch={searchQuery}
-              />
-            )}
+ // Create new content item
+ const handleNewItem = () => {
+ const currentCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
+ const initialData: Record<string, FieldValue> = {};
+ currentCollection.fields.forEach(f => {
+ if (f.defaultValue !== undefined) {
+ initialData[f.key] = f.defaultValue;
+ }
+ });
 
-            {activeTab === 'schema' && (
-              <DataStudio
-                collections={collections}
-                onUpdateCollection={handleUpdateCollection}
-                onCreateCollection={handleCreateCollection}
-                onDeleteCollection={handleDeleteCollection}
-                onOpenTemplateLibrary={() => setActiveTab('templates')}
-              />
-            )}
+ const newItem: ContentItem = {
+ id: `item_${Date.now()}`,
+ collectionSlug: currentCollection.slug,
+ status: 'draft',
+ slug: `new-${currentCollection.slug}-item`,
+ data: initialData,
+ seo: {
+ metaTitle: '',
+ metaDescription: '',
+ focusKeyword: '',
+ robots: 'index, follow',
+ schemaType: currentCollection.slug === 'products' ? 'Product' : 'Article'
+ },
+ createdAt: new Date().toISOString(),
+ updatedAt: new Date().toISOString()
+ };
 
-            {activeTab === 'templates' && (
-              <TemplateLibrary
-                collections={collections}
-                onCreateCollection={handleCreateCollection}
-                onNavigateTab={(tab, slug) => {
-                  if (slug) {
-                    setSelectedColSlug(slug);
-                  }
-                  setActiveTab(tab);
-                }}
-              />
-            )}
+ setEditingItem(newItem);
+ };
 
-            {activeTab === 'media' && (
-              <MediaLibrary />
-            )}
+ // Create collection
+ const handleCreateCollection = async (collectionData: Partial<CollectionSchema> & { seedItems?: ContentItem[] }) => {
+ try {
+ const res = await authFetch('/api/collections', {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(collectionData)
+ });
+ const resData = await res.json();
+ if (resData.success && resData.data) {
+ setCollections(prev => [...prev, resData.data]);
+ if (Array.isArray(collectionData.seedItems) && collectionData.seedItems.length > 0) {
+ setItems(prev => [...collectionData.seedItems!, ...prev]);
+ }
+ setSelectedColSlug(resData.data.slug);
+ return;
+ }
+ } catch (e) {
+ console.warn(e);
+ }
 
-            {activeTab === 'seo' && (
-              <SeoHub
-                items={items}
-                onSelectItem={(item) => {
-                  setEditingItem(item);
-                }}
-              />
-            )}
+ const newCol: CollectionSchema = {
+ id: `col_${Date.now()}`,
+ name: collectionData.name || 'New Collection',
+ slug: collectionData.slug || `col-${Date.now()}`,
+ description: collectionData.description || '',
+ icon: 'Database',
+ fields: collectionData.fields || [],
+ createdAt: new Date().toISOString(),
+ updatedAt: new Date().toISOString()
+ };
+ setCollections(prev => [...prev, newCol]);
+ if (Array.isArray(collectionData.seedItems) && collectionData.seedItems.length > 0) {
+ setItems(prev => [...collectionData.seedItems!, ...prev]);
+ }
+ setSelectedColSlug(newCol.slug);
+ };
 
-            {activeTab === 'api' && (
-              <ApiExplorer collections={collections} />
-            )}
+ // Update collection
+ const handleUpdateCollection = async (updated: CollectionSchema) => {
+ try {
+ await authFetch(`/api/collections/${updated.id}`, {
+ method: 'PUT',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(updated)
+ });
+ } catch (e) {
+ console.warn(e);
+ }
+ setCollections(prev => prev.map(c => c.id === updated.id ? updated : c));
+ };
 
-            {activeTab === 'webhooks' && (
-              <WebhooksManager collections={collections} />
-            )}
+ // Delete collection
+ const handleDeleteCollection = async (id: string) => {
+ try {
+ await authFetch(`/api/collections/${id}`, { method: 'DELETE' });
+ } catch (e) {
+ console.warn(e);
+ }
+ setCollections(prev => prev.filter(c => c.id !== id));
+ if (collections.length > 1) {
+ const remaining = collections.filter(c => c.id !== id);
+ setSelectedColSlug(remaining[0].slug);
+ }
+ };
 
-            {activeTab === 'preview' && (
-              <WebsiteSimulator items={items} />
-            )}
-          </>
-        )}
-      </main>
-    </div>
-  );
+ const activeCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
+
+ return (  <div className="min-h-screen bg-paper text-ink font-sans antialiased selection:bg-accent selection:text-paper page-enter">
+ {/* Top Navbar */}
+ <Navbar
+ activeTab={activeTab}
+ setActiveTab={(tab) => {
+ setActiveTab(tab);
+ setEditingItem(null);
+ }}
+ onNewContent={handleNewItem}
+ onNewCollection={() => setActiveTab('schema')}
+ searchQuery={searchQuery}
+ setSearchQuery={setSearchQuery}
+ collectionsCount={collections.length}
+ itemsCount={items.length}
+ webhooksCount={webhooksCount}
+ mediaCount={mediaCount}
+ trashCount={trashItems.length}
+ />
+
+ {/* Role Notice Banner (for non-admin roles) */}
+ <RoleBanner />
+
+ {/* RBAC Modal */}
+ <RoleModal />
+
+ {/* Primary Views */}
+ <main>
+ {editingItem ? (
+ <ContentEditor
+ item={editingItem}
+ collection={collections.find(c => c.slug === editingItem.collectionSlug) || activeCollection}
+ onSave={handleSaveItem}
+ onDelete={handleDeleteItem}
+ onClose={() => setEditingItem(null)}
+ />
+ ) : (
+ <>
+ {activeTab === 'content' && (
+ <ContentStudio
+ collections={collections}
+ items={items}
+ selectedCollectionSlug={selectedColSlug}
+ setSelectedCollectionSlug={setSelectedColSlug}
+ onEditItem={(item) => setEditingItem(item)}
+ onNewItem={handleNewItem}
+ onDeleteItem={handleDeleteItem}
+ onBatchStatusUpdate={handleBatchStatusUpdate}
+ onBatchDelete={handleBatchDelete}
+ globalSearch={searchQuery}
+ />
+ )}
+
+ {activeTab === 'schema' && (
+ <DataStudio
+ collections={collections}
+ onUpdateCollection={handleUpdateCollection}
+ onCreateCollection={handleCreateCollection}
+ onDeleteCollection={handleDeleteCollection}
+ onOpenTemplateLibrary={() => setActiveTab('templates')}
+ />
+ )}
+
+ {activeTab === 'templates' && (
+ <TemplateLibrary
+ collections={collections}
+ onCreateCollection={handleCreateCollection}
+ onNavigateTab={(tab, slug) => {
+ if (slug) {
+ setSelectedColSlug(slug);
+ }
+ setActiveTab(tab);
+ }}
+ />
+ )}
+
+ {activeTab === 'media' && (
+ <MediaLibrary />
+ )}
+
+ {activeTab === 'trash' && (
+ <TrashView
+ trashItems={trashItems}
+ collections={collections}
+ onRestore={handleRestoreFromTrash}
+ onPurge={handlePurgeTrashedItem}
+ onEmptyTrash={handleEmptyTrash}
+ onRefresh={refreshTrash}
+ />
+ )}
+
+ {activeTab === 'seo' && (
+ <SeoHub
+ items={items}
+ onSelectItem={(item) => {
+ setEditingItem(item);
+ }}
+ />
+ )}
+
+ {activeTab === 'api' && (
+ <ApiExplorer collections={collections} />
+ )}
+
+ {activeTab === 'webhooks' && (
+ <WebhooksManager collections={collections} />
+ )}
+
+ {activeTab === 'preview' && (
+ <WebsiteSimulator items={items} />
+ )}
+ </>
+ )}
+ </main>
+ </div>
+ );
 }

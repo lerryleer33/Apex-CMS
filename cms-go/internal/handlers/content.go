@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"log"
 	"math"
 	"net/http"
 	"sort"
@@ -19,16 +21,15 @@ import (
 func (d *Deps) ListContent(c *gin.Context) {
 	collection := c.Param("collection")
 
-	// Optional API-key rate limiting.
+	// Optional API-key rate limiting. Only real API keys (cms_live_/cms_test_)
+	// go through the limiter — session JWTs are authenticated per-user and
+	// never run through the key limiter.
 	apiKey := c.GetHeader("x-api-key")
 	if apiKey == "" {
 		apiKey = c.Query("apiKey")
 	}
-	if apiKey == "" {
-		apiKey = c.GetHeader("Authorization")
-	}
 	lower := strings.ToLower(apiKey)
-	if apiKey != "" && !strings.Contains(lower, "admin") && !strings.Contains(lower, "editor") && !strings.Contains(lower, "viewer") {
+	if strings.HasPrefix(lower, "cms_live_") || strings.HasPrefix(lower, "cms_test_") {
 		res := d.Limiter.Check(c.Request.Context(), apiKey, collection)
 		if res.Limit > 0 {
 			c.Header("X-RateLimit-Limit", strconv.Itoa(res.Limit))
@@ -180,10 +181,11 @@ func (d *Deps) GetContent(c *gin.Context) {
 func (d *Deps) CreateContent(c *gin.Context) {
 	collection := c.Param("collection")
 	var body struct {
-		Data   map[string]json.RawMessage `json:"data"`
-		SEO    *store.SeoMetadata         `json:"seo"`
-		Status store.ContentStatus        `json:"status"`
-		Slug   string                     `json:"slug"`
+		Data      map[string]json.RawMessage `json:"data"`
+		SEO       *store.SeoMetadata         `json:"seo"`
+		Status    store.ContentStatus        `json:"status"`
+		Slug      string                     `json:"slug"`
+		PublishAt *time.Time                 `json:"publishAt"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
@@ -191,6 +193,11 @@ func (d *Deps) CreateContent(c *gin.Context) {
 	}
 	if body.Status == "" {
 		body.Status = store.StatusDraft
+	}
+
+	if body.Status == store.StatusPublished && body.PublishAt != nil && !body.PublishAt.IsZero() {
+		fail(c, http.StatusBadRequest, "publishAt cannot be combined with an immediate publish")
+		return
 	}
 
 	ctx := c.Request.Context()
@@ -236,9 +243,30 @@ func (d *Deps) CreateContent(c *gin.Context) {
 	if body.Status == store.StatusPublished {
 		item.PublishedAt = nowPtr()
 	}
+	// Schedule: drafts only, strictly in the future.
+	if body.PublishAt != nil && !body.PublishAt.IsZero() {
+		if body.Status != store.StatusDraft {
+			fail(c, http.StatusBadRequest, "publishAt requires draft status")
+			return
+		}
+		if body.PublishAt.Before(time.Now().UTC()) {
+			fail(c, http.StatusBadRequest, "publishAt must be in the future")
+			return
+		}
+		item.PublishAt = body.PublishAt
+	}
 	if err := d.Queries.InsertContent(ctx, item); err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	// Revision 1: the initial snapshot.
+	if data, err := json.Marshal(item.Data); err == nil {
+		if seo, err := json.Marshal(item.SEO); err == nil {
+			if err := d.Queries.InsertRevision(ctx, item.ID, item.Slug, string(item.Status), middlewareUserName(c), data, seo); err != nil {
+				log.Printf("[revisions] create snapshot failed for %s: %v", item.ID, err)
+			}
+		}
 	}
 
 	go d.Dispatcher.Dispatch(store.EventCreate, collection, item)
@@ -250,15 +278,27 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 	collection, id := c.Param("collection"), c.Param("id")
 
 	var patch struct {
-		Data   map[string]json.RawMessage `json:"data"`
-		SEO    map[string]interface{}     `json:"seo"`
-		Status store.ContentStatus        `json:"status"`
-		Slug   string                     `json:"slug"`
+		Data      map[string]json.RawMessage `json:"data"`
+		SEO       map[string]interface{}     `json:"seo"`
+		Status    store.ContentStatus        `json:"status"`
+		Slug      string                     `json:"slug"`
+		PublishAt *time.Time                 `json:"publishAt"`
 	}
-	if err := c.ShouldBindJSON(&patch); err != nil {
+	// Read the body once, then unmarshal it twice: once into the typed patch
+	// and once as a raw field map — so "publishAt": null can be distinguished
+	// from an omitted publishAt (Go collapses both to a nil pointer).
+	rawBody, bodyErr := io.ReadAll(c.Request.Body)
+	if bodyErr != nil {
+		fail(c, http.StatusBadRequest, "could not read request body")
+		return
+	}
+	if err := json.Unmarshal(rawBody, &patch); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	var rawFields map[string]json.RawMessage
+	_ = json.Unmarshal(rawBody, &rawFields)
+	_, publishAtProvided := rawFields["publishAt"]
 
 	// Verify the item exists in this collection.
 	cur, err := d.Queries.GetContent(c.Request.Context(), collection, id)
@@ -288,33 +328,147 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 		publishedAt = nowPtr()
 	}
 
-	updated, err := d.Queries.UpdateContent(c.Request.Context(), cur.ID, statusPtr, slugPtr, dataPatch, seoPatch, publishedAt)
+	// Scheduling rules: only drafts may carry a schedule; publishing clears it.
+	// publishAtProvided distinguishes an explicit "publishAt: null" (cancel the
+	// schedule) from an omitted field (leave the schedule untouched).
+	var publishAt *time.Time
+	if publishAtProvided {
+		if patch.PublishAt != nil && !patch.PublishAt.IsZero() {
+			if statusPtr != nil && *statusPtr == string(store.StatusPublished) {
+				fail(c, http.StatusBadRequest, "publishAt cannot be combined with an immediate publish")
+				return
+			}
+			if cur.Status == store.StatusPublished {
+				fail(c, http.StatusBadRequest, "cannot schedule an already-published item")
+				return
+			}
+			if patch.PublishAt.Before(time.Now().UTC()) {
+				fail(c, http.StatusBadRequest, "publishAt must be in the future")
+				return
+			}
+			publishAt = patch.PublishAt
+		} else {
+			publishAt = nil // explicit null/zero = cancel the schedule
+		}
+	} else {
+		publishAt = cur.PublishAt // omitted — untouched
+	}
+	if statusPtr != nil && *statusPtr == string(store.StatusPublished) {
+		publishAt = nil // published items are never scheduled
+	}
+
+	updated, err := d.Queries.UpdateContent(c.Request.Context(), cur.ID, statusPtr, slugPtr, dataPatch, seoPatch, publishedAt, publishAt)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	// Snapshot every update as a new revision.
+	if data, err := json.Marshal(updated.Data); err == nil {
+		if seo, err := json.Marshal(updated.SEO); err == nil {
+			if err := d.Queries.InsertRevision(c.Request.Context(), updated.ID, updated.Slug, string(updated.Status), middlewareUserName(c), data, seo); err != nil {
+				log.Printf("[revisions] update snapshot failed for %s: %v", updated.ID, err)
+			}
+		}
 	}
 
 	go d.Dispatcher.Dispatch(store.EventUpdate, collection, *updated)
 	ok(c, updated, nil)
 }
 
-// DeleteContent mirrors DELETE /api/content/:collection/:id.
-func (d *Deps) DeleteContent(c *gin.Context) {
+// ListRevisions mirrors GET /api/revisions/:collection/:id.
+func (d *Deps) ListRevisions(c *gin.Context) {
 	collection, id := c.Param("collection"), c.Param("id")
-
-	// Verify it belongs to the given collection.
-	if _, err := d.Queries.GetContent(c.Request.Context(), collection, id); err != nil {
+	item, err := d.Queries.GetContent(c.Request.Context(), collection, id)
+	if err != nil {
 		fail(c, http.StatusNotFound, "Item not found")
 		return
 	}
-	deleted, err := d.Queries.DeleteContent(c.Request.Context(), id)
+	limit := 50
+	if n, err := strconv.Atoi(c.Query("limit")); err == nil && n > 0 && n <= 200 {
+		limit = n
+	}
+	revs, err := d.Queries.ListRevisions(c.Request.Context(), item.ID, limit)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if revs == nil {
+		revs = []store.ContentRevision{}
+	}
+	ok(c, revs, gin.H{"meta": gin.H{"total": len(revs)}})
+}
+
+// RestoreRevision mirrors POST /api/revisions/:collection/:id/:revisionId/restore.
+// Restoring data+seo+slug from a snapshot is itself snapshotted as a new revision,
+// so history stays a complete, undoable chain.
+func (d *Deps) RestoreRevision(c *gin.Context) {
+	if blocked := requireWrite(c); blocked {
+		return
+	}
+	collection, id := c.Param("collection"), c.Param("id")
+	item, err := d.Queries.GetContent(c.Request.Context(), collection, id)
+	if err != nil {
+		fail(c, http.StatusNotFound, "Item not found")
+		return
+	}
+	rev, err := d.Queries.GetRevision(c.Request.Context(), item.ID, c.Param("revisionId"))
+	if err != nil {
+		fail(c, http.StatusNotFound, "Revision not found")
+		return
+	}
+
+	dataPatch, _ := json.Marshal(rev.Data)
+	var seoPatch map[string]interface{}
+	_ = json.Unmarshal(rev.SEO, &seoPatch)
+	slugPtr := rev.Slug
+
+	// Status and scheduling are intentionally NOT restored — restore is a
+	// content operation, not a lifecycle rollback.
+	updated, err := d.Queries.UpdateContent(c.Request.Context(), item.ID, nil, &slugPtr, dataPatch, mustBytes(seoPatch), nil, item.PublishAt)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if data, err := json.Marshal(updated.Data); err == nil {
+		if seo, err := json.Marshal(updated.SEO); err == nil {
+			_ = d.Queries.InsertRevision(c.Request.Context(), updated.ID, updated.Slug, string(updated.Status), middlewareUserName(c)+" (restored v"+strconv.Itoa(rev.Version)+")", data, seo)
+		}
+	}
+
+	go d.Dispatcher.Dispatch(store.EventUpdate, collection, *updated)
+	ok(c, updated, gin.H{"message": "Restored content from revision v" + strconv.Itoa(rev.Version)})
+}
+
+// mustBytes marshals v, returning null-JSON on failure (never nil for map input).
+func mustBytes(v interface{}) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return []byte("{}")
+	}
+	return b
+}
+
+// DeleteContent mirrors DELETE /api/content/:collection/:id.
+// Soft delete: the item moves to trash (recoverable) instead of being
+// destroyed; permanent removal happens via /api/trash.
+func (d *Deps) DeleteContent(c *gin.Context) {
+	collection, id := c.Param("collection"), c.Param("id")
+
+	// Verify it belongs to the given collection (id may be a slug).
+	item, err := d.Queries.GetContent(c.Request.Context(), collection, id)
+	if err != nil {
+		fail(c, http.StatusNotFound, "Item not found")
+		return
+	}
+	deleted, err := d.Queries.SoftDeleteContent(c.Request.Context(), item.ID, middlewareUserName(c))
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 
 	go d.Dispatcher.Dispatch(store.EventDelete, collection, *deleted)
-	ok(c, nil, gin.H{"message": "Item deleted successfully"})
+	ok(c, nil, gin.H{"message": "Item moved to trash"})
 }
 
 // BatchStatus mirrors POST /api/content/batch/status (and legacy alias).
@@ -343,7 +497,13 @@ func (d *Deps) BatchStatus(c *gin.Context) {
 		if body.Status == store.StatusPublished && cur.Status != store.StatusPublished {
 			publishedAt = nowPtr()
 		}
-		updated, err := d.Queries.UpdateContent(c.Request.Context(), id, &statusStr, nil, nil, nil, publishedAt)
+		// Batch-publishing cancels any pending schedule (PublishIfDue rules:
+		// a published item is never scheduled).
+		publishAt := cur.PublishAt
+		if body.Status == store.StatusPublished {
+			publishAt = nil
+		}
+		updated, err := d.Queries.UpdateContent(c.Request.Context(), id, &statusStr, nil, nil, nil, publishedAt, publishAt)
 		if err != nil {
 			continue
 		}
@@ -362,6 +522,7 @@ func (d *Deps) BatchStatus(c *gin.Context) {
 }
 
 // BatchDelete mirrors POST /api/content/batch/delete (and legacy alias).
+// Soft delete: every item lands in trash and stays recoverable.
 func (d *Deps) BatchDelete(c *gin.Context) {
 	var body struct {
 		IDs []string `json:"ids"`
@@ -373,7 +534,7 @@ func (d *Deps) BatchDelete(c *gin.Context) {
 
 	deletedItems := make([]store.ContentItem, 0)
 	for _, id := range body.IDs {
-		item, err := d.Queries.DeleteContent(c.Request.Context(), id)
+		item, err := d.Queries.SoftDeleteContent(c.Request.Context(), id, middlewareUserName(c))
 		if err != nil {
 			continue
 		}
@@ -389,7 +550,7 @@ func (d *Deps) BatchDelete(c *gin.Context) {
 	ok(c, nil, gin.H{
 		"deletedCount": len(deletedItems),
 		"deletedIds":   deletedIDs,
-		"message":      fmt.Sprintf("Successfully deleted %d content items", len(deletedItems)),
+		"message":      fmt.Sprintf("Successfully moved %d content items to trash", len(deletedItems)),
 	})
 }
 

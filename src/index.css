@@ -1,1 +1,294 @@
 @import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+}
+
+/* ============ Editorial tokens ============
+   Light: paper on ink. Dark: ink paper, paper ink.
+   Every color resolves through CSS variables so one class flips the theme. */
+
+:root {
+  --paper: #fafaf7;   /* page background  */
+  --ink: #161616;     /* primary text / solid fills */
+  --ink-soft: #52525a;/* secondary text */
+  --ink-faint: #a3a39b;/* tertiary text */
+  --rule: #d9d9d2;    /* hairlines */
+  --rule-strong: #161616; /* emphasized borders */
+  --wash: #f0f0ea;    /* subtle fills / hovers */
+  --accent: #d92c1f;  /* the single red accent */
+  --code-bg: #161616; /* code blocks: always dark */
+  --code-fg: #fafaf7;
+}
+
+.dark {
+  --paper: #161616;
+  --ink: #fafaf7;
+  --ink-soft: #a3a39b;
+  --ink-faint: #6b6b66;
+  --rule: #2e2e2a;
+  --rule-strong: #fafaf7;
+  --wash: #1f1f1c;
+  --accent: #ff4d3d;
+  --code-bg: #101010;
+  --code-fg: #fafaf7;
+}
+
+html {
+  background: var(--paper);
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* ============ Utility mappings (theme-aware) ============ */
+
+.bg-paper { background-color: var(--paper); }
+.bg-ink { background-color: var(--ink); }
+.bg-wash { background-color: var(--wash); }
+.bg-accent { background-color: var(--accent); }
+.bg-code { background-color: var(--code-bg); }
+
+.text-ink { color: var(--ink); }
+.text-ink-soft { color: var(--ink-soft); }
+.text-ink-faint { color: var(--ink-faint); }
+.text-paper { color: var(--paper); }
+.text-accent { color: var(--accent); }
+.text-code-fg { color: var(--code-fg); }
+
+.border-ink { border-color: var(--ink); }
+.border-rule { border-color: var(--rule); }
+.border-paper { border-color: var(--paper); }
+.border-accent { border-color: var(--accent); }
+.divide-rule > * + * { border-color: var(--rule); }
+
+.ring-accent-soft { --tw-ring-color: color-mix(in srgb, var(--accent) 20%, transparent); }
+
+.accent-accent { accent-color: var(--accent); }
+
+.shadow-editorial { box-shadow: 6px 6px 0 0 var(--ink); }
+.shadow-editorial-lg { box-shadow: 10px 10px 0 0 var(--ink); }
+.shadow-editorial-accent { box-shadow: 6px 6px 0 0 var(--accent); }
+
+/* Dark-mode flip helpers for solid "on-ink" surfaces:
+   in light mode the button is ink-on-paper; in dark mode paper-on-ink. */
+.solid-surface { background: var(--ink); color: var(--paper); }
+.dark .solid-surface { background: var(--paper); color: var(--ink); }
+.solid-surface:hover { background: var(--accent); color: #fff; }
+
+/* ============ Editorial helpers ============ */
+
+.font-display {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.hairline {
+  border-color: var(--rule);
+}
+
+/* Studio editorial primitives */
+
+.card-editorial {
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
+}
+.dark .card-editorial {
+  border-color: var(--rule);
+}
+
+.card-inset {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+}
+.dark .card-inset {
+  border-color: var(--rule);
+  background: var(--wash);
+}
+
+.btn-editorial {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-primary-editorial {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.btn-primary-editorial:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tag-editorial {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  padding: 2px 6px;
+  border: 1px solid var(--rule-strong);
+  color: var(--ink);
+}
+.dark .tag-editorial {
+  border-color: var(--ink);
+}
+
+.tag-editorial-muted {
+  border-color: var(--rule);
+  color: var(--ink-soft);
+}
+
+.tag-editorial-accent {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.input-editorial {
+  background: transparent;
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: 12px;
+  padding: 6px 10px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.input-editorial:focus {
+  border-color: var(--accent);
+}
+
+.input-editorial::placeholder {
+  color: var(--ink-faint);
+}
+
+.label-editorial {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  color: var(--ink-soft);
+}
+
+/* Scrollbars */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink) 25%, transparent);
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink) 25%, transparent);
+  border-radius: 0;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* ============ Editorial motion language ============
+   Page transitions: restrained, print-like. Content rises gently
+   with a brief fade — like a sheet being laid onto the desk. */
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rule-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Apply to a route's root element. Re-mounting the route (React key change)
+   replays the animation. */
+.page-enter {
+  animation: page-enter 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+/* Hairline rules draw outward on page entry — a signature editorial beat. */
+.rule-draw {
+  transform-origin: left center;
+  animation: rule-draw 0.5s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation-delay: 0.15s;
+}
+
+/* Staggered children: add .stagger to a container and it staggers
+   direct children automatically. */
+.stagger > * {
+  animation: page-enter 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.stagger > *:nth-child(1) { animation-delay: 0.05s; }
+.stagger > *:nth-child(2) { animation-delay: 0.1s; }
+.stagger > *:nth-child(3) { animation-delay: 0.15s; }
+.stagger > *:nth-child(4) { animation-delay: 0.2s; }
+.stagger > *:nth-child(5) { animation-delay: 0.25s; }
+.stagger > *:nth-child(6) { animation-delay: 0.3s; }
+.stagger > *:nth-child(7) { animation-delay: 0.35s; }
+.stagger > *:nth-child(8) { animation-delay: 0.4s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .rule-draw,
+  .stagger > * {
+    animation: none;
+  }
+}
+
+/* Smooth scrolling for in-page anchors */
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Code block smooth styling */
+pre, code {
+  font-family: var(--font-mono);
+}
+
+/* Google SERP preview should stay Google-like in light mode even inside dark shell */
+.serp-light {
+  background: #ffffff;
+  color: #202124;
+}
+.serp-light .serp-title { color: #1a0dab; }
+.serp-light .serp-url { color: #202124; }
+.serp-light .serp-desc { color: #4d5156; }
