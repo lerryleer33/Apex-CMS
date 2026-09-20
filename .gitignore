@@ -1,5 +1,8 @@
 # Binaries
 cms-go/cms-server
+# Built by cms-go/e2e/run.sh on every suite run (40+ MB). Rebuild with:
+#   cd cms-go && go build -o e2e/cms-server .
+cms-go/e2e/cms-server
 *.exe
 
 # Node
