@@ -99,6 +99,8 @@ SEED_DEMO_USERS=0
 ADMIN_EMAIL=you@example.com
 ADMIN_PASSWORD=ganti-dengan-yang-kuat
 ADMIN_NAME=Nama Anda
+RESEND_API_KEY=re_kunci_resend_anda
+MAIL_FROM=Nama Studio <link@domain-anda>
 ```
 
 Penjelasan yang paling penting:
@@ -107,6 +109,15 @@ Penjelasan yang paling penting:
 - **`SEED_DEMO_USERS=0`** — tanpa ini, setiap boot membuat kredensial demo yang passwordnya tertulis di repo ini: `alex.rivera@cms-studio.io` / `demo1234` dengan role **Admin**. Di deployment publik itu pintu masuk terbuka.
 - **`ADMIN_EMAIL` + `ADMIN_PASSWORD`** — membuat akun Admin pada boot pertama (minimal 8 karakter). Kalau email itu sudah ada, password-nya **tidak** ditimpa.
 - **`DATABASE_URL`** menang atas `PGHOST`/`PGUSER`/dst, jadi cukup satu baris ini.
+- **`RESEND_API_KEY` + `MAIL_FROM`** — supaya tautan reset dikirim lewat email (Resend). Tanpa key-nya tautan ditulis ke log server. `MAIL_FROM` harus memakai domain yang sudah **diverifikasi di Resend**; kalau belum, kosongkan saja: Resend memakai sender uji `onboarding@resend.dev` yang hanya bisa mengirim ke alamat pemilik API key.
+
+> **Memakai tipe deployment Compose?** Repo ini menyertakan `docker-compose.dokploy.yml`. Compose hanya meneruskan variabel yang **namanya disebut** di blok `environment:` service `app`, jadi menambah key di **Application → Environment** saja tidak akan berpengaruh — `/api/health` tetap menjawab `capabilities.mail: "none"`. File compose di repo sudah memuat semua variabel yang didokumentasikan di `.env.deploy.example`; yang perlu Anda lakukan adalah menarik versi terbarunya lalu redeploy. Verifikasinya:
+>
+> ```bash
+> curl -s https://cms.domain-anda/api/health | jq -r .capabilities.mail   # harus: resend
+> ```
+>
+> Tipe deployment **Application (Dockerfile)** tidak punya batasan ini — variabelnya langsung disuntikkan.
 
 Alternatif tanpa `ADMIN_*`: pakai jalur bootstrap bawaan — **akun pertama yang mendaftar di database kosong otomatis jadi Admin**. Berguna kalau Anda lebih suka mengatur lewat UI.
 

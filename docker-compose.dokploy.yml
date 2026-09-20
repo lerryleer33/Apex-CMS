@@ -55,7 +55,32 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
       S3_USE_SSL: ${S3_USE_SSL:-false}
+      S3_REGION: ${S3_REGION:-}
+      S3_PATH_STYLE: ${S3_PATH_STYLE:-}
+      S3_CREATE_BUCKET: ${S3_CREATE_BUCKET:-}
+      S3_PREFIX: ${S3_PREFIX:-}
       # 0 keeps the well-known demo logins out of a public deployment.
+      # Transactional email. Password-reset links are emailed through Resend when
+      # RESEND_API_KEY is set; otherwise they are written to the server log. MAIL_FROM
+      # must be a sender on a domain verified with Resend ("Studio <cms@domain>"):
+      # leaving it empty uses Resend's shared testing sender, which only delivers to
+      # the account that owns the key. RESEND_API_BASE exists to point tests at a
+      # stand-in and can be left alone.
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      RESEND_API_BASE: ${RESEND_API_BASE:-}
+      # Absolute base URL this CMS is served from (emails, sitemaps).
+      APP_URL: ${APP_URL:-}
+      # Enables the AI refinement endpoints when set.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Retention for trashed items and per-item revisions.
+      TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-}
+      RETENTION_REVISIONS: ${RETENTION_REVISIONS:-}
+      # Schema-import scanner tuning. INTROSPECT_ALLOW_PRIVATE=1 disables the SSRF
+      # guard and is for local fixtures only.
+      INTROSPECT_TIMEOUT_SECONDS: ${INTROSPECT_TIMEOUT_SECONDS:-}
+      INTROSPECT_MAX_BUNDLES: ${INTROSPECT_MAX_BUNDLES:-}
+      INTROSPECT_ALLOW_PRIVATE: ${INTROSPECT_ALLOW_PRIVATE:-}
       SEED_DEMO_USERS: ${SEED_DEMO_USERS:-0}
       # Optional owner account, created only when the users table has no entry
       # with this email — an existing password is never overwritten.
