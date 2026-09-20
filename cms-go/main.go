@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/auth"
 	"moderncms/internal/handlers"
 	"moderncms/internal/introspect"
 	"moderncms/internal/mail"
@@ -38,6 +39,17 @@ func listenPort() string {
 func main() {
 	// PostgreSQL persistence (auto-creates schema + seeds on first run).
 	ctx := context.Background()
+	// Say which database is being contacted, and which source chose it. A
+	// DATABASE_URL in the platform silently outranks the Compose default, so
+	// the two lines below are the difference between "the app ignored the
+	// bundled db" and an afternoon of guessing. Only the host is printed — a
+	// DSN carries the password.
+	if dsn := strings.TrimSpace(os.Getenv("DATABASE_URL")); dsn != "" {
+		fmt.Printf("[Modern Headless CMS] db: DATABASE_URL is set — connecting to host %q (the bundled db service is not used)\n", store.DSNHost(dsn))
+	} else {
+		fmt.Println("[Modern Headless CMS] db: using the PG* variables (default: the bundled db service)")
+	}
+
 	pool, err := store.Connect(ctx, store.DefaultPGConfig())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "postgres:", err)
@@ -45,6 +57,9 @@ func main() {
 	}
 	defer pool.Close()
 
+	if auth.UsingDevelopmentSecret() {
+		fmt.Println("[Modern Headless CMS] auth: JWT_SECRET is not set (or is the documented placeholder) — sessions are signed with a secret published in this repository, so anyone who has read the source can forge an Admin token. Generate one with: openssl rand -hex 32")
+	}
 	// Media backend: local disk by default, any S3-compatible bucket with
 	// STORAGE_DRIVER=s3. Misconfiguration fails fast here, at boot, rather than
 	// on the first upload.

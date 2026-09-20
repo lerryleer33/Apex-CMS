@@ -10,6 +10,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
+
+	"moderncms/internal/placeholder"
 )
 
 // Claims are the session claims embedded in every token.
@@ -38,15 +40,36 @@ func CheckPassword(hash, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }
 
-// ServerSecret resolves the JWT signing secret. A random per-process secret
-// keeps dev/test frictionless; production must set JWT_SECRET.
+// devFallbackSecret keeps local development and the end-to-end suites
+// frictionless: tokens survive a restart without anyone managing a secret.
+// Every real deployment must override it.
+const devFallbackSecret = "dev-only-insecure-secret-change-me"
+
+// ServerSecret resolves the JWT signing secret. A fixed dev secret keeps
+// dev/test frictionless; production must set JWT_SECRET.
+//
+// A documented placeholder is treated exactly like an unset value: it is
+// published in this repository, so signing with it is no better than signing
+// with the development fallback — it only looks configured. Falling back here
+// means a wrong paste cannot quietly become the production signing key, and
+// UsingDevelopmentSecret reports the state through /api/health and the boot log
+// instead of leaving it invisible.
 func ServerSecret() []byte {
-	if s := os.Getenv("JWT_SECRET"); s != "" {
-		return []byte(s)
+	s := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	if s == "" || placeholder.Is(s) {
+		return []byte(devFallbackSecret)
 	}
-	// Deterministic dev fallback so tokens survive brief reconnections in
-	// local testing; real deployments always override this.
-	return []byte("dev-only-insecure-secret-change-me")
+	return []byte(s)
+}
+
+// UsingDevelopmentSecret reports whether sessions are signed with a secret that
+// is printed in this repository. Sessions on such a deployment can be forged by
+// anyone who has read the source, so it is reported through /api/health — a
+// check an operator can run from outside the container, rather than a warning
+// buried in a log nobody reads.
+func UsingDevelopmentSecret() bool {
+	s := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	return s == "" || placeholder.Is(s)
 }
 
 // SignToken issues an HS256 session token valid for 24 hours.

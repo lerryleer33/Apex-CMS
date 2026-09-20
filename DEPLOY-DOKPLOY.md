@@ -92,22 +92,32 @@ Setelah dibuat, salin **Internal Connection URL** (formatnya `postgres://cms:PAS
 **Application → Environment**, tempel (lihat `.env.deploy.example` untuk daftar lengkap):
 
 ```env
-DATABASE_URL=postgres://cms:PASSWORD_ANDA@cms-db:5432/cms?sslmode=disable
+# WAJIB isi hasil `openssl rand -hex 32`. Nilai contoh di kanan DITOLAK — server
+# memperlakukannya sebagai "belum diisi" dan menolak menandatangani sesi dengan
+# secret yang dipublikasikan di repo ini. Jadi jangan tempel apa adanya.
 JWT_SECRET=hasil_openssl_rand_hex_32
 UPLOAD_DIR=/app/uploads
 SEED_DEMO_USERS=0
-ADMIN_EMAIL=you@example.com
-ADMIN_PASSWORD=ganti-dengan-yang-kuat
-ADMIN_NAME=Nama Anda
 RESEND_API_KEY=re_kunci_resend_anda
 MAIL_FROM=Nama Studio <link@domain-anda>
+
+# JANGAN set keduanya kalau Anda belum punya nilainya — biarkan kosong.
+# Akun pertama yang mendaftar di database kosong otomatis jadi Admin.
+# ADMIN_EMAIL=email-anda@domain-anda
+# ADMIN_PASSWORD=password-yang-kuat
+# ADMIN_NAME=Nama Anda
+
+# JANGAN set DATABASE_URL kalau database-nya service di Compose yang sama:
+# default compose sudah menunjuk ke sana. Isi hanya untuk Postgres di luar stack.
+# DATABASE_URL=postgres://cms:PASSWORD_ANDA@db:5432/cms?sslmode=disable
 ```
 
 Penjelasan yang paling penting:
 
-- **`JWT_SECRET`** — `openssl rand -hex 32`. Kalau kosong, server memakai secret dev publik: token bisa dipalsukan dan setiap restart melogout semua orang.
+- **`DATABASE_URL`** — **kemungkinan besar Anda tidak perlu ini.** Compose sudah menunjuk ke service `db` di stack yang sama; menambahkannya hanya perlu kalau Postgres-nya di luar stack. Kalau diisi, isinya harus DSN sungguhan: nilai yang masih memuat placeholder (`THE_DB_HOST`, `THE_PASSWORD`) membuat container **menolak start** dengan pesan yang menyebut perbaikannya — itu pengaman, bukan contoh yang rusak. Setiap boot juga mencetak database mana yang dipakai dan dari sumber mana.
+- **`JWT_SECRET`** — `openssl rand -hex 32`. Nilai contoh di blok atas sudah terisi sebagai dokumentasi, dan **nilai itu dikenali sebagai placeholder**: kalau ditempel apa adanya, server memperlakukannya seperti belum diisi, memakai secret dev publik, mencetak peringatan saat boot, dan `GET /api/health` melaporkannya sebagai `capabilities.jwtSecret: "development"`. Efeknya kalau dibiarkan: token bisa dipalsukan dan setiap restart melogout semua orang.
 - **`SEED_DEMO_USERS=0`** — tanpa ini, setiap boot membuat kredensial demo yang passwordnya tertulis di repo ini: `alex.rivera@cms-studio.io` / `demo1234` dengan role **Admin**. Di deployment publik itu pintu masuk terbuka.
-- **`ADMIN_EMAIL` + `ADMIN_PASSWORD`** — membuat akun Admin pada boot pertama (minimal 8 karakter). Kalau email itu sudah ada, password-nya **tidak** ditimpa.
+- **`ADMIN_EMAIL` + `ADMIN_PASSWORD`** — **baris yang paling berbahaya untuk ditempel apa adanya.** Kalau keduanya terisi, boot pertama membuat akun Admin sungguhan; placeholder contoh (`you@example.com`, `ganti-dengan-yang-kuat`) **ditolak** dan dicatat di log, karena itu berarti publik bisa masuk sebagai Admin. Sengaja tidak fatal: server tetap boot, dan Anda bisa mendaftar lewat UI (akun pertama di database kosong otomatis jadi Admin). Kalau email itu sudah ada, password-nya **tidak** ditimpa.
 - **`DATABASE_URL`** menang atas `PGHOST`/`PGUSER`/dst, jadi cukup satu baris ini.
 - **`RESEND_API_KEY` + `MAIL_FROM`** — supaya tautan reset dikirim lewat email (Resend). Tanpa key-nya tautan ditulis ke log server. `MAIL_FROM` harus memakai domain yang sudah **diverifikasi di Resend**; kalau belum, kosongkan saja: Resend memakai sender uji `onboarding@resend.dev` yang hanya bisa mengirim ke alamat pemilik API key.
 
@@ -272,6 +282,10 @@ Kalau `GEMINI_API_KEY` di-set, hasil pemindaian dirapikan AI (nama, deskripsi, t
 | Upload hilang setelah redeploy | Volume `/app/uploads` belum ditambahkan (Langkah 8) |
 | Upload berhasil tapi gambar 404 | `UPLOAD_DIR` tidak sama dengan mount path; keduanya harus `/app/uploads` |
 | Semua user ter-logout setelah deploy | `JWT_SECRET` berubah atau tidak di-set sama sekali |
+| Log memuat `[bootstrap] ADMIN_EMAIL is still the documented placeholder …` | `ADMIN_EMAIL`/`ADMIN_PASSWORD` masih berisi nilai contoh, jadi **tidak ada** akun Admin yang dibuat — itu pengaman, bukan kegagalan. Isi nilai sungguhan, atau daftar lewat UI: akun pertama di database kosong otomatis jadi Admin |
+| `hostname resolving error: lookup THE_DB_HOST … server misbehaving` | `DATABASE_URL` masih berisi placeholder dari contoh env. **Hapus** variabel itu di Dokploy (pakai default compose yang menunjuk service `db`), atau isi DSN sungguhan, lalu deploy ulang. Aplikasi versi baru menolaknya saat boot dengan pesan yang menyebut perbaikannya, bukan error DNS dari dalam driver |
+| `JWT_SECRET` masih bernilai contoh (`hasil_openssl_rand_hex_32`) | Dikenali sebagai placeholder dan **diabaikan**, jadi sesi ditandatangani dengan secret dev yang dipublikasikan di repo ini. Ganti dengan `openssl rand -hex 32` lalu deploy ulang; ingat key AI yang tersimpan ikut tidak terbaca karena disegel dengan turunan `JWT_SECRET` |
+| `capabilities.jwtSecret` bernilai `development` | Sesi ditandatangani dengan secret yang dipublikasikan di repo ini — siapa pun yang membaca sumber bisa membuat token Admin. Set `JWT_SECRET` (`openssl rand -hex 32`) lalu deploy ulang |
 | Webhook ke layanan luar gagal TLS | Seharusnya tidak terjadi: `ca-certificates` sudah ada di image. Kalau tetap gagal, cek egress jaringan server |
 | Boot gagal dengan `storage: STORAGE_DRIVER=s3 requires …` | Env S3 kurang lengkap — pesan errornya menyebut variabel yang hilang. Server sengaja gagal saat boot, bukan saat upload pertama |
 | Boot gagal `s3 bucket "…" unreachable at …` | Endpoint/host salah atau MinIO belum siap. Endpoint pakai `host:port` internal (mis. `minio:9000`), bukan `localhost` |

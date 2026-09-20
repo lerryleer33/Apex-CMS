@@ -11,13 +11,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"moderncms/internal/auth"
+	"moderncms/internal/placeholder"
 )
 
 //go:embed schema.sql
@@ -77,9 +80,61 @@ func (c PGConfig) ConnectionString() string {
 	return c.URL()
 }
 
+// DSNHost reports the host of a DSN, for log lines that must never include a
+// password.
+func DSNHost(dsn string) string {
+	u, err := url.Parse(strings.TrimSpace(dsn))
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// ValidateConnectionString refuses a DSN that still contains a template
+// placeholder.
+//
+// The deploy example ships DATABASE_URL with placeholders so the shape is
+// obvious; an operator who pastes it unchanged gets a database that can never
+// resolve, and the failure surfaces as a DNS error from inside pgx — "lookup
+// THE_DB_HOST on 127.0.0.11:53: server misbehaving" tells nobody that the
+// solution is one variable away. Failing here instead, with the fix in the
+// message, turns a mystery outage into an instruction.
+func ValidateConnectionString(dsn string) error {
+	trimmed := strings.TrimSpace(dsn)
+	if trimmed == "" {
+		return nil
+	}
+
+	host := DSNHost(trimmed)
+	found := placeholder.Substrings(trimmed)
+	if len(found) == 0 && placeholder.AngleBracketHost(host) {
+		found = []string{"<host>"}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+
+	// Every placeholder is named: a DSN pasted from the example carries two, and
+	// an operator who fixes only the first would hit the next one next boot.
+	quoted := make([]string, len(found))
+	for i, f := range found {
+		quoted[i] = strconv.Quote(f)
+	}
+
+	return fmt.Errorf(
+		"DATABASE_URL still contains the template placeholder %s, so it can never resolve.\n"+
+			"    Either unset DATABASE_URL to use the bundled db service, or set it to a real DSN, e.g.\n"+
+			"    DATABASE_URL=\"postgres://cms:YOUR_PASSWORD@db:5432/cms?sslmode=disable\"  (service name inside the same Compose stack: db)",
+		strings.Join(quoted, " and "))
+}
+
 // Connect opens a pgx pool and ensures the schema + seed data exist.
 func Connect(ctx context.Context, cfg PGConfig) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, cfg.ConnectionString())
+	dsn := cfg.ConnectionString()
+	if err := ValidateConnectionString(dsn); err != nil {
+		return nil, err
+	}
+	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("pgxpool.New: %w", err)
 	}
@@ -113,13 +168,34 @@ func demoSeedingEnabled() bool {
 	return true
 }
 
+// BootstrapAdminFromEnv resolves ADMIN_EMAIL/ADMIN_PASSWORD and reports whether
+// they may be used to seed the first Admin. A placeholder is refused rather than
+// fatal: booting safely without an owner account beats refusing to boot at all,
+// because the operator can still register (the first account on an empty
+// database is promoted to Admin).
+func BootstrapAdminFromEnv() (email, password, why string) {
+	email = strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL")))
+	password = os.Getenv("ADMIN_PASSWORD")
+
+	if placeholder.Is(email) {
+		return "", "", fmt.Sprintf("ADMIN_EMAIL is still the documented placeholder %q", email)
+	}
+	if placeholder.Is(password) {
+		return "", "", fmt.Sprintf("ADMIN_PASSWORD is still the documented placeholder %q", password)
+	}
+	return email, password, ""
+}
+
 // seedBootstrapAdmin creates the first Admin account from ADMIN_EMAIL and
 // ADMIN_PASSWORD. An existing user with that email is left untouched (password
 // changes go through /api/auth/password), so the env vars stay declarative and
 // never silently reset a live credential.
 func seedBootstrapAdmin(ctx context.Context, pool *pgxpool.Pool) error {
-	email := strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL")))
-	password := os.Getenv("ADMIN_PASSWORD")
+	email, password, why := BootstrapAdminFromEnv()
+	if why != "" {
+		log.Printf("[bootstrap] %s — no Admin account was seeded. Set real values, or register through the UI: the first account on an empty database is promoted to Admin.", why)
+		return nil
+	}
 	if email == "" || password == "" {
 		return nil
 	}
