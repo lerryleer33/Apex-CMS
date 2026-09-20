@@ -16,6 +16,7 @@ source "$SCRIPT_DIR/helpers.sh"
 section "14 — Schema Import from a Frontend URL"
 
 FRONT_PORT="${FAKE_FRONT_PORT:-9200}"
+BARE_PORT="${FAKE_BARE_PORT:-9201}"
 APP_PORT="${IMPORT_APP_PORT:-3200}"
 FRONT_BIN="/tmp/e2e-fakefrontend"
 
@@ -52,7 +53,13 @@ PORT="$FRONT_PORT" "$FRONT_BIN" > /tmp/e2e-fakefrontend.log 2>&1 &
 PIDS+=($!)
 wait_for "http://localhost:$FRONT_PORT/" "fake frontend is up" || exit 1
 
+# A second instance with nothing to infer: one static page, no sitemap, no bundle.
+PORT="$BARE_PORT" BARE=1 "$FRONT_BIN" > /tmp/e2e-fakefrontend-bare.log 2>&1 &
+PIDS+=($!)
+wait_for "http://localhost:$BARE_PORT/" "bare frontend is up" || exit 1
+
 FRONT_URL="http://localhost:$FRONT_PORT/"
+BARE_URL="http://localhost:$BARE_PORT/"
 
 # INTROSPECT_ALLOW_PRIVATE=1 is a dev-only flag; production keeps the guard on.
 # GEMINI_API_KEY is cleared so the AI refinement path is deterministic here.
@@ -166,6 +173,23 @@ assert_json "the seeded tags became a JSON array" "$PROPOSAL" \
   "[$BLOG | .seedItems[0].data.tags | type][0]" "array"
 assert_json "a sitemap-only collection is not seeded" "$PROPOSAL" \
   '(.data.collections[] | select(.slug=="blog") | .seedItems // []) | length' '0'
+
+# ---- 6b. A site with nothing to infer answers with empty lists, not nulls ----
+# This is the shape that broke the studio: `"collections": null` made the review
+# screen throw on `.collections.length`, so the user saw a blank panel instead of
+# "nothing found". Go marshals a nil slice as null, so the API owes the client an
+# array here — every list, at every depth.
+BARE_PROPOSAL=$(scan "$BARE_URL")
+assert_json "a contentless site still scans successfully" "$BARE_PROPOSAL" '.success' 'true'
+assert_jq "collections is an array, not null" "$BARE_PROPOSAL" '.data.collections | type == "array"'
+assert_jq "and it is empty rather than absent" "$BARE_PROPOSAL" '.data.collections == []'
+assert_jq "signals is an array" "$BARE_PROPOSAL" '.data.signals | type == "array"'
+assert_jq "warnings is an array" "$BARE_PROPOSAL" '.data.warnings | type == "array"'
+assert_jq "no field anywhere in the payload is null" "$BARE_PROPOSAL" \
+  '[.data | .. | select(. == null)] | length == 0'
+assert_contains "the empty result explains itself" "$BARE_PROPOSAL" 'No collection could be inferred'
+assert_jq "a proposal with collections has no nulls either" "$PROPOSAL" \
+  '[.data | .. | select(. == null)] | length == 0'
 
 # ---- 7. AI refinement is off without a key, and says so ----
 assert_json "the AI refinement status is reported" "$PROPOSAL" '.meta.aiAvailable' 'false'

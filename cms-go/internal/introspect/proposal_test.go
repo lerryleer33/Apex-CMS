@@ -2,8 +2,11 @@ package introspect
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"moderncms/internal/store"
 )
@@ -337,4 +340,70 @@ func TestRefineSurvivesFailures(t *testing.T) {
 			t.Error("AIRefined = true without a refiner")
 		}
 	})
+}
+
+// ------------------------------------------------------- lists are never null
+
+// assertNoNulls fails on a null anywhere in the marshaled proposal. A nil slice
+// in Go becomes `null` in JSON, and a client that reads `.collections.length` on
+// it takes the whole screen down — so a scan that inferred nothing used to crash
+// the studio instead of reporting that it had nothing to offer.
+func assertNoNulls(t *testing.T, path string, value any) {
+	t.Helper()
+	switch typed := value.(type) {
+	case nil:
+		t.Errorf("%s marshals to null — a client reading .length on it would crash", path)
+	case map[string]any:
+		for key, child := range typed {
+			assertNoNulls(t, path+"."+key, child)
+		}
+	case []any:
+		for i, child := range typed {
+			assertNoNulls(t, fmt.Sprintf("%s[%d]", path, i), child)
+		}
+	}
+}
+
+func marshalProposal(t *testing.T, p *Proposal) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatalf("marshaling the proposal: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("re-reading the marshaled proposal: %v", err)
+	}
+	return decoded
+}
+
+func TestAnEmptyScanStillAnswersWithArrays(t *testing.T) {
+	p := BuildProposal(&harvest{}, time.Now())
+
+	if p.Collections == nil {
+		t.Error(`Collections is nil, so the JSON would carry "collections": null`)
+	}
+	if len(p.Collections) != 0 {
+		t.Errorf("expected no collections from a bare harvest, got %d", len(p.Collections))
+	}
+	if len(p.Warnings) == 0 {
+		t.Error("a scan that inferred nothing must explain itself in warnings")
+	}
+	assertNoNulls(t, "proposal", marshalProposal(t, p))
+}
+
+func TestAListIsAnArrayWhenCollectionsExist(t *testing.T) {
+	h := &harvest{
+		baseURL:   "https://site.example",
+		title:     "Site",
+		framework: "next.js",
+		apiCollections: map[string]*collectionCand{
+			"blog-posts": {Slug: "blog-posts", FromAPI: 2},
+		},
+	}
+	p := BuildProposal(h, time.Now())
+	if len(p.Collections) != 1 {
+		t.Fatalf("expected the API call site to yield one collection, got %d", len(p.Collections))
+	}
+	assertNoNulls(t, "proposal", marshalProposal(t, p))
 }

@@ -145,6 +145,12 @@ func BuildProposal(h *harvest, started time.Time) *Proposal {
 	for _, slug := range rankCollections(h) {
 		p.Collections = append(p.Collections, buildCollection(h, h.apiCollections[slug]))
 	}
+	// Every list in this payload is an array, never null: a nil slice marshals to
+	// `null`, and a client reading `.collections.length` would crash on exactly
+	// the scan that found nothing — leaving the screen blank instead of saying so.
+	if p.Collections == nil {
+		p.Collections = []Collection{}
+	}
 
 	if len(p.Collections) == 0 {
 		p.Warnings = append(p.Warnings,

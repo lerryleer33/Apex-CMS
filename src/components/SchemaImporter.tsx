@@ -153,9 +153,18 @@ export const SchemaImporter: React.FC<SchemaImporterProps> = ({
         return;
       }
       const result = body.data as IntrospectProposal;
-      setProposal(result);
-      setDrafts((result.collections ?? []).map(toDraft));
-      if ((result.collections ?? []).length === 0) {
+      // Lists are normalized once, here, so no render branch has to remember to
+      // guard: a server that answers `null` for an empty list (Go marshals a nil
+      // slice that way) must still produce a readable screen, not a blank one.
+      const scanned: IntrospectProposal = {
+        ...result,
+        collections: result.collections ?? [],
+        signals: result.signals ?? [],
+        warnings: result.warnings ?? []
+      };
+      setProposal(scanned);
+      setDrafts(scanned.collections.map(toDraft));
+      if (scanned.collections.length === 0) {
         setError('Tidak ada koleksi yang bisa disimpulkan dari URL ini.');
       }
     } catch (e) {

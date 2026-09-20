@@ -10,6 +10,11 @@
 // Never run this in production.
 //
 //	PORT=9200 go run ./e2e/fakefrontend
+//
+// BARE=1 serves the opposite shape instead: one static page with no bundle, no
+// sitemap and no JSON-LD, so a scan of it can infer no collection at all.
+//
+//	PORT=9201 BARE=1 go run ./e2e/fakefrontend
 package main
 
 import (
@@ -99,10 +104,23 @@ func main() {
 	if port == "" {
 		port = "9200"
 	}
+	// A site the scanner can infer nothing from. Real deployments look like this
+	// (a hand-written portfolio, a landing page): the proposal comes back empty,
+	// and the API still has to answer with arrays — an empty list marshaled as
+	// null is what once took the studio down instead of showing "nothing found".
+	bare := os.Getenv("BARE") == "1"
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		srv.hit(r.URL.Path)
+		if bare {
+			if r.URL.Path != "/" {
+				http.NotFound(w, r)
+				return
+			}
+			writeHTML(w, `<!doctype html><html lang="en"><head><title>Bare Site</title></head><body><h1>Just a heading</h1></body></html>`)
+			return
+		}
 		base := "http://" + r.Host
 
 		switch r.URL.Path {
