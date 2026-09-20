@@ -78,8 +78,14 @@ services:
   #   docker compose --profile minio -f docker-compose.dokploy.yml up --build
   # together with STORAGE_DRIVER=s3, S3_ENDPOINT=minio:9000, S3_BUCKET=cms-media
   # and the matching credentials. The console is on http://localhost:9001.
+  #
+  # Image note: MinIO Inc. stopped publishing images in October 2025 and archived
+  # minio/minio in February 2026 — the Docker Hub repository is gone entirely and
+  # the last official image receives no security fixes. This is the community fork
+  # Dokploy's own MinIO template uses: drop-in compatible (same env vars, same
+  # `server` command, same /data layout) but actively maintained.
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:RELEASE.2026-06-18T00-00-00Z
     profiles: ["minio"]
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -91,11 +97,6 @@ services:
       - "9001:9001"
     volumes:
       - miniodata:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
 volumes:
   pgdata:

@@ -175,7 +175,9 @@ Lalu di UI:
 
 Default disk lokal berarti **satu container saja**: dua replika tidak bisa berbagi direktori. Begitu Anda perlu scaling horizontal, media di CDN, atau backup media terpisah dari server, pindah ke object storage — tanpa mengubah kode, cukup env.
 
-**A. Buat MinIO di Dokploy:** Create Service → Database → **MinIO**. Catat endpoint internal, access key, dan secret key.
+**A. Buat MinIO di Dokploy:** Create Service → Database → **MinIO**. Catat endpoint internal (`minio:9000`), access key, dan secret key.
+
+Satu catatan soal image: MinIO Inc. berhenti menerbitkan image pada Oktober 2025 dan meng-archive repo `minio/minio` pada Februari 2026 — repositori Docker Hub-nya kini hilang sepenuhnya, dan image resmi terakhir tidak lagi menerima patch keamanan. Template MinIO resmi Dokploy karena itu memakai fork komunitas yang aktif dirawat (**`pgsty/minio`**, drop-in: env, perintah `server`, dan tata letak `/data` sama), dan `docker-compose.dokploy.yml` di repo ini mengikuti pilihan yang sama. Kalau Anda ingin menghindari MinIO sepenuhnya, driver `s3` ini netral vendor: Garage, SeaweedFS, Ceph RGW, Cloudflare R2, dan Backblaze B2 semuanya bekerja dengan env `S3_*` yang sama.
 
 **B. Set env di Application:**
 
