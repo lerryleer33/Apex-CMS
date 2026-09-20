@@ -266,6 +266,45 @@ INTROSPECT_MAX_BUNDLES=6        # maksimum file JS yang diunduh (default 6)
 
 Kalau `GEMINI_API_KEY` di-set, hasil pemindaian dirapikan AI (nama, deskripsi, tipe field). Lapisan itu tidak pernah menambah atau menghapus field — ia hanya memperbaiki yang sudah ditemukan.
 
+## Langkah 12 — MCP untuk agen (opsional, tanpa konfigurasi tambahan)
+
+CMS ini sudah berbicara Model Context Protocol di **`https://cms.bulktube.pro/api/mcp`** — domain yang sama, port yang sama, sertifikat yang sama. Tidak ada env baru yang perlu Anda tambahkan di Dokploy, tidak ada port yang perlu diekspos, dan tidak ada kontainer tambahan.
+
+Yang perlu Anda lakukan hanya memberi agennya **kunci dengan peran cukup**:
+
+1. Studio → tab **API** → sub-tab **Rate Limits** → **Create API Key with Limit**
+2. Pilih **Role**: `Viewer` (hanya baca), `Editor` (boleh menulis konten), atau `Admin` (semuanya)
+3. Simpan kuncinya, lalu berikan ke klien MCP:
+
+```json
+{
+  "mcpServers": {
+    "apex-cms": {
+      "command": "cms-mcp",
+      "env": { "CMS_URL": "https://cms.bulktube.pro", "CMS_API_KEY": "cms_live_…" }
+    }
+  }
+}
+```
+
+Untuk agen yang tidak bisa menjalankan proses lokal, endpoint HTTP-nya bisa dipanggil langsung:
+
+```bash
+curl -s https://cms.bulktube.pro/api/mcp \
+  -H "x-api-key: cms_live_…" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+**Yang perlu Anda ingat soal keamanan:** kunci adalah kredensial penuh untuk apa yang diizinkan perannya. Kunci `Editor` bisa membuat, mengubah, mempublikasikan, dan memindahkan konten ke trash — persis seperti Editor manusia. Jadi:
+
+- Berikan kunci `Viewer` kalau agennya hanya perlu membaca.
+- Batasi **Scope** kuncinya ke koleksi yang memang boleh disentuh, kalau bukan `*`.
+- Kunci tidak bisa dipakai untuk login ke studio sebagai manusia; ia hanya berlaku di API dan MCP, dan bisa dicabut kapan saja dari tab API.
+- Rotasi `JWT_SECRET` **tidak** mematikan kunci API (yang disegel dengan `JWT_SECRET` adalah key provider AI, bukan kunci API). Kunci API dihapus atau dinonaktifkan dari studio.
+
+---
+
 ## Update & rollback
 
 - **Update:** push ke branch yang di-deploy, lalu **Deploy** (atau aktifkan auto-deploy dari Git webhook).

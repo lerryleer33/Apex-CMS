@@ -7,6 +7,8 @@ export const INITIAL_RATE_LIMITS: ApiKeyRateLimit[] = [
     keyPrefix: 'cms_live_e93a7d',
     fullKey: 'cms_live_e93a7d4b12c8491f9b33a2',
     environment: 'production',
+    // Placeholder until the API answers: a key defaults to read-only.
+    role: 'viewer',
     allowedCollections: ['*'],
     requestsPerMinute: 120,
     requestsPerHour: 3000,
@@ -34,6 +36,8 @@ export const INITIAL_RATE_LIMITS: ApiKeyRateLimit[] = [
     keyPrefix: 'cms_live_880b3c',
     fullKey: 'cms_live_880b3cd6092147efa095de',
     environment: 'production',
+    // Placeholder until the API answers: a key defaults to read-only.
+    role: 'viewer',
     allowedCollections: ['articles', 'products', 'events-schedule', 'portfolio-projects'],
     requestsPerMinute: 60,
     requestsPerHour: 1500,
@@ -61,6 +65,8 @@ export const INITIAL_RATE_LIMITS: ApiKeyRateLimit[] = [
     keyPrefix: 'cms_test_4192b0',
     fullKey: 'cms_test_4192b0c39f114c81881b7e',
     environment: 'staging',
+    // Placeholder until the API answers: a key defaults to read-only.
+    role: 'viewer',
     allowedCollections: ['*'],
     requestsPerMinute: 30,
     requestsPerHour: 500,
@@ -88,6 +94,8 @@ export const INITIAL_RATE_LIMITS: ApiKeyRateLimit[] = [
     keyPrefix: 'cms_live_14f89a',
     fullKey: 'cms_live_14f89a71220a4b368ca5bb',
     environment: 'production',
+    // Placeholder until the API answers: a key defaults to read-only.
+    role: 'viewer',
     allowedCollections: ['articles'],
     requestsPerMinute: 15,
     requestsPerHour: 200,

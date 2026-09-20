@@ -622,7 +622,7 @@ func (q *Queries) UpdateMediaWebP(ctx context.Context, id string, size int64, ur
 
 func (q *Queries) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, name, key_prefix, full_key, environment, allowed_collections,
+		`SELECT id, name, role, key_prefix, full_key, environment, allowed_collections,
 		        requests_per_minute, requests_per_hour, requests_per_day, burst_limit,
 		        strategy, action_on_breach, enabled,
 		        minute_count, hour_count, day_count, last_request_at,
@@ -653,11 +653,11 @@ func (q *Queries) InsertAPIKey(ctx context.Context, k APIKey) error {
 	_, err = q.Pool.Exec(ctx,
 		`INSERT INTO api_keys (id, name, key_prefix, full_key, environment, allowed_collections,
 		                       requests_per_minute, requests_per_hour, requests_per_day, burst_limit,
-		                       strategy, action_on_breach, enabled, created_at, updated_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		                       strategy, action_on_breach, enabled, role, created_at, updated_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		k.ID, k.Name, k.KeyPrefix, k.FullKey, k.Environment, cols,
 		k.RequestsPerMinute, k.RequestsPerHour, k.RequestsPerDay, k.BurstLimit,
-		k.Strategy, k.ActionOnBreach, k.Enabled, k.CreatedAt, k.UpdatedAt)
+		k.Strategy, k.ActionOnBreach, k.Enabled, k.Role, k.CreatedAt, k.UpdatedAt)
 	return err
 }
 
@@ -670,9 +670,9 @@ func (q *Queries) InsertAPIKeyUpdate(ctx context.Context, k APIKey) error {
 	_, err = q.Pool.Exec(ctx,
 		`UPDATE api_keys SET name=$2, allowed_collections=$3, requests_per_minute=$4,
 		        requests_per_hour=$5, requests_per_day=$6, burst_limit=$7, strategy=$8,
-		        action_on_breach=$9, enabled=$10, updated_at=$11 WHERE id=$1`,
+		        action_on_breach=$9, enabled=$10, role=$11, updated_at=$12 WHERE id=$1`,
 		k.ID, k.Name, cols, k.RequestsPerMinute, k.RequestsPerHour, k.RequestsPerDay,
-		k.BurstLimit, k.Strategy, k.ActionOnBreach, k.Enabled, k.UpdatedAt)
+		k.BurstLimit, k.Strategy, k.ActionOnBreach, k.Enabled, k.Role, k.UpdatedAt)
 	return err
 }
 
@@ -698,7 +698,7 @@ func (q *Queries) ResetAPIKey(ctx context.Context, id string) (*APIKey, error) {
 
 func (q *Queries) getAPIKey(ctx context.Context, id string) (*APIKey, error) {
 	row := q.Pool.QueryRow(ctx,
-		`SELECT id, name, key_prefix, full_key, environment, allowed_collections,
+		`SELECT id, name, role, key_prefix, full_key, environment, allowed_collections,
 		        requests_per_minute, requests_per_hour, requests_per_day, burst_limit,
 		        strategy, action_on_breach, enabled,
 		        minute_count, hour_count, day_count, last_request_at,
@@ -1019,7 +1019,7 @@ func scanAPIKey(row rowScanner) (*APIKey, error) {
 	var k APIKey
 	var cols []byte
 	var fullKey *string
-	err := row.Scan(&k.ID, &k.Name, &k.KeyPrefix, &fullKey, &k.Environment, &cols,
+	err := row.Scan(&k.ID, &k.Name, &k.Role, &k.KeyPrefix, &fullKey, &k.Environment, &cols,
 		&k.RequestsPerMinute, &k.RequestsPerHour, &k.RequestsPerDay, &k.BurstLimit,
 		&k.Strategy, &k.ActionOnBreach, &k.Enabled,
 		&k.CurrentUsage.MinuteCount, &k.CurrentUsage.HourCount, &k.CurrentUsage.DayCount, &k.CurrentUsage.LastRequestAt,

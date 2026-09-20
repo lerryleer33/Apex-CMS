@@ -25,7 +25,7 @@ import {
  Flame,
  BarChart2
 } from 'lucide-react';
-import { ApiKeyRateLimit, RateLimitStrategy, RateLimitActionOnBreach, CollectionSchema } from '../types';
+import { ApiKeyRole, ApiKeyRateLimit, RateLimitStrategy, RateLimitActionOnBreach, CollectionSchema } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { INITIAL_RATE_LIMITS } from '../data/initialRateLimits';
 
@@ -54,6 +54,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  const [editStrategy, setEditStrategy] = useState<RateLimitStrategy>('sliding_window');
  const [editAction, setEditAction] = useState<RateLimitActionOnBreach>('reject_429');
  const [editCollections, setEditCollections] = useState<string[]>(['*']);
+ const [editRole, setEditRole] = useState<ApiKeyRole>('viewer');
  const [editEnabled, setEditEnabled] = useState<boolean>(true);
 
  // New API Key modal state
@@ -67,6 +68,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  const [newKeyStrategy, setNewKeyStrategy] = useState<RateLimitStrategy>('sliding_window');
  const [newKeyAction, setNewKeyAction] = useState<RateLimitActionOnBreach>('reject_429');
  const [newKeyCollections, setNewKeyCollections] = useState<string[]>(['*']);
+ const [newKeyRole, setNewKeyRole] = useState<ApiKeyRole>('viewer');
  const [newKeyTier, setNewKeyTier] = useState<'standard' | 'high' | 'strict' | 'custom'>('standard');
 
  // Traffic simulation test state
@@ -140,6 +142,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  setEditStrategy(key.strategy);
  setEditAction(key.actionOnBreach);
  setEditCollections(key.allowedCollections || ['*']);
+ setEditRole(key.role || 'viewer');
  setEditEnabled(key.enabled);
  };
 
@@ -159,6 +162,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  strategy: editStrategy,
  actionOnBreach: editAction,
  allowedCollections: editCollections,
+ role: editRole,
  enabled: editEnabled
  };  try {
  const res = await authFetch(`/api/rate-limits/keys/${editingKey.id}`, {
@@ -322,6 +326,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  strategy: newKeyStrategy,
  actionOnBreach: newKeyAction,
  allowedCollections: newKeyCollections,
+ role: newKeyRole,
  enabled: true
  };  try {
  const res = await authFetch('/api/rate-limits/keys', {
@@ -346,6 +351,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  keyPrefix: `${prefix}${randomHex.slice(0, 6)}`,
  fullKey: `${prefix}${randomHex}9283fbc7`,
  environment: newKeyEnv,
+ role: newKeyRole,
  allowedCollections: newKeyCollections,
  requestsPerMinute: newKeyRpm,
  requestsPerHour: newKeyRph,
@@ -379,6 +385,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  keyPrefix: `${prefix}${randomHex.slice(0, 6)}`,
  fullKey: `${prefix}${randomHex}9283fbc7`,
  environment: newKeyEnv,
+ role: newKeyRole,
  allowedCollections: newKeyCollections,
  requestsPerMinute: newKeyRpm,
  requestsPerHour: newKeyRph,
@@ -713,6 +720,14 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  }`}>
  {key.strategy.replace('_', ' ').toUpperCase()}
  </span>
+ {/* A key is a scoped credential: say what it may do, next to what it is. */}
+ <span className={`text-[10px] font-mono font-bold px-2 py-0.5 uppercase tracking-wider border ${
+ key.role === 'viewer'
+ ? 'bg-wash text-ink-soft border-rule'
+ : 'bg-ink text-paper border-ink'
+ }`}>
+ {`role: ${key.role || 'viewer'}`}
+ </span>
  {key.currentUsage.breachCount > 0 && (
  <span className="text-[10px] bg-accent text-paper font-bold px-2 py-0.5 border border-accent flex items-center gap-1">
  <Flame className="w-3 h-3 text-accent" />
@@ -1030,6 +1045,20 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  </div>
 
  <div className="space-y-4">
+ {/* Role: promoting a key to editor is how an agent gains write access. */}
+ <div>
+ <label className="text-xs font-bold text-ink block mb-1">Role</label>
+ <select
+ value={editRole}
+ onChange={(e) => setEditRole(e.target.value as ApiKeyRole)}
+ className="w-full text-xs bg-paper border border-rule p-2 text-ink"
+ >
+ <option value="viewer">Viewer — read only</option>
+ <option value="editor">Editor — read and write content</option>
+ <option value="admin">Admin — everything, including schema</option>
+ </select>
+ </div>
+
  {/* Requests Per Minute */}
  <div>
  <div className="flex items-center justify-between mb-1 text-xs">
@@ -1229,6 +1258,22 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
  <option value="staging">Staging (cms_test_...)</option>
  <option value="development">Development (cms_test_...)</option>
  </select>
+ </div>
+
+ <div>
+ <label className="text-xs font-bold text-ink block mb-1">Role</label>
+ <select
+ value={newKeyRole}
+ onChange={(e) => setNewKeyRole(e.target.value as ApiKeyRole)}
+ className="w-full text-xs bg-paper border border-rule p-2 text-ink"
+ >
+ <option value="viewer">Viewer — read only</option>
+ <option value="editor">Editor — read and write content</option>
+ <option value="admin">Admin — everything, including schema</option>
+ </select>
+ <p className="text-[10px] text-ink-faint mt-1">
+ Editor or admin keys may write content — including through the MCP server.
+ </p>
  </div>
 
  <div>

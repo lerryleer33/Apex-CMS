@@ -142,9 +142,13 @@ func main() {
 		r.Static("/uploads", "uploads")
 	}
 
-	// Authenticate every request: verifies Bearer JWTs and attaches the
-	// per-user role. Dev-only header trust can be re-enabled for e2e suites
+	// Authenticate every request: an API key authenticates as a named,
+	// scoped principal (its role bounds what it may do and its
+	// allowed_collections bounds which content it may touch), and a Bearer JWT
+	// attaches the per-user role. Order matters — a key is not a JWT, so key
+	// auth runs first. Dev-only header trust can be re-enabled for e2e suites
 	// with DEV_HEADER_AUTH=1 (ignored as soon as JWT_SECRET is set).
+	r.Use(middleware.APIKeyAuth(deps.Limiter))
 	r.Use(middleware.AuthRequired())
 
 	// System & auth.
@@ -252,6 +256,13 @@ func main() {
 	aiWrite := middleware.RequireRole(middleware.RoleAdmin, middleware.RoleEditor)
 	api.POST("/ai/seo-optimize", aiWrite, deps.SEOOptimize)
 	api.POST("/ai/generate-content", aiWrite, deps.GenerateContent)
+
+	// Model Context Protocol. The same content, exposed to agents as tools.
+	// Key-only on purpose: a machine caller is identified by its key, and the
+	// tools it is offered are built from that key's role — a viewer key gets
+	// read tools that refuse to write.
+	api.GET("/keys/whoami", middleware.APIKeyRequired(), deps.APIKeyWhoAmI)
+	api.Any("/mcp", middleware.APIKeyRequired(), handlers.MCPHandler(r, handlers.Version()))
 
 	// Media.
 	media := api.Group("/media")

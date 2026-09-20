@@ -3,6 +3,8 @@ cms-go/cms-server
 # Built by cms-go/e2e/run.sh on every suite run (40+ MB). Rebuild with:
 #   cd cms-go && go build -o e2e/cms-server .
 cms-go/e2e/cms-server
+# The stdio MCP binary the MCP suite launches as a subprocess.
+cms-go/e2e/cms-mcp
 *.exe
 
 # Node

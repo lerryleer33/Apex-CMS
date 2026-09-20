@@ -17,6 +17,7 @@ A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 
 - [API Keys & Rate Limiting](#api-keys--rate-limiting)
 - [Webhooks](#webhooks)
 - [AI Features](#ai-features)
+- [Model Context Protocol (MCP)](#model-context-protocol-mcp)
 - [SEO Suite](#seo-suite)
 - [Project Structure](#project-structure)
 - [Environment Variables](#environment-variables)
@@ -46,6 +47,7 @@ A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 
 ### Platform
 - **RBAC** — Admin / Editor / Viewer roles enforced on both client and server
 - **AI assistance** — SEO metadata, content drafting, and media alt-text from **Gemini or OpenRouter**, plus optional refinement of imported schemas (names, descriptions, field types) that can never invent or drop a field. The provider, model and API key are set in **Settings → AI & Models** in the studio — no redeployment — and the key is stored encrypted; every AI feature falls back to a rule-based generator when no provider is configured
+- **MCP server** — the same content, exposed to agents over the Model Context Protocol: a local `cms-mcp` binary for Claude Desktop / Cursor / Claude Code, and a streamable HTTP endpoint at `/api/mcp` for remote agents. Tools read and write content, and every call is bounded by the API key's role and collection scope
 - **Single binary deployment** — the Go server serves the built SPA and the full API from one process
 
 ---
@@ -209,9 +211,11 @@ Base URL: `http://localhost:3000/api`
 | GET | `/settings/ai/models` | Admin | Live model catalogue for a provider, with built-in suggestions as the fallback |
 | POST | `/ai/seo-optimize` | Editor+ | Generate SEO metadata for content |
 | POST | `/ai/generate-content` | Editor+ | Generate article draft/summary/SEO |
+| GET | `/keys/whoami` | API key | Which key is this: its name, role, scope and live quota. Key-only — a session token is refused |
+| POST | `/mcp` | API key | Model Context Protocol (streamable HTTP) |
 | POST | `/introspect/scan` | Admin | Scan a deployed frontend URL and propose a schema (`{ url, useAi? }`) — read-only, creates nothing |
 
-¹ Public content reads accept an optional API key (`x-api-key` header or `?apiKey=` query). When a key is present, rate limiting and collection scoping are enforced. Keys are never read from `Authorization` — that header carries the session JWT only, and a value that fails to verify is rejected with 401 rather than ignored.
+¹ An API key is a scoped credential, not just a public-read token: it carries a **role** (viewer / editor / admin) as well as its collection scope, and it is accepted as `x-api-key`, `?apiKey=`, or a Bearer token. Every route enforces it in one place, so a key cannot reach one endpoint under weaker rules than another, and the request is charged to the key's quota once. A Bearer value that is neither a valid key nor a valid session is rejected with 401 rather than ignored — an expired session must not look like a missing privilege.
 
 ### Authentication
 
@@ -352,9 +356,17 @@ curl -X POST http://localhost:3000/api/collections \
 
 Keys are prefixed by environment: `cms_live_*` (production) or `cms_test_*` (otherwise).
 
-Each key carries independent **minute / hour / day** request windows plus:
+Each key carries a **role**, in the same vocabulary users have:
 
-- **Collection scope** — `["*"]` or an explicit allowlist; out-of-scope reads return `403`
+- **`viewer`** (default) — read only. Safe to hand to a build, a dashboard, or a reader agent
+- **`editor`** — may create, update, publish and delete content, and may use the AI endpoints
+- **`admin`** — everything, including schema and key management
+
+The role is set in the studio's **API → Rate Limits** tab (or `POST /api/rate-limits/keys` with `{"role":"editor"}`), shown as a badge on each key, and can be changed at any time. Asking for a role that does not exist is a `400`, never a silent downgrade — an operator who asked for a writer must not be handed a read-only key.
+
+Each key also carries independent **minute / hour / day** request windows plus:
+
+- **Collection scope** — `["*"]` or an explicit allowlist; out-of-scope requests return `403`
 - **Breach counting** — every 429 increments the key's breach counter (visible in the UI)
 - **Lazy window resets** — counters reset automatically when their window elapses
 
@@ -430,6 +442,75 @@ All AI endpoints follow the same contract:
 | `POST /api/ai/seo-optimize` | Meta title (50–60 chars), meta description (120–155), focus keyword, JSON-LD, recommendations |
 | `POST /api/ai/generate-content` | Full markdown draft, excerpt, SEO meta, read time, key takeaways |
 | `POST /api/media/ai-alt-text` | WCAG-conscious alt text, editorial caption, tags, SEO advice |
+
+---
+
+## Model Context Protocol (MCP)
+
+The CMS can act as an [MCP](https://modelcontextprotocol.io) server, so an agent can read and change content directly: "publish the three work items that are still drafts" becomes a tool call instead of a script.
+
+Tools are a layer over the HTTP API, not over the database. That is the whole design: a tool call passes through the same authentication, role checks, collection scope and rate limiting as any other API call, so an agent can never do something the API would refuse.
+
+### Two transports
+
+**stdio** — for a client running on your machine (Claude Desktop, Cursor, Claude Code). The binary ships with the repo:
+
+```bash
+go build -o cms-mcp ./cms-go/cmd/cms-mcp
+export CMS_URL="https://cms.example.com"
+export CMS_API_KEY="cms_live_…"      # an editor-role key is needed to write
+./cms-mcp
+```
+
+Point a client at it:
+
+```json
+{
+  "mcpServers": {
+    "apex-cms": {
+      "command": "/usr/local/bin/cms-mcp",
+      "env": { "CMS_URL": "https://cms.example.com", "CMS_API_KEY": "cms_live_…" }
+    }
+  }
+}
+```
+
+`cms-mcp` verifies the key before it speaks the protocol and reports what it is on stderr (`connected to … as "Editor key" (editor)`). An MCP client only ever says "server exited", so the diagnosis — wrong URL, revoked key, read-only key — has to happen before the handshake.
+
+**Streamable HTTP** — for agents that cannot run a local process. Same domain as the API, so no extra port or certificate:
+
+```bash
+curl -s https://cms.example.com/api/mcp \
+  -H "x-api-key: cms_live_…" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+The endpoint is key-only: a session JWT is refused, even an Admin's, because a machine identity has to be a named, scoped, revocable thing. Requests are stateless — each one carries its own key and builds the tools that key is allowed to use, so a session id is never a bearer credential.
+
+### Tools
+
+| Tool | What it does | Notes |
+|---|---|---|
+| `cms_status` | Version, active capabilities, item counts | read-only |
+| `list_collections` | Collections and the fields they define | read this before writing |
+| `list_content` | Compact table of items (id, title, slug, status, updated) | `status` / `search` / `limit` filters |
+| `get_content` | One item in full | id or slug |
+| `list_media` | Uploaded assets with URLs and alt text | read-only |
+| `create_content` | Create an item | starts as a draft |
+| `update_content` | Change fields of an item | versioned; fields you omit are untouched |
+| `publish_content` | Move between draft / published / archived | or schedule with `publishAt` |
+| `delete_content` | Move an item to the trash | recoverable, flagged destructive |
+| `optimize_seo` | SEO metadata from the configured provider | falls back to the rule-based generator |
+
+### What is enforced, and what is not
+
+- The key's **role** decides whether write tools exist at all for that caller: a `viewer` key gets a refusal that names the role it needs, not a mystery 403.
+- The key's **collection scope** decides which collections it may touch, and the refusal says so.
+- A tool call is charged to the key's quota **once** per MCP request, not once per underlying API call.
+- Failures come back as tool errors with the API's own wording (`Collection does not exist`), not as protocol errors — the model can correct itself.
+
+Not there yet: resources and prompts (only tools), no per-tool audit trail beyond the API's own logs, and no OAuth — a key is the only credential.
 
 ---
 

@@ -4,6 +4,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -87,7 +88,23 @@ type UserContext struct {
 // requests that present no token, matching the legacy e2e setup.
 func AuthRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// APIKeyAuth runs first and may already have established who the
+		// caller is. A key is not a JWT, so falling through to the token
+		// checks below would replace a valid identity with "anonymous".
+		if _, ok := c.Get("user"); ok {
+			c.Next()
+			return
+		}
+
 		if raw := auth.BearerToken(c.GetHeader("Authorization")); raw != "" {
+			// An API key presented as a Bearer token is only meaningful when
+			// APIKeyAuth is in the chain. Reaching this point with one means
+			// the token cannot be verified here — answering 401 is honest,
+			// while treating it as an anonymous Viewer would hide the reason.
+			if IsAPIKey(raw) {
+				abortUnauthorized(c, fmt.Errorf("API keys are not session tokens"))
+				return
+			}
 			claims, err := auth.ParseToken(raw)
 			if err != nil {
 				abortUnauthorized(c, err)

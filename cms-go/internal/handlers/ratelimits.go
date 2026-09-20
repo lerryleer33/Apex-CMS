@@ -36,6 +36,7 @@ func (d *Deps) CreateAPIKey(c *gin.Context) {
 	var body struct {
 		Name               string   `json:"name"`
 		Environment        string   `json:"environment"`
+		Role               string   `json:"role"`
 		AllowedCollections []string `json:"allowedCollections"`
 		RequestsPerMinute  int      `json:"requestsPerMinute"`
 		RequestsPerHour    int      `json:"requestsPerHour"`
@@ -74,12 +75,25 @@ func (d *Deps) CreateAPIKey(c *gin.Context) {
 	}
 
 	now := time.Now().UTC()
+	// A role that was asked for but is not one of the three is rejected, for the
+	// same reason UpdateAPIKey rejects it: silently issuing a read-only key when
+	// an operator asked for a writer costs an afternoon of debugging.
+	role := ratelimit.RoleViewer
+	if strings.TrimSpace(body.Role) != "" {
+		role = normalizeKeyRole(body.Role)
+		if role == "" {
+			fail(c, http.StatusBadRequest, "role must be viewer, editor or admin")
+			return
+		}
+	}
+
 	key := store.APIKey{
 		ID:                 "key_" + itoa(now.UnixMilli()) + "_" + randomHex5(),
 		Name:               strings.TrimSpace(body.Name),
 		KeyPrefix:          keyPrefix,
 		FullKey:            fullKey,
 		Environment:        env,
+		Role:               role,
 		AllowedCollections: defaultStar(body.AllowedCollections),
 		RequestsPerMinute:  clampMin(body.RequestsPerMinute, 1, 60),
 		RequestsPerHour:    clampMin(body.RequestsPerHour, 10, 1500),
@@ -140,6 +154,18 @@ func (d *Deps) UpdateAPIKey(c *gin.Context) {
 		if s, ok := v.(string); ok {
 			cur.Name = strings.TrimSpace(s)
 		}
+	}
+	// A role change is how an operator gives a key write access — or takes it
+	// away. An unrecognised value is rejected rather than silently ignored,
+	// because "I set it to write and it stayed read-only" is the failure mode
+	// that costs an hour.
+	if v, has := body["role"]; has {
+		role := normalizeKeyRole(v)
+		if role == "" {
+			fail(c, http.StatusBadRequest, "role must be viewer, editor or admin")
+			return
+		}
+		cur.Role = role
 	}
 	cur.RequestsPerMinute = intFrom(body["requestsPerMinute"], cur.RequestsPerMinute, 1)
 	cur.RequestsPerHour = intFrom(body["requestsPerHour"], cur.RequestsPerHour, 10)
@@ -290,6 +316,24 @@ func (d *Deps) SimulateRateLimit(c *gin.Context) {
 		"retryAfter": last.RetryAfter,
 		"key":        snapshot,
 	})
+}
+
+// normalizeKeyRole maps a requested role onto the three the CMS understands, or
+// returns "" when the value is not one of them.
+func normalizeKeyRole(v interface{}) string {
+	s, ok := v.(string)
+	if !ok {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "admin":
+		return "admin"
+	case "editor":
+		return "editor"
+	case "viewer":
+		return "viewer"
+	}
+	return ""
 }
 
 func defaultStar(list []string) []string {

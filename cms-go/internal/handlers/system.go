@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/auth"
 	"moderncms/internal/introspect"
 	"moderncms/internal/mail"
 	"moderncms/internal/ratelimit"
@@ -19,6 +20,10 @@ import (
 )
 
 const cmsVersion = "1.2.0"
+
+// Version is the release this binary reports — in /api/health and to MCP
+// clients during initialization.
+func Version() string { return cmsVersion }
 
 // Deps bundles shared dependencies for all handlers.
 type Deps struct {
@@ -87,6 +92,11 @@ func (d *Deps) Health(c *gin.Context) {
 			// Whether the demo personas exist on this deployment. The UI hides
 			// persona switching and pre-filled demo credentials when false.
 			"demoUsers": store.DemoSeedingEnabled(),
+			// Whether sessions are signed with a secret this repository
+			// publishes. "development" means anyone who has read the source can
+			// mint an Admin token, so an operator can see it from outside the
+			// container instead of discovering it in a log.
+			"jwtSecret": map[bool]string{true: "development", false: "configured"}[auth.UsingDevelopmentSecret()],
 			"storage":   d.storageKind(),
 			// Where password-reset links are delivered: "resend" or "none" (the
 			// server log). The studio words its recovery steps from this.

@@ -197,10 +197,15 @@ type UsageWindow struct {
 
 // APIKey is an API key with tiered rate limits.
 type APIKey struct {
-	ID                 string      `json:"id"`
-	Name               string      `json:"name"`
-	KeyPrefix          string      `json:"keyPrefix"`
-	FullKey            string      `json:"fullKey,omitempty"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	KeyPrefix string `json:"keyPrefix"`
+	FullKey   string `json:"fullKey,omitempty"`
+	// Role is what this key may do: viewer (read), editor (read and write),
+	// admin (everything, including schema). It is deliberately the same
+	// vocabulary users have, so one role model covers both callers. Existing
+	// keys default to viewer.
+	Role               string      `json:"role"`
 	Environment        string      `json:"environment"`
 	AllowedCollections []string    `json:"allowedCollections"`
 	RequestsPerMinute  int         `json:"requestsPerMinute"`

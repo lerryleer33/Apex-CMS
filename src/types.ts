@@ -221,12 +221,21 @@ export type RateLimitStrategy = 'sliding_window' | 'fixed_window' | 'token_bucke
 
 export type RateLimitActionOnBreach = 'reject_429' | 'throttle_delay';
 
+/** The roles an API key can carry. */
+export type ApiKeyRole = 'viewer' | 'editor' | 'admin';
+
 export interface ApiKeyRateLimit {
   id: string;
   name: string;
   keyPrefix: string;
   fullKey?: string;
   environment: ApiKeyEnvironment;
+  /**
+   * What this key may do, in the same vocabulary users have: viewer (read),
+   * editor (read and write), admin (all). A key is a scoped credential — this
+   * is what decides whether the API and the MCP tools accept a write.
+   */
+  role: ApiKeyRole;
   allowedCollections: string[]; // ['*'] or specific slugs
   
   // Rate limit thresholds configured by Admin

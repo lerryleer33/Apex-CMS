@@ -22,6 +22,10 @@ type Result struct {
 	RetryAfter int
 	KeyID      string
 	KeyName    string
+	// Role is what the key is allowed to do — the same vocabulary the per-user
+	// roles use. A key never carries more than an Admin explicitly gave it, and
+	// an unreadable or missing role degrades to "viewer".
+	Role string
 }
 
 // Limiter performs atomic rate-limit checks against PostgreSQL.
@@ -60,34 +64,35 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 			WHERE id IN (SELECT id FROM k)
 			RETURNING *
 		)
-		SELECT r.id, r.name, r.requests_per_minute, r.enabled, r.allowed_collections,
+		SELECT r.id, r.name, r.role, r.requests_per_minute, r.enabled, r.allowed_collections,
 		       r.minute_count, r.hour_count, r.day_count, r.reset_minute_at, r.breach_count
 		FROM refreshed r`,
 		cleanKey)
 
 	var (
-		id, name                           string
+		id, name, role                     string
 		limit, minute, hour, day, breaches int
 		enabled                            bool
 		allowedCollections                 []byte
 		resetMinute                        time.Time
 	)
-	if err := row.Scan(&id, &name, &limit, &enabled, &allowedCollections,
+	if err := row.Scan(&id, &name, &role, &limit, &enabled, &allowedCollections,
 		&minute, &hour, &day, &resetMinute, &breaches); err != nil {
 		return Result{Allowed: false, Status: 401, Error: "Invalid API Key provided."}
 	}
+	role = NormalizeRole(role)
 
 	var collections []string
 	_ = jsonUnmarshal(allowedCollections, &collections)
 
 	if !enabled {
-		return Result{Allowed: false, Status: 403,
+		return Result{Allowed: false, Status: 403, Role: role,
 			Error: fmt.Sprintf("API Key '%s' has been disabled by an administrator.", name),
 			KeyID: id, KeyName: name}
 	}
 
 	if requestedCollection != "" && !contains(collections, "*") && !contains(collections, requestedCollection) {
-		return Result{Allowed: false, Status: 403,
+		return Result{Allowed: false, Status: 403, Role: role,
 			Error: fmt.Sprintf("API Key '%s' does not have permissions to access collection '%s'.", name, requestedCollection),
 			KeyID: id, KeyName: name}
 	}
@@ -100,7 +105,7 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 			retry = 1
 		}
 		return Result{
-			Allowed: false, Status: 429,
+			Allowed: false, Status: 429, Role: role,
 			Error: fmt.Sprintf("Rate limit threshold exceeded: Maximum %d requests/minute reached for key '%s'.", limit, name),
 			Limit: limit, Remaining: 0,
 			Reset: resetMinute, RetryAfter: retry,
@@ -119,7 +124,70 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 	if remaining < 0 {
 		remaining = 0
 	}
-	return Result{Allowed: true, Status: 200, Limit: limit, Remaining: remaining, Reset: resetMinute, KeyID: id, KeyName: name}
+	return Result{Allowed: true, Status: 200, Role: role, Limit: limit, Remaining: remaining, Reset: resetMinute, KeyID: id, KeyName: name}
+}
+
+// Resolve validates a presented key and returns its identity without counting
+// the request. Check is the accounting path; Resolve exists for requests that
+// are already accounted for by an outer call — an MCP tool call makes several
+// API requests per session action, and charging each of them would make the
+// operator's configured quota depend on how a tool is implemented.
+func (l *Limiter) Resolve(ctx context.Context, keyString, requestedCollection string) Result {
+	cleanKey := strings.TrimSpace(keyString)
+	if lower := strings.ToLower(cleanKey); strings.HasPrefix(lower, "bearer ") {
+		cleanKey = strings.TrimSpace(cleanKey[7:])
+	}
+
+	var (
+		id, name, role           string
+		enabled                  bool
+		allowedCollections       []byte
+		limit, minute, hour, day int
+	)
+	err := l.Pool.QueryRow(ctx, `
+		SELECT id, name, role, enabled, allowed_collections,
+		       requests_per_minute, minute_count, hour_count, day_count
+		FROM api_keys
+		WHERE full_key = $1 OR key_prefix = $1 OR id = $1
+		LIMIT 1`, cleanKey).
+		Scan(&id, &name, &role, &enabled, &allowedCollections, &limit, &minute, &hour, &day)
+	if err != nil {
+		return Result{Allowed: false, Status: 401, Error: "Invalid API Key provided."}
+	}
+	role = NormalizeRole(role)
+
+	var collections []string
+	_ = jsonUnmarshal(allowedCollections, &collections)
+
+	if !enabled {
+		return Result{Allowed: false, Status: 403, Role: role,
+			Error: fmt.Sprintf("API Key '%s' has been disabled by an administrator.", name),
+			KeyID: id, KeyName: name}
+	}
+	if requestedCollection != "" && !contains(collections, "*") && !contains(collections, requestedCollection) {
+		return Result{Allowed: false, Status: 403, Role: role,
+			Error: fmt.Sprintf("API Key '%s' does not have permissions to access collection '%s'.", name, requestedCollection),
+			KeyID: id, KeyName: name}
+	}
+	// Limit 0 tells callers there is no counter to report for this request.
+	return Result{Allowed: true, Status: 200, Role: role, KeyID: id, KeyName: name}
+}
+
+// RoleViewer is the role an API key carries unless an Admin grants more.
+const RoleViewer = "viewer"
+
+// NormalizeRole maps a stored role onto the three the CMS understands. An
+// unknown or empty value is a Viewer: a key that was written by hand, or by a
+// future version that added a role, must not gain write access by accident.
+func NormalizeRole(role string) string {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "admin":
+		return "admin"
+	case "editor":
+		return "editor"
+	default:
+		return RoleViewer
+	}
 }
 
 // RefreshExpiredWindows eagerly zeroes counters whose windows elapsed; used

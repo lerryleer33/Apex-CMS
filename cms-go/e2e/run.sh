@@ -29,6 +29,8 @@ fi
 # --- build ------------------------------------------------------------------
 echo "Building server..."
 (cd .. && go build -o e2e/cms-server .) || exit 1
+# The MCP suites launch this as a real subprocess, the way Claude Desktop would.
+(cd .. && go build -o e2e/cms-mcp ./cmd/cms-mcp) || exit 1
 
 if [ "$WITH_DIST" = 1 ]; then
   if [ ! -f ../dist/index.html ]; then
@@ -70,7 +72,7 @@ start_server
 # --- run suites ---------------------------------------------------------------
 # Suite 07 (persistence/SPA) restarts the server itself via RESTART_CMD;
 # the restart kills the pkill-tracked process, so re-arm afterwards.
-SUITES=(01_system_collections.sh 02_content.sh 03_webhooks.sh 04_ratelimit.sh 05_media.sh 06_seo_ai.sh 08_media_upload.sh 09_auth.sh 10_scheduled.sh 11_versioning.sh 12_trash.sh 13_s3_storage.sh 14_introspect.sh 15_password_reset.sh 16_password_reset_email.sh 17_ai_settings.sh)
+SUITES=(01_system_collections.sh 02_content.sh 03_webhooks.sh 04_ratelimit.sh 05_media.sh 06_seo_ai.sh 08_media_upload.sh 09_auth.sh 10_scheduled.sh 11_versioning.sh 12_trash.sh 13_s3_storage.sh 14_introspect.sh 15_password_reset.sh 16_password_reset_email.sh 17_ai_settings.sh 18_mcp.sh)
 [ "$WITH_DIST" = 1 ] && SUITES+=(07_persistence_spa.sh)
 
 FAILED_SUITES=()

@@ -124,6 +124,13 @@ CREATE TABLE IF NOT EXISTS api_keys (
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- An API key is a scoped credential, not just a public-read token: its role
+-- decides whether write routes accept it, and allowed_collections decides which
+-- collections it may touch. The default is viewer, so keys that predate roles
+-- cannot write anything they could not write before. Runs after the CREATE so
+-- a fresh database gets the column too.
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'viewer';
+
 CREATE TABLE IF NOT EXISTS media_assets (
     id                 TEXT PRIMARY KEY,
     filename           TEXT NOT NULL,

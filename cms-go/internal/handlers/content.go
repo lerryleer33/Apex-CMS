@@ -22,36 +22,10 @@ import (
 func (d *Deps) ListContent(c *gin.Context) {
 	collection := c.Param("collection")
 
-	// Optional API-key rate limiting. Only real API keys (cms_live_/cms_test_)
-	// go through the limiter — session JWTs are authenticated per-user and
-	// never run through the key limiter.
-	apiKey := c.GetHeader("x-api-key")
-	if apiKey == "" {
-		apiKey = c.Query("apiKey")
-	}
-	lower := strings.ToLower(apiKey)
-	if strings.HasPrefix(lower, "cms_live_") || strings.HasPrefix(lower, "cms_test_") {
-		res := d.Limiter.Check(c.Request.Context(), apiKey, collection)
-		if res.Limit > 0 {
-			c.Header("X-RateLimit-Limit", strconv.Itoa(res.Limit))
-		}
-		c.Header("X-RateLimit-Remaining", strconv.Itoa(res.Remaining))
-		if !res.Reset.IsZero() {
-			c.Header("X-RateLimit-Reset", res.Reset.UTC().Format(time.RFC3339Nano))
-		}
-		if !res.Allowed {
-			if res.RetryAfter > 0 {
-				c.Header("Retry-After", strconv.Itoa(res.RetryAfter))
-			}
-			c.JSON(res.Status, gin.H{
-				"success": false, "error": res.Error,
-				"retryAfter": res.RetryAfter, "limit": res.Limit,
-				"remaining": 0, "reset": res.Reset.UTC().Format(time.RFC3339Nano),
-			})
-			return
-		}
-	}
-
+	// API-key rate limiting and collection scope are enforced by
+	// middleware.APIKeyAuth, which runs before every handler — a key cannot
+	// reach one endpoint under weaker rules than another, and the request is
+	// charged to its quota exactly once.
 	status := c.Query("status")
 	search := strings.ToLower(c.Query("search"))
 	sortExpr := c.Query("sort")
