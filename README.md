@@ -46,7 +46,7 @@ A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 
 
 ### Platform
 - **RBAC** — Admin / Editor / Viewer roles enforced on both client and server
-- **AI assistance** — SEO metadata, content drafting, and media alt-text from **Gemini or OpenRouter**, plus optional refinement of imported schemas (names, descriptions, field types) that can never invent or drop a field. The provider, model and API key are set in **Settings → AI & Models** in the studio — no redeployment — and the key is stored encrypted; every AI feature falls back to a rule-based generator when no provider is configured
+- **AI assistance** — SEO metadata, content drafting, and media alt-text from **Gemini, OpenRouter or Alibaba Qwen**, plus optional refinement of imported schemas (names, descriptions, field types) that can never invent or drop a field. The provider, model and API key are set in **Settings → AI & Models** in the studio — no redeployment — and the key is stored encrypted; every AI feature falls back to a rule-based generator when no provider is configured
 - **MCP server** — the same content, exposed to agents over the Model Context Protocol: a local `cms-mcp` binary for Claude Desktop / Cursor / Claude Code, and a streamable HTTP endpoint at `/api/mcp` for remote agents. Tools read and write content, and every call is bounded by the API key's role and collection scope
 - **Single binary deployment** — the Go server serves the built SPA and the full API from one process
 
@@ -85,7 +85,7 @@ All data lives in **PostgreSQL** (`cms-go/internal/store`): the schema is create
 | Frontend | React 19, TypeScript (zero `any`), Vite 6, Tailwind CSS 4 |
 | Animation | Motion (Framer Motion) |
 | Icons | lucide-react |
-| AI | Google Gemini or OpenRouter — chosen in Settings → AI & Models, with `AI_PROVIDER`/`GEMINI_API_KEY`/`OPENROUTER_API_KEY` as deploy-time defaults (all optional) |
+| AI | Google Gemini, OpenRouter or Alibaba Qwen — chosen in Settings → AI & Models, with `AI_PROVIDER`/`GEMINI_API_KEY`/`OPENROUTER_API_KEY`/`QWEN_API_KEY` as deploy-time defaults (all optional). An Alibaba key is bound to the region that issued it, so the screen also takes an endpoint |
 
 ---
 
@@ -131,7 +131,7 @@ Schema + seed data are applied automatically on first start.
 ### 4. Optional: enable AI features
 
 The intended path is the studio: sign in as an Admin, open **Settings → AI & Models**, pick a
-provider (Gemini or OpenRouter), paste a key, choose a model, and press **Test connection**. Nothing
+provider (Gemini, OpenRouter or Alibaba Qwen), paste a key, choose a model, and press **Test connection**. Nothing
 is redeployed and nothing is added to the environment.
 
 ```bash
@@ -146,7 +146,7 @@ Without either, all AI endpoints return deterministic rule-based results instead
 | Where | Wins when | Stored as |
 |---|---|---|
 | Settings → AI & Models | always, while usable | the key sealed with AES-256-GCM, under a key derived from `JWT_SECRET` |
-| `AI_PROVIDER` + `OPENROUTER_API_KEY` / `GEMINI_API_KEY` | nothing stored, or the stored key cannot be decrypted | plain environment variables |
+| `AI_PROVIDER` + `OPENROUTER_API_KEY` / `GEMINI_API_KEY` / `QWEN_API_KEY` (+ `QWEN_API_BASE`) | nothing stored, or the stored key cannot be decrypted | plain environment variables |
 
 Rotating `JWT_SECRET` therefore makes a stored key unreadable by design: the studio reports
 `unreadable`, the deployment falls back to its environment, and the key is entered again. A key never
@@ -566,8 +566,10 @@ Not there yet: resources and prompts (only tools), no per-tool audit trail beyon
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `AI_PROVIDER` | No | Deploy-time default provider: `gemini` or `openrouter`. Empty infers it from whichever key is set |
+| `AI_PROVIDER` | No | Deploy-time default provider: `gemini`, `openrouter` or `qwen`. Empty infers it from whichever key is set |
 | `AI_MODEL` | No | Deploy-time default model id |
+| `QWEN_API_KEY` | No | Alibaba Model Studio (Qwen) key; `DASHSCOPE_API_KEY` is accepted as well, and the value stored in the studio wins over both |
+| `QWEN_API_BASE` | No | Model Studio endpoint for the region the key was created in. Alibaba keys do not work across regions, and the studio's **Base URL** field overrides this without a redeploy |
 | `GEMINI_API_KEY` | No | Gemini key; the value stored in the studio wins over it |
 | `OPENROUTER_API_KEY` | No | OpenRouter key; the value stored in the studio wins over it |
 | `OPENROUTER_API_BASE`, `GEMINI_API_BASE` | No | Override the provider API hosts (proxies, the e2e suite's stand-ins) |

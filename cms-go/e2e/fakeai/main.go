@@ -47,13 +47,15 @@ type request struct {
 	Model  string `json:"model"`
 	Query  string `json:"query"`
 	Prompt string `json:"prompt"`
-	Shape  string `json:"shape"` // "openrouter" or "gemini"
+	Shape  string `json:"shape"`  // "openrouter" or "gemini"
+	Format string `json:"format"` // response_format.type, when the request asked for one
 }
 
 type server struct {
-	mu       sync.Mutex
-	requests []request
-	failWith int
+	mu          sync.Mutex
+	requests    []request
+	failWith    int
+	failMessage string
 }
 
 func main() {
@@ -68,6 +70,13 @@ func main() {
 			log.Fatalf("FAKE_AI_FAIL_WITH must be a status code, got %q", code)
 		}
 		srv.failWith = n
+	}
+	// Providers word their refusals differently, and some of those wordings are
+	// themselves the bug (Alibaba's region-bound "Incorrect API key provided"
+	// reads as a bad key). A suite can reproduce the exact body it needs.
+	srv.failMessage = strings.TrimSpace(os.Getenv("FAKE_AI_FAIL_MESSAGE"))
+	if srv.failMessage == "" {
+		srv.failMessage = "rejected on purpose by the stand-in provider"
 	}
 	addr := "127.0.0.1:" + port
 	log.Printf("fake ai provider listening on http://%s", addr)
@@ -104,7 +113,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/chat/completions"):
 		s.record(r, "openrouter")
 		if s.failWith != 0 {
-			writeJSON(w, s.failWith, map[string]any{"error": map[string]any{"message": "rejected on purpose by the stand-in provider"}})
+			writeJSON(w, s.failWith, map[string]any{"error": map[string]any{"message": s.failMessage}})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -117,7 +126,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.Contains(r.URL.Path, ":generateContent"):
 		s.record(r, "gemini")
 		if s.failWith != 0 {
-			writeJSON(w, s.failWith, map[string]any{"error": map[string]any{"message": "rejected on purpose by the stand-in provider"}})
+			writeJSON(w, s.failWith, map[string]any{"error": map[string]any{"message": s.failMessage}})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -146,6 +155,9 @@ func (s *server) record(r *http.Request, shape string) {
 	}
 	if model, ok := payload["model"].(string); ok {
 		req.Model = model
+	}
+	if format, ok := payload["response_format"].(map[string]any); ok {
+		req.Format, _ = format["type"].(string)
 	}
 	switch {
 	case payload["messages"] != nil:

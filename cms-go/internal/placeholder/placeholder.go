@@ -38,6 +38,7 @@ var documented = []string{
 	"your-api-key",
 	"my_gemini_api_key",
 	"sk-or-v1-...",
+	"sk-your-dashscope-key",
 }
 
 // documentedSubstrings catch values embedded in a larger string, where an exact

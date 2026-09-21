@@ -1,10 +1,16 @@
-// Package ai talks to a text-generation provider. Two are wired today:
+// Package ai talks to a text-generation provider. Three are wired today:
 //
 //	gemini      – Google's generateContent API
 //	openrouter  – an OpenAI-compatible /chat/completions endpoint that fronts
 //	              many models behind one key
+//	qwen        – Alibaba Model Studio, whose OpenAI-compatible endpoint serves
+//	              the Qwen family
 //
-// Both are asked for a JSON object, because every feature built on this package
+// The two that speak /chat/completions also share its JSON-object requirement:
+// the request is rejected unless the messages mention JSON, so prompts are
+// checked for that word before they are sent (see ensureJSONKeyword).
+//
+// All of them are asked for a JSON object, because every feature built on this package
 // (SEO metadata, draft generation, alt text, schema refinement) expects one.
 //
 // The provider, the model and the key are chosen by the deployment: an operator
@@ -21,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -34,6 +41,7 @@ import (
 const (
 	ProviderGemini     = "gemini"
 	ProviderOpenRouter = "openrouter"
+	ProviderQwen       = "qwen"
 	ProviderNone       = "none"
 )
 
@@ -42,12 +50,22 @@ const (
 const (
 	DefaultGeminiBase     = "https://generativelanguage.googleapis.com/v1beta"
 	DefaultOpenRouterBase = "https://openrouter.ai/api/v1"
+	// DefaultQwenBase is Model Studio's Singapore endpoint. Alibaba also runs
+	// Beijing (dashscope.aliyuncs.com), Virginia, Tokyo and Hong Kong, and has
+	// begun issuing per-workspace hostnames — which is why the studio offers a
+	// base URL field: an API key only works against the region it was created
+	// in, so the endpoint is part of the credential, not a preference.
+	DefaultQwenBase = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+	// DefaultQwenBaseChina is named in the studio's note so an operator whose key
+	// came from the Beijing console has the alternative to hand.
+	DefaultQwenBaseChina = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 )
 
 // Defaults used when an operator picks a provider without naming a model.
 const (
 	DefaultGeminiModel     = "gemini-2.0-flash"
 	DefaultOpenRouterModel = "openai/gpt-4o-mini"
+	DefaultQwenModel       = "qwen-plus"
 )
 
 // maxErrorBody caps how much of a provider's error body is repeated back. It is
@@ -65,6 +83,9 @@ type Config struct {
 	Provider string
 	Model    string
 	APIKey   string
+	// Base overrides the provider's endpoint. Empty means "use the environment,
+	// then the provider default" — see resolveBase.
+	Base string
 }
 
 // Provider describes a choice the studio can offer.
@@ -74,6 +95,8 @@ type Provider struct {
 	DefaultModel  string   `json:"defaultModel"`
 	KeyPrefix     string   `json:"keyPrefix"`
 	KeyURL        string   `json:"keyUrl"`
+	DefaultBase   string   `json:"defaultBase"`
+	BaseNote      string   `json:"baseNote,omitempty"`
 	CuratedModels []string `json:"curatedModels"`
 }
 
@@ -88,6 +111,7 @@ func Providers() []Provider {
 			DefaultModel: DefaultGeminiModel,
 			KeyPrefix:    "AIza",
 			KeyURL:       "https://aistudio.google.com/apikey",
+			DefaultBase:  DefaultGeminiBase,
 			CuratedModels: []string{
 				DefaultGeminiModel,
 				"gemini-2.5-flash",
@@ -101,6 +125,7 @@ func Providers() []Provider {
 			DefaultModel: DefaultOpenRouterModel,
 			KeyPrefix:    "sk-or-",
 			KeyURL:       "https://openrouter.ai/keys",
+			DefaultBase:  DefaultOpenRouterBase,
 			CuratedModels: []string{
 				DefaultOpenRouterModel,
 				"anthropic/claude-3.5-sonnet",
@@ -108,6 +133,25 @@ func Providers() []Provider {
 				"meta-llama/llama-3.3-70b-instruct",
 				"deepseek/deepseek-chat",
 				"qwen/qwen-2.5-72b-instruct",
+			},
+		},
+		{
+			ID:           ProviderQwen,
+			Label:        "Alibaba Qwen (Model Studio)",
+			DefaultModel: DefaultQwenModel,
+			KeyPrefix:    "sk-",
+			KeyURL:       "https://modelstudio.console.alibabacloud.com/",
+			DefaultBase:  DefaultQwenBase,
+			BaseNote: "Keys are bound to the region that created them. Outside Singapore, " +
+				"replace this with that region's endpoint (Beijing: " + DefaultQwenBaseChina + "), " +
+				"or the per-workspace hostname Model Studio now issues.",
+			CuratedModels: []string{
+				DefaultQwenModel,
+				"qwen3.8-max",
+				"qwen3.7-plus",
+				"qwen3.8-flash",
+				"qwen-turbo",
+				"qwen-long",
 			},
 		},
 	}
@@ -132,6 +176,7 @@ func Normalize(cfg Config) Config {
 	cfg.Provider = strings.ToLower(strings.TrimSpace(cfg.Provider))
 	cfg.Model = strings.TrimSpace(cfg.Model)
 	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
+	cfg.Base = strings.TrimSpace(cfg.Base)
 
 	if cfg.Provider == "" {
 		cfg.Provider = ProviderNone
@@ -152,31 +197,33 @@ func (c Config) Ready() bool { return c.Provider != ProviderNone && c.APIKey != 
 // FromEnv builds a Config from the deployment environment: the deploy-time
 // default that the studio's stored setting overrides.
 //
-//	AI_PROVIDER         – "gemini" or "openrouter"
+//	AI_PROVIDER         – "gemini", "openrouter" or "qwen"
 //	AI_MODEL            – model id; defaults per provider
 //	GEMINI_API_KEY      – key for gemini
 //	OPENROUTER_API_KEY  – key for openrouter
+//	QWEN_API_KEY        – key for qwen (DASHSCOPE_API_KEY is accepted too)
+//	<PROVIDER>_API_BASE – endpoint override, e.g. QWEN_API_BASE for a region
 //
-// A key without AI_PROVIDER means gemini, so the variable this project has
-// always used keeps working on its own.
+// A key without AI_PROVIDER names the provider, so each variable keeps working
+// on its own the way this project has always allowed.
 func FromEnv() Config {
 	provider := strings.TrimSpace(os.Getenv("AI_PROVIDER"))
-	geminiKey := envKey("GEMINI_API_KEY")
-	openRouterKey := envKey("OPENROUTER_API_KEY")
+	keys := providerKeys()
 
 	if provider == "" {
-		switch {
-		case openRouterKey != "":
-			provider = ProviderOpenRouter
-		case geminiKey != "":
-			provider = ProviderGemini
+		for _, candidate := range []string{ProviderOpenRouter, ProviderGemini, ProviderQwen} {
+			if keys[candidate] != "" {
+				provider = candidate
+				break
+			}
 		}
 	}
 
 	cfg := Normalize(Config{
 		Provider: provider,
 		Model:    os.Getenv("AI_MODEL"),
-		APIKey:   keyFor(provider, geminiKey, openRouterKey),
+		APIKey:   keys[strings.ToLower(strings.TrimSpace(provider))],
+		Base:     envBase(provider),
 	})
 	if !cfg.Ready() {
 		return Config{Provider: ProviderNone}
@@ -188,14 +235,30 @@ func FromEnv() Config {
 // The settings screen uses it to offer a live model catalogue for a provider the
 // deployment only configures through the environment.
 func EnvKey(provider string) string {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case ProviderOpenRouter:
-		return envKey("OPENROUTER_API_KEY")
-	case ProviderGemini:
-		return envKey("GEMINI_API_KEY")
-	default:
-		return ""
+	return providerKeys()[strings.ToLower(strings.TrimSpace(provider))]
+}
+
+// providerKeys reads every provider credential the environment offers, keyed by
+// provider id. One map keeps the three places that used to switch on the
+// provider name — detection, selection and the settings screen — reading from
+// the same list.
+func providerKeys() map[string]string {
+	return map[string]string{
+		ProviderOpenRouter: envKey("OPENROUTER_API_KEY"),
+		ProviderGemini:     envKey("GEMINI_API_KEY"),
+		ProviderQwen:       qwenKey(),
 	}
+}
+
+// qwenKey reads Alibaba's credential under either name it travels under. Model
+// Studio's own documentation says DASHSCOPE_API_KEY; this project's convention
+// is <PROVIDER>_API_KEY. Honouring only one of them would make the other look
+// like a key that did nothing.
+func qwenKey() string {
+	if k := envKey("QWEN_API_KEY"); k != "" {
+		return k
+	}
+	return envKey("DASHSCOPE_API_KEY")
 }
 
 // envKey reads a provider credential from the environment, treating a documented
@@ -214,15 +277,50 @@ func envKey(name string) string {
 	return v
 }
 
-func keyFor(provider, geminiKey, openRouterKey string) string {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case ProviderOpenRouter:
-		return openRouterKey
-	case ProviderGemini:
-		return geminiKey
-	default:
-		return ""
+// envBase returns the deployment's endpoint override for one provider. It
+// exists so a self-hosted setup can point at a regional or proxied endpoint,
+// and so the end-to-end suite can point this package at a local stand-in.
+func envBase(provider string) string {
+	return strings.TrimSpace(os.Getenv(strings.ToUpper(strings.TrimSpace(provider)) + "_API_BASE"))
+}
+
+// ResolvedBase decides which endpoint a request goes to. Precedence mirrors the
+// credential's: what an operator stored in the studio wins, then the
+// deployment's environment, then the provider's own default. For Alibaba this
+// is load-bearing rather than cosmetic — a key only authenticates against the
+// region that issued it, and the wrong endpoint answers 401.
+func ResolvedBase(cfg Config, p Provider) string {
+	if base := strings.TrimSpace(cfg.Base); base != "" {
+		return base
 	}
+	if base := envBase(p.ID); base != "" {
+		return base
+	}
+	return p.DefaultBase
+}
+
+// ValidateBase checks an operator-supplied endpoint before it is stored. The
+// request comes from this server, not from a browser, so the value has to be a
+// plain http(s) address with a host and no embedded credentials.
+func ValidateBase(raw string) error {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return nil // empty means "use the provider's own endpoint"
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return fmt.Errorf("not a valid URL: %v", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("must start with http:// or https:// (got %q)", u.Scheme)
+	}
+	if u.Host == "" {
+		return errors.New("must include a host, e.g. " + DefaultQwenBase)
+	}
+	if u.User != nil {
+		return errors.New("must not embed credentials — the API key is stored separately")
+	}
+	return nil
 }
 
 // Generate sends one prompt and returns the model's answer. Both providers are
@@ -235,8 +333,8 @@ func Generate(ctx context.Context, cfg Config, prompt string) (string, error) {
 	switch cfg.Provider {
 	case ProviderGemini:
 		return generateGemini(ctx, cfg, prompt)
-	case ProviderOpenRouter:
-		return generateOpenRouter(ctx, cfg, prompt)
+	case ProviderOpenRouter, ProviderQwen:
+		return generateChatCompletions(ctx, cfg, prompt)
 	default:
 		return "", fmt.Errorf("ai: unsupported provider %q", cfg.Provider)
 	}
@@ -249,7 +347,7 @@ func generateGemini(ctx context.Context, cfg Config, prompt string) (string, err
 		},
 		"generationConfig": map[string]any{"responseMimeType": "application/json"},
 	}
-	url := strings.TrimRight(baseURL(ProviderGemini, "GEMINI_API_BASE", DefaultGeminiBase), "/") +
+	url := endpoint(cfg, ProviderGemini) +
 		"/models/" + cfg.Model + ":generateContent?key=" + cfg.APIKey
 
 	raw, err := postJSON(ctx, ProviderGemini, url, nil, body)
@@ -280,28 +378,34 @@ func generateGemini(ctx context.Context, cfg Config, prompt string) (string, err
 	return out.String(), nil
 }
 
-func generateOpenRouter(ctx context.Context, cfg Config, prompt string) (string, error) {
+// generateChatCompletions speaks the OpenAI-compatible shape shared by
+// OpenRouter and Alibaba's Model Studio endpoint: same path, same body, same
+// JSON-object mode. Two providers on one code path means a fix for one is a fix
+// for both, and the request shape is proven once.
+func generateChatCompletions(ctx context.Context, cfg Config, prompt string) (string, error) {
 	body := map[string]any{
 		"model": cfg.Model,
 		"messages": []map[string]any{
-			{"role": "user", "content": prompt},
+			{"role": "user", "content": ensureJSONKeyword(prompt)},
 		},
-		// OpenRouter passes this through to the model, so providers that support
+		// Both providers pass this through to the model, so models that support
 		// structured output answer with a JSON object rather than prose wrapped
 		// in a code fence.
 		"response_format": map[string]any{"type": "json_object"},
 		"temperature":     0.2,
 	}
-	url := strings.TrimRight(baseURL(ProviderOpenRouter, "OPENROUTER_API_BASE", DefaultOpenRouterBase), "/") + "/chat/completions"
-	headers := map[string]string{
-		"Authorization": "Bearer " + cfg.APIKey,
+	url := endpoint(cfg, cfg.Provider) + "/chat/completions"
+	headers := map[string]string{"Authorization": "Bearer " + cfg.APIKey}
+	if cfg.Provider == ProviderOpenRouter {
 		// OpenRouter attributes traffic with these; they are informational and
 		// identify the app rather than the user.
-		"HTTP-Referer": "https://github.com/apex-cms",
-		"X-Title":      "Apex CMS",
+		headers["HTTP-Referer"] = "https://github.com/apex-cms"
+		headers["X-Title"] = "Apex CMS"
 	}
 
-	raw, err := postJSON(ctx, ProviderOpenRouter, url, headers, body)
+	// Every message names cfg.Provider: an error that blames the wrong provider
+	// sends the operator to the wrong console and the wrong key.
+	raw, err := postJSON(ctx, cfg.Provider, url, headers, body)
 	if err != nil {
 		return "", err
 	}
@@ -316,13 +420,13 @@ func generateOpenRouter(ctx context.Context, cfg Config, prompt string) (string,
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", fmt.Errorf("ai: %s returned an unreadable body: %w", ProviderOpenRouter, err)
+		return "", fmt.Errorf("ai: %s returned an unreadable body: %w", cfg.Provider, err)
 	}
 	if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
 		if parsed.Error != nil {
-			return "", fmt.Errorf("ai: %s answered with an error: %s", ProviderOpenRouter, parsed.Error.Message)
+			return "", fmt.Errorf("ai: %s answered with an error: %s", cfg.Provider, parsed.Error.Message)
 		}
-		return "", fmt.Errorf("ai: %s returned no text", ProviderOpenRouter)
+		return "", fmt.Errorf("ai: %s returned no text", cfg.Provider)
 	}
 	return parsed.Choices[0].Message.Content, nil
 }
@@ -350,8 +454,8 @@ func ListModels(ctx context.Context, cfg Config) ([]Model, bool) {
 		err    error
 	)
 	switch cfg.Provider {
-	case ProviderOpenRouter:
-		models, err = listOpenRouterModels(ctx, cfg)
+	case ProviderOpenRouter, ProviderQwen:
+		models, err = listCompatibleModels(ctx, cfg)
 	case ProviderGemini:
 		models, err = listGeminiModels(ctx, cfg)
 	default:
@@ -363,9 +467,13 @@ func ListModels(ctx context.Context, cfg Config) ([]Model, bool) {
 	return models, true
 }
 
-func listOpenRouterModels(ctx context.Context, cfg Config) ([]Model, error) {
-	url := strings.TrimRight(baseURL(ProviderOpenRouter, "OPENROUTER_API_BASE", DefaultOpenRouterBase), "/") + "/models"
-	raw, err := getJSON(ctx, ProviderOpenRouter, url, map[string]string{"Authorization": "Bearer " + cfg.APIKey})
+// listCompatibleModels asks an OpenAI-compatible endpoint for its catalogue.
+// OpenRouter publishes one; Model Studio's compatible mode answers too when it
+// supports the call, and a provider that does not leaves the curated list in
+// place — the studio then shows suggestions rather than an error.
+func listCompatibleModels(ctx context.Context, cfg Config) ([]Model, error) {
+	url := endpoint(cfg, cfg.Provider) + "/models"
+	raw, err := getJSON(ctx, cfg.Provider, url, map[string]string{"Authorization": "Bearer " + cfg.APIKey})
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +499,7 @@ func listOpenRouterModels(ctx context.Context, cfg Config) ([]Model, error) {
 }
 
 func listGeminiModels(ctx context.Context, cfg Config) ([]Model, error) {
-	url := strings.TrimRight(baseURL(ProviderGemini, "GEMINI_API_BASE", DefaultGeminiBase), "/") + "/models?key=" + cfg.APIKey
+	url := endpoint(cfg, ProviderGemini) + "/models?key=" + cfg.APIKey
 	raw, err := getJSON(ctx, ProviderGemini, url, nil)
 	if err != nil {
 		return nil, err
@@ -434,11 +542,43 @@ func curatedModels(providerID string) []Model {
 	return out
 }
 
-func baseURL(provider, envKey, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(envKey)); v != "" {
-		return v
+// endpoint is the resolved base URL for a provider id, without a trailing
+// slash, so callers can concatenate a path onto it.
+func endpoint(cfg Config, providerID string) string {
+	p, ok := Lookup(providerID)
+	if !ok {
+		return ""
 	}
-	return fallback
+	return strings.TrimRight(ResolvedBase(cfg, p), "/")
+}
+
+// ensureJSONKeyword guarantees the outgoing messages mention JSON. Both
+// OpenAI-compatible providers reject a request that uses JSON-object mode
+// without the word:
+//
+//	'messages' must contain the word 'json' in some form
+//
+// Every prompt in this codebase already says it; this makes that a property of
+// the request rather than a habit someone can break with the next prompt.
+func ensureJSONKeyword(prompt string) string {
+	if strings.Contains(strings.ToLower(prompt), "json") {
+		return prompt
+	}
+	return prompt + "\n\nRespond with a single JSON object and nothing else."
+}
+
+// authHint explains the one authentication failure that looks like a bad key but
+// is not. Alibaba keys are bound to the region that created them, so a perfectly
+// valid key answered with 401 "Incorrect API key" usually means the endpoint
+// belongs to a different region.
+func authHint(provider string, status int, body string) string {
+	if provider != ProviderQwen || status != http.StatusUnauthorized {
+		return ""
+	}
+	if !strings.Contains(strings.ToLower(body), "incorrect api key") {
+		return ""
+	}
+	return " — Alibaba API keys only work against the region that created them; check the base URL (Singapore vs Beijing)"
 }
 
 func postJSON(ctx context.Context, provider, url string, headers map[string]string, body any) ([]byte, error) {
@@ -484,8 +624,8 @@ func do(provider string, req *http.Request) ([]byte, error) {
 		return nil, fmt.Errorf("ai: reading %s response: %w", provider, err)
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return nil, fmt.Errorf("ai: %s rejected the request (%d): %s",
-			provider, res.StatusCode, excerpt(string(raw)))
+		return nil, fmt.Errorf("ai: %s rejected the request (%d): %s%s",
+			provider, res.StatusCode, excerpt(string(raw)), authHint(provider, res.StatusCode, string(raw)))
 	}
 	return raw, nil
 }

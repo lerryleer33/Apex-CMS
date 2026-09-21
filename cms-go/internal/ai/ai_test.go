@@ -40,9 +40,9 @@ func TestNormalize_FillsTheModelAndRefusesToGuessTheUnknown(t *testing.T) {
 	}
 }
 
-// The OpenRouter request is the whole point of the feature: a wrong shape (no
-// bearer token, no model, prose instead of JSON) would silently break every AI
-// feature while looking like a provider problem.
+// The /chat/completions request is the whole point of the feature: a wrong shape
+// (no bearer token, no model, prose instead of JSON) would silently break every
+// AI feature while looking like a provider problem.
 func TestGenerateOpenRouter_SendsTheExpectedRequest(t *testing.T) {
 	var seen struct {
 		Auth     string
@@ -85,8 +85,16 @@ func TestGenerateOpenRouter_SendsTheExpectedRequest(t *testing.T) {
 	if seen.Model != "meta-llama/llama-3.3-70b-instruct" {
 		t.Errorf("model = %q — the configured model did not reach the provider", seen.Model)
 	}
-	if len(seen.Messages) != 1 || seen.Messages[0]["content"] != "write me metadata" {
-		t.Errorf("messages = %+v, want the prompt as a single user message", seen.Messages)
+	// The prompt travels as a single user message, with the JSON-object
+	// requirement appended to it because this prompt never says "json" — both
+	// providers reject that combination outright.
+	if len(seen.Messages) != 1 {
+		t.Fatalf("messages = %+v, want the prompt as a single user message", seen.Messages)
+	}
+	if sent, _ := seen.Messages[0]["content"].(string); !strings.HasPrefix(sent, "write me metadata") {
+		t.Errorf("message = %q, want the prompt first", sent)
+	} else if !strings.Contains(strings.ToLower(sent), "json") {
+		t.Errorf("message = %q, want the JSON requirement added", sent)
 	}
 	if seen.Format["type"] != "json_object" {
 		t.Errorf("response_format = %+v, want a JSON object request", seen.Format)
@@ -279,6 +287,10 @@ func TestFromEnv_ProviderComesFromWhicheverKeyIsSet(t *testing.T) {
 			t.Setenv("GEMINI_API_KEY", tc.gem)
 			t.Setenv("OPENROUTER_API_KEY", tc.or)
 			t.Setenv("AI_MODEL", tc.model)
+			// Hermetic: an ambient Alibaba key would otherwise decide a case that
+			// says "nothing set".
+			t.Setenv("QWEN_API_KEY", "")
+			t.Setenv("DASHSCOPE_API_KEY", "")
 
 			got := FromEnv()
 			if got.Provider != tc.wantProvider {
@@ -321,6 +333,8 @@ func TestFromEnv_TreatsDocumentedPlaceholderKeysAsAbsent(t *testing.T) {
 			t.Setenv("GEMINI_API_KEY", tc.gem)
 			t.Setenv("OPENROUTER_API_KEY", tc.or)
 			t.Setenv("AI_MODEL", "")
+			t.Setenv("QWEN_API_KEY", "")
+			t.Setenv("DASHSCOPE_API_KEY", "")
 
 			got := FromEnv()
 			if tc.wantNone {
@@ -345,6 +359,8 @@ func TestFromEnv_TreatsDocumentedPlaceholderKeysAsAbsent(t *testing.T) {
 func TestEnvKey_RefusesPlaceholders(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "MY_GEMINI_API_KEY")
 	t.Setenv("OPENROUTER_API_KEY", "sk-or-real")
+	t.Setenv("QWEN_API_KEY", "")
+	t.Setenv("DASHSCOPE_API_KEY", "")
 
 	if got := EnvKey(ProviderGemini); got != "" {
 		t.Errorf("EnvKey(gemini) = %q, want empty for a documented placeholder", got)
@@ -355,4 +371,279 @@ func TestEnvKey_RefusesPlaceholders(t *testing.T) {
 	if got := EnvKey(ProviderNone); got != "" {
 		t.Errorf("EnvKey(none) = %q, want empty", got)
 	}
+	t.Setenv("QWEN_API_KEY", "sk-qwen-real")
+	t.Setenv("DASHSCOPE_API_KEY", "sk-dashscope-other")
+	if got := EnvKey(ProviderQwen); got != "sk-qwen-real" {
+		t.Errorf("EnvKey(qwen) = %q, want QWEN_API_KEY to win", got)
+	}
+}
+
+func qwenConfig() Config {
+	return Config{Provider: ProviderQwen, Model: "qwen-plus", APIKey: "sk-dashscope-test"}
+}
+
+// Alibaba's endpoint is deliberately the same shape as OpenRouter's, so what
+// reaches it is asserted the same way. The JSON-object mode matters most: Model
+// Studio rejects the request outright when the messages never say "json", so a
+// prompt that forgot the word would fail on this provider and work on others.
+func TestGenerateQwen_SpeaksTheOpenAICompatibleShape(t *testing.T) {
+	var seen struct {
+		Path, Auth, Model, Prompt string
+		Format                    map[string]any
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Path = r.URL.Path
+		seen.Auth = r.Header.Get("Authorization")
+		body, _ := io.ReadAll(r.Body)
+		var payload struct {
+			Model       string           `json:"model"`
+			Messages    []map[string]any `json:"messages"`
+			ResponseFmt map[string]any   `json:"response_format"`
+		}
+		_ = json.Unmarshal(body, &payload)
+		seen.Model, seen.Format = payload.Model, payload.ResponseFmt
+		if len(payload.Messages) > 0 {
+			seen.Prompt, _ = payload.Messages[0]["content"].(string)
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"metaTitle\":\"From Qwen\"}"}}]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("QWEN_API_BASE", srv.URL)
+
+	out, err := Generate(context.Background(), qwenConfig(), "Summarise this page for me")
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if !strings.Contains(out, "From Qwen") {
+		t.Errorf("Generate returned %q, want the provider's content", out)
+	}
+	if seen.Path != "/chat/completions" {
+		t.Errorf("path = %q, want /chat/completions", seen.Path)
+	}
+	if seen.Auth != "Bearer sk-dashscope-test" {
+		t.Errorf("Authorization = %q, want a bearer token", seen.Auth)
+	}
+	if seen.Model != "qwen-plus" {
+		t.Errorf("model = %q — the configured model did not reach the provider", seen.Model)
+	}
+	if seen.Format["type"] != "json_object" {
+		t.Errorf("response_format = %+v, want a JSON object request", seen.Format)
+	}
+	if !strings.Contains(strings.ToLower(seen.Prompt), "json") {
+		t.Errorf("prompt = %q — Model Studio rejects JSON-object mode without that word", seen.Prompt)
+	}
+}
+
+// A valid key paired with the wrong region's endpoint answers 401 "Incorrect API
+// key provided", which reads as a bad key. It is not, and the fix is a different
+// endpoint — so the message has to say so.
+func TestGenerateQwen_ExplainsTheRegionBoundKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"Incorrect API key provided","code":"invalid_api_key"}}`))
+	}))
+	defer srv.Close()
+	t.Setenv("QWEN_API_BASE", srv.URL)
+
+	_, err := Generate(context.Background(), qwenConfig(), "give me json")
+	if err == nil {
+		t.Fatal("a 401 was reported as success")
+	}
+	if !strings.Contains(err.Error(), "region") {
+		t.Errorf("error = %q, want it to mention the region binding", err)
+	}
+
+	// The same 401 from a provider where that explanation does not apply must
+	// not grow a misleading hint.
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"Incorrect API key provided"}}`))
+	}))
+	defer srv2.Close()
+	t.Setenv("OPENROUTER_API_BASE", srv2.URL)
+	_, orErr := Generate(context.Background(), openRouterConfig("standin/alpha"), "give me json")
+	if orErr == nil {
+		t.Fatal("a 401 from openrouter was reported as success")
+	}
+	if strings.Contains(orErr.Error(), "region") {
+		t.Errorf("openrouter error = %q, want no Alibaba region hint on another provider", orErr)
+	}
+	if !strings.Contains(orErr.Error(), "openrouter") {
+		t.Errorf("openrouter error = %q, want it to name the provider that failed", orErr)
+	}
+}
+
+func TestResolvedBase_StudioThenEnvironmentThenProviderDefault(t *testing.T) {
+	p, ok := Lookup(ProviderQwen)
+	if !ok {
+		t.Fatal("the qwen provider is not registered")
+	}
+
+	t.Setenv("QWEN_API_BASE", "")
+	if got := ResolvedBase(Config{}, p); got != DefaultQwenBase {
+		t.Errorf("ResolvedBase(nothing set) = %q, want the provider default %q", got, DefaultQwenBase)
+	}
+
+	t.Setenv("QWEN_API_BASE", "https://env.example/compatible-mode/v1")
+	if got := ResolvedBase(Config{}, p); got != "https://env.example/compatible-mode/v1" {
+		t.Errorf("ResolvedBase(env only) = %q, want the environment's endpoint", got)
+	}
+
+	// What the operator chose in the studio outranks the deployment default, the
+	// same way their key does.
+	studio := Config{Base: "https://studio.example/v1/"}
+	if got := ResolvedBase(studio, p); got != "https://studio.example/v1/" {
+		t.Errorf("ResolvedBase(studio) = %q, want the stored endpoint", got)
+	}
+	if got := endpoint(studio, ProviderQwen); got != "https://studio.example/v1" {
+		t.Errorf("endpoint() = %q, want the trailing slash trimmed", got)
+	}
+
+	// A base saved for one provider is not reused for another, and an unknown id
+	// resolves to nothing rather than to some other provider's host.
+	if got := endpoint(studio, "not-a-provider"); got != "" {
+		t.Errorf("endpoint(unknown) = %q, want empty", got)
+	}
+}
+
+// Every provider the studio offers must come with the endpoint it will use, and
+// one that needs a regional choice must say so.
+func TestProviders_DescribeTheirEndpoint(t *testing.T) {
+	for _, p := range Providers() {
+		if p.DefaultBase == "" {
+			t.Errorf("provider %q has no default endpoint, so the studio cannot prefill anything", p.ID)
+		}
+		if !strings.HasPrefix(p.DefaultBase, "https://") {
+			t.Errorf("provider %q endpoint %q is not https", p.ID, p.DefaultBase)
+		}
+	}
+	q, ok := Lookup(ProviderQwen)
+	if !ok {
+		t.Fatal("the qwen provider is not registered")
+	}
+	if q.DefaultBase != DefaultQwenBase {
+		t.Errorf("qwen base = %q, want %q", q.DefaultBase, DefaultQwenBase)
+	}
+	if !strings.Contains(q.BaseNote, "region") {
+		t.Errorf("qwen baseNote = %q, want the region binding explained", q.BaseNote)
+	}
+	if q.DefaultModel == "" || len(q.CuratedModels) == 0 {
+		t.Error("qwen offers no model suggestions, so the field starts empty")
+	}
+}
+
+func TestEnsureJSONKeyword(t *testing.T) {
+	plain := ensureJSONKeyword("Write a draft about rice farming")
+	if !strings.Contains(strings.ToLower(plain), "json") {
+		t.Errorf("a prompt without the word was sent as-is: %q", plain)
+	}
+	if !strings.HasPrefix(plain, "Write a draft about rice farming") {
+		t.Errorf("the original prompt was rewritten: %q", plain)
+	}
+	for _, already := range []string{"return JSON only", "Answer with a json object", "JSON-LD please"} {
+		if got := ensureJSONKeyword(already); got != already {
+			t.Errorf("ensureJSONKeyword(%q) = %q, want it untouched", already, got)
+		}
+	}
+}
+
+// The endpoint is called by this server, not a browser, so what may be stored is
+// narrower than what a URL parser accepts.
+func TestValidateBase(t *testing.T) {
+	cases := []struct {
+		name    string
+		value   string
+		wantErr bool
+	}{
+		{"empty means the provider default", "", false},
+		{"whitespace is empty too", "   ", false},
+		{"a real endpoint", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", false},
+		{"a local stand-in for tests", "http://127.0.0.1:9500", false},
+		{"a scheme with no host", "https://", true},
+		{"a bare path", "/v1/chat/completions", true},
+		{"a filesystem path", "file:///etc/passwd", true},
+		{"credentials in the URL", "https://user:pass@example.com/v1", true},
+		{"not a URL at all", "dashscope-intl.aliyuncs.com", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateBase(tc.value)
+			if tc.wantErr && err == nil {
+				t.Errorf("ValidateBase(%q) accepted an endpoint it should refuse", tc.value)
+			}
+			if !tc.wantErr && err != nil {
+				t.Errorf("ValidateBase(%q) = %v, want it accepted", tc.value, err)
+			}
+		})
+	}
+}
+
+// Alibaba's own documentation names the variable DASHSCOPE_API_KEY while this
+// project names it after the provider. Honouring only one would make the other
+// look like a key that did nothing.
+func TestFromEnv_QwenKeyUnderEitherName(t *testing.T) {
+	base := func() {
+		t.Setenv("AI_PROVIDER", ProviderQwen)
+		t.Setenv("AI_MODEL", "")
+		t.Setenv("AI_PROVIDER", ProviderQwen)
+		t.Setenv("GEMINI_API_KEY", "")
+		t.Setenv("OPENROUTER_API_KEY", "")
+	}
+
+	t.Run("the project's own name", func(t *testing.T) {
+		base()
+		t.Setenv("QWEN_API_KEY", "sk-qwen-real")
+		t.Setenv("DASHSCOPE_API_KEY", "")
+		if got := FromEnv(); got.Provider != ProviderQwen || got.APIKey != "sk-qwen-real" {
+			t.Errorf("FromEnv() = %+v, want the qwen key", got)
+		}
+	})
+
+	t.Run("Alibaba's name", func(t *testing.T) {
+		base()
+		t.Setenv("QWEN_API_KEY", "")
+		t.Setenv("DASHSCOPE_API_KEY", "sk-dashscope-real")
+		if got := FromEnv(); got.Provider != ProviderQwen || got.APIKey != "sk-dashscope-real" {
+			t.Errorf("FromEnv() = %+v, want the dashscope key", got)
+		}
+	})
+
+	t.Run("the deploy example's placeholder is not a key", func(t *testing.T) {
+		base()
+		t.Setenv("QWEN_API_KEY", "sk-your-dashscope-key")
+		t.Setenv("DASHSCOPE_API_KEY", "")
+		if got := FromEnv(); got.Provider != ProviderNone {
+			t.Errorf("a documented placeholder configured %q", got.Provider)
+		}
+	})
+
+	t.Run("a key alone picks the provider", func(t *testing.T) {
+		base()
+		t.Setenv("AI_PROVIDER", "")
+		t.Setenv("QWEN_API_KEY", "sk-qwen-real")
+		t.Setenv("DASHSCOPE_API_KEY", "")
+		if got := FromEnv(); got.Provider != ProviderQwen {
+			t.Errorf("FromEnv() = %+v, want qwen from its key alone", got)
+		}
+	})
+
+	t.Run("the endpoint travels with the key", func(t *testing.T) {
+		base()
+		t.Setenv("QWEN_API_KEY", "sk-qwen-real")
+		t.Setenv("QWEN_API_BASE", "https://dashscope.aliyuncs.com/compatible-mode/v1")
+		if got := FromEnv(); got.Base != "https://dashscope.aliyuncs.com/compatible-mode/v1" {
+			t.Errorf("FromEnv().Base = %q, want the QWEN_API_BASE value", got.Base)
+		}
+	})
+
+	t.Run("the studio's endpoint survives Normalize", func(t *testing.T) {
+		t.Setenv("QWEN_API_BASE", "")
+		got := Normalize(Config{Provider: " qwen ", Base: " https://studio.example/v1 "})
+		if got.Base != "https://studio.example/v1" {
+			t.Errorf("Normalize() = %+v, want the trimmed base", got)
+		}
+		if got.Model != DefaultQwenModel {
+			t.Errorf("model = %q, want the qwen default", got.Model)
+		}
+	})
 }

@@ -94,7 +94,7 @@ func (d *Deps) resolveAI(ctx context.Context) aiState {
 				state.Problem = "the stored key cannot be decrypted with this server secret — if JWT_SECRET was rotated, enter the key again"
 				break
 			}
-			cfg := ai.Normalize(ai.Config{Provider: stored.Provider, Model: stored.Model, APIKey: key})
+			cfg := ai.Normalize(ai.Config{Provider: stored.Provider, Model: stored.Model, APIKey: key, Base: stored.Base})
 			if cfg.Provider == ai.ProviderNone {
 				state.KeyState = keyStateMissing
 				state.Problem = fmt.Sprintf("the stored provider %q is not one this server knows", stored.Provider)
@@ -136,6 +136,10 @@ func (d *Deps) AISettingsGet(c *gin.Context) {
 		"model":    state.Config.Model,
 		"source":   state.Source,
 		"ready":    state.Ready(),
+		// The endpoint actually in use, resolved through studio, environment and
+		// provider default. An operator debugging a 401 needs to see this value
+		// rather than infer it from three places.
+		"base": d.aiBase(c.Request.Context()),
 	}
 
 	var stored any
@@ -143,6 +147,7 @@ func (d *Deps) AISettingsGet(c *gin.Context) {
 		stored = gin.H{
 			"provider":  state.Stored.Provider,
 			"model":     state.Stored.Model,
+			"base":      state.Stored.Base,
 			"keySet":    strings.TrimSpace(state.Stored.SealedKey) != "",
 			"keyHint":   state.Stored.KeyHint,
 			"keyState":  state.KeyState,
@@ -158,6 +163,7 @@ func (d *Deps) AISettingsGet(c *gin.Context) {
 		"environment": gin.H{
 			"provider": env.Provider,
 			"model":    env.Model,
+			"base":     env.Base,
 			"keySet":   env.APIKey != "",
 		},
 		"providers": ai.Providers(),
@@ -175,7 +181,7 @@ func (d *Deps) AISettingsGet(c *gin.Context) {
 
 // AISettingsUpdate mirrors PUT /api/settings/ai (Admin only).
 //
-// Body: {"provider": "openrouter", "model": "…", "apiKey": "sk-or-…"}
+// Body: {"provider": "openrouter", "model": "…", "apiKey": "sk-or-…", "baseUrl": ""}
 //
 // unknownProvider names the providers a caller may ask for. Clients can reach
 // these endpoints with the "none" sentinel (nothing configured yet) or with a
@@ -201,6 +207,7 @@ func (d *Deps) AISettingsUpdate(c *gin.Context) {
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
 		APIKey   string `json:"apiKey"`
+		BaseURL  string `json:"baseUrl"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
@@ -215,6 +222,13 @@ func (d *Deps) AISettingsUpdate(c *gin.Context) {
 	model := strings.TrimSpace(body.Model)
 	if model == "" {
 		model = provider.DefaultModel
+	}
+	// The endpoint is a URL this server will call, so it is validated here rather
+	// than trusted: an empty value simply means "the provider's own endpoint".
+	base := strings.TrimSpace(body.BaseURL)
+	if err := ai.ValidateBase(base); err != nil {
+		fail(c, http.StatusBadRequest, "base URL "+err.Error())
+		return
 	}
 
 	ctx := c.Request.Context()
@@ -258,6 +272,7 @@ func (d *Deps) AISettingsUpdate(c *gin.Context) {
 	if err := d.Queries.SaveAISettings(ctx, store.AISettings{
 		Provider:  provider.ID,
 		Model:     model,
+		Base:      base,
 		SealedKey: sealed,
 		KeyHint:   hint,
 		UpdatedBy: actorEmail(c),
@@ -270,6 +285,7 @@ func (d *Deps) AISettingsUpdate(c *gin.Context) {
 	ok(c, gin.H{
 		"provider": state.Config.Provider,
 		"model":    state.Config.Model,
+		"base":     d.aiBase(ctx),
 		"source":   state.Source,
 		"ready":    state.Ready(),
 		"keyHint":  state.Hint,
@@ -316,7 +332,12 @@ func (d *Deps) AISettingsModels(c *gin.Context) {
 		return
 	}
 
-	cfg := ai.Normalize(ai.Config{Provider: p.ID, Model: p.DefaultModel, APIKey: d.aiKeyFor(c.Request.Context(), p.ID)})
+	cfg := ai.Normalize(ai.Config{
+		Provider: p.ID,
+		Model:    p.DefaultModel,
+		APIKey:   d.aiKeyFor(c.Request.Context(), p.ID),
+		Base:     d.aiBaseFor(c.Request.Context(), p.ID),
+	})
 	models, live := ai.ListModels(c.Request.Context(), cfg)
 	ok(c, gin.H{
 		"provider": p.ID,
@@ -339,6 +360,32 @@ func (d *Deps) aiKeyFor(ctx context.Context, providerID string) string {
 	return ai.EnvKey(providerID)
 }
 
+// aiBaseFor finds the endpoint to use for one provider. A base saved in the
+// studio belongs to the provider it was saved with, so it is only reused for
+// that provider — the same rule the key follows, and for the same reason: a
+// Singapore endpoint paired with a Beijing key is a 401 nobody can explain.
+func (d *Deps) aiBaseFor(ctx context.Context, providerID string) string {
+	state := d.resolveAI(ctx)
+	if state.Ready() && state.Config.Provider == providerID {
+		return state.Config.Base
+	}
+	return ""
+}
+
+// aiBase reports the endpoint in effect, for the settings screen to show. When
+// nothing is configured it answers with the empty string rather than a guess.
+func (d *Deps) aiBase(ctx context.Context) string {
+	state := d.resolveAI(ctx)
+	if !state.Ready() {
+		return ""
+	}
+	p, known := ai.Lookup(state.Config.Provider)
+	if !known {
+		return ""
+	}
+	return ai.ResolvedBase(state.Config, p)
+}
+
 // AISettingsTest mirrors POST /api/settings/ai/test (Admin only).
 //
 // Body (all optional): {"provider": "…", "model": "…", "apiKey": "…"}
@@ -353,12 +400,14 @@ func (d *Deps) AISettingsTest(c *gin.Context) {
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
 		APIKey   string `json:"apiKey"`
+		BaseURL  string `json:"baseUrl"`
 	}
 	_ = c.ShouldBindJSON(&body)
 
 	ctx := c.Request.Context()
 	cfg := ai.Config{}
-	draft := strings.TrimSpace(body.Provider) != "" || strings.TrimSpace(body.APIKey) != "" || strings.TrimSpace(body.Model) != ""
+	draft := strings.TrimSpace(body.Provider) != "" || strings.TrimSpace(body.APIKey) != "" ||
+		strings.TrimSpace(body.Model) != "" || strings.TrimSpace(body.BaseURL) != ""
 	if draft {
 		providerID := strings.TrimSpace(body.Provider)
 		if providerID == "" {
@@ -368,7 +417,17 @@ func (d *Deps) AISettingsTest(c *gin.Context) {
 		if key == "" {
 			key = d.aiKeyFor(ctx, providerID)
 		}
-		cfg = ai.Normalize(ai.Config{Provider: providerID, Model: body.Model, APIKey: key})
+		// A tested endpoint is validated the same way a saved one is, so the
+		// test cannot succeed on a value the save would later reject.
+		base := strings.TrimSpace(body.BaseURL)
+		if base == "" {
+			base = d.aiBaseFor(ctx, providerID)
+		}
+		if err := ai.ValidateBase(base); err != nil {
+			fail(c, http.StatusBadRequest, "base URL "+err.Error())
+			return
+		}
+		cfg = ai.Normalize(ai.Config{Provider: providerID, Model: body.Model, APIKey: key, Base: base})
 	} else {
 		cfg = d.aiConfig(ctx)
 	}
@@ -387,6 +446,7 @@ func (d *Deps) AISettingsTest(c *gin.Context) {
 			"ok":        false,
 			"provider":  cfg.Provider,
 			"model":     cfg.Model,
+			"base":      cfg.Base,
 			"latencyMs": elapsed.Milliseconds(),
 			"error":     err.Error(),
 		}, gin.H{"message": "The provider refused the request. The reason is above."})
@@ -409,6 +469,7 @@ func (d *Deps) AISettingsTest(c *gin.Context) {
 		"ok":        true,
 		"provider":  cfg.Provider,
 		"model":     cfg.Model,
+		"base":      cfg.Base,
 		"latencyMs": elapsed.Milliseconds(),
 		"answer":    probeAnswer,
 	}, gin.H{"message": fmt.Sprintf("%s answered in %d ms.", cfg.Model, elapsed.Milliseconds())})

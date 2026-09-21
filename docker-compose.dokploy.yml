@@ -79,9 +79,15 @@ services:
       AI_PROVIDER: ${AI_PROVIDER:-}
       AI_MODEL: ${AI_MODEL:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # Alibaba Model Studio (Qwen). Both names are accepted by the server; a
+      # variable that is documented but not listed here would never reach the
+      # container, which reads as "my key did nothing".
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       # API hosts; empty means the real provider endpoints.
       OPENROUTER_API_BASE: ${OPENROUTER_API_BASE:-}
       GEMINI_API_BASE: ${GEMINI_API_BASE:-}
+      QWEN_API_BASE: ${QWEN_API_BASE:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Retention for trashed items and per-item revisions.
       TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-}

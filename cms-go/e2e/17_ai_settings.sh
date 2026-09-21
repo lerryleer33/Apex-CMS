@@ -18,11 +18,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/helpers.sh"
 
-section "17 — AI Provider Settings (OpenRouter & Gemini)"
+section "17 — AI Provider Settings (OpenRouter, Gemini & Qwen)"
 
 # A port block of its own: 9200/9400 are the schema-import and email suites.
 FAKE_PORT="${FAKE_AI_PORT:-9500}"
 FAKE_FAIL_PORT="${FAKE_AI_FAIL_PORT:-9501}"
+# A provider that fails the way Alibaba does when a key meets the wrong region.
+FAKE_REGION_PORT="${FAKE_AI_REGION_PORT:-9502}"
 APP_PORT="${AI_APP_PORT:-3400}"
 ROTATED_PORT="${AI_ROTATED_PORT:-3401}"
 ENV_PORT="${AI_ENV_PORT:-3402}"
@@ -33,10 +35,12 @@ APP_LOG="/tmp/e2e-ai-app.log"
 ROTATED_LOG="/tmp/e2e-ai-rotated.log"
 ENV_LOG="/tmp/e2e-ai-env.log"
 FAIL_LOG="/tmp/e2e-ai-fail.log"
+REGION_LOG="/tmp/e2e-ai-region.log"
 
 DB_SECRET="sk-or-db-$RANDOM$RANDOM"
 ENV_SECRET="sk-or-env-$RANDOM$RANDOM"
 SECOND_SECRET="sk-or-reentered-$RANDOM$RANDOM"
+QWEN_SECRET="sk-qwen-db-$RANDOM$RANDOM"
 MODEL="standin/alpha"
 ROTATED_JWT="rotated-server-secret-$RANDOM"
 
@@ -47,6 +51,7 @@ cleanup() {
   done
   [ -n "${FAKE_PID:-}" ] && kill "$FAKE_PID" 2>/dev/null || true
   [ -n "${FAKE_FAIL_PID:-}" ] && kill "$FAKE_FAIL_PID" 2>/dev/null || true
+  [ -n "${FAKE_REGION_PID:-}" ] && kill "$FAKE_REGION_PID" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -68,7 +73,7 @@ require_free() { # require_free <port>
     exit 1
   fi
 }
-for port in "$FAKE_PORT" "$FAKE_FAIL_PORT" "$APP_PORT" "$ROTATED_PORT" "$ENV_PORT" "$FAIL_PORT"; do
+for port in "$FAKE_PORT" "$FAKE_FAIL_PORT" "$FAKE_REGION_PORT" "$APP_PORT" "$ROTATED_PORT" "$ENV_PORT" "$FAIL_PORT"; do
   require_free "$port"
 done
 
@@ -85,6 +90,13 @@ wait_for "http://localhost:$FAKE_PORT/_debug/requests" "fake AI provider is up" 
 PORT="$FAKE_FAIL_PORT" FAKE_AI_FAIL_WITH=401 "$FAKE_BIN" > /tmp/e2e-fakeai-fail.log 2>&1 &
 FAKE_FAIL_PID=$!
 wait_for "http://localhost:$FAKE_FAIL_PORT/_debug/requests" "rejecting AI provider is up" || exit 1
+
+# Alibaba's wording, verbatim: a 401 that says the key is wrong while the real
+# cause is the endpoint's region. The server has to say something better.
+PORT="$FAKE_REGION_PORT" FAKE_AI_FAIL_WITH=401 \
+  FAKE_AI_FAIL_MESSAGE='Incorrect API key provided' "$FAKE_BIN" > "$REGION_LOG" 2>&1 &
+FAKE_REGION_PID=$!
+wait_for "http://localhost:$FAKE_REGION_PORT/_debug/requests" "region-mismatch provider is up" || exit 1
 
 # exec: without it $! is the subshell and killing it orphans the server, which
 # then keeps the port and serves the next run's assertions.
@@ -147,8 +159,14 @@ assert_json "an unconfigured deployment names no provider" "$setup" '.data.activ
 assert_json "and says so plainly"                          "$setup" '.data.active.source' "none"
 assert_json "with nothing stored in the database"          "$setup" '.data.stored' "null"
 assert_json "and nothing in the environment"               "$setup" '.data.environment.provider' "none"
-assert_json "both providers are offered"                   "$setup" '.data.providers | length' "2"
+assert_json "every provider is offered"                    "$setup" '.data.providers | length' "3"
 assert_json "OpenRouter is one of them"                    "$setup" '.data.providers[] | select(.id=="openrouter") | .id' "openrouter"
+assert_json "Gemini is one of them"                        "$setup" '.data.providers[] | select(.id=="gemini") | .id' "gemini"
+assert_json "and Alibaba Qwen is one of them"              "$setup" '.data.providers[] | select(.id=="qwen") | .id' "qwen"
+assert_json "with the endpoint it will call"               "$setup" '.data.providers[] | select(.id=="qwen") | .defaultBase' "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+assert_contains "and the warning that the endpoint is part of the key" \
+  "$setup" "bound to the region"
+assert_json "nothing is reported as in effect yet"         "$setup" '.data.active.base' ""
 assert_json "health reports AI as unavailable" \
   "$(curl -s "http://localhost:$APP_PORT/api/health")" '.capabilities.aiOptimization' "false"
 
@@ -318,5 +336,83 @@ nothing=$(api "$APP_PORT" DELETE /settings/ai)
 assert_json "removing on a deployment that stored nothing is honest about it" "$nothing" '.data.removed' "false"
 assert_json "health goes back to reporting no AI provider" \
   "$(curl -s "http://localhost:$APP_PORT/api/health")" '.capabilities.aiOptimization' "false"
+
+# ---- 13. Qwen: the endpoint is part of the credential -----------------------
+# Alibaba issues API keys per region, and a key from one region answered by
+# another region's endpoint returns 401 "Incorrect API key provided" — which
+# reads as a bad key. That is why the endpoint is a setting here rather than a
+# deployment variable: an operator can correct it without a redeploy.
+reset_requests
+qwen_saved=$(api "$APP_PORT" PUT /settings/ai \
+  "{\"provider\":\"qwen\",\"model\":\"qwen-plus\",\"apiKey\":\"$QWEN_SECRET\",\"baseUrl\":\"http://localhost:$FAKE_PORT\"}")
+assert_json "Qwen can be chosen from the studio"  "$qwen_saved" '.data.provider' "qwen"
+assert_json "with an endpoint stored beside it"    "$qwen_saved" '.data.base' "http://localhost:$FAKE_PORT"
+assert_eq "and the key is still not echoed back" \
+  "$(printf '%s' "$qwen_saved" | grep -c "$QWEN_SECRET" || true)" "0"
+
+qwen_ai=$(api "$APP_PORT" POST /ai/seo-optimize '{"title":"Qwen draft","content":"Body for the test."}')
+assert_json "every AI feature follows the chosen provider" "$qwen_ai" '.source' "qwen"
+assert_json "and gets the provider's answer"               "$qwen_ai" '.data.metaTitle' "Drafted by the stand-in provider"
+
+SENT=$(requests)
+assert_json "exactly one request reached the endpoint" "$SENT" '.count' "1"
+assert_json "at the OpenAI-compatible path"            "$SENT" '.requests[0].path' "/chat/completions"
+assert_json "bearing the key stored for Qwen"          "$SENT" '.requests[0].authorization' "Bearer $QWEN_SECRET"
+assert_json "for the model chosen for Qwen"            "$SENT" '.requests[0].model' "qwen-plus"
+# Model Studio rejects JSON-object mode unless the messages say "json"; the
+# request has to arrive with both, or every feature would fall back silently.
+assert_json "asking for a JSON object"                 "$SENT" '.requests[0].format' "json_object"
+assert_contains "with the prompt carrying that word"   "$SENT" "json"
+
+in_effect=$(api "$APP_PORT" GET /settings/ai)
+assert_json "the endpoint in effect is shown, not left to be guessed" \
+  "$in_effect" '.data.active.base' "http://localhost:$FAKE_PORT"
+assert_json "and it is the one stored beside the key" "$in_effect" '.data.stored.base' "http://localhost:$FAKE_PORT"
+
+reset_requests
+qwen_probe=$(api "$APP_PORT" POST /settings/ai/test "")
+assert_json "the connection test uses that endpoint too" "$qwen_probe" '.data.ok' "true"
+assert_json "and names Qwen"                              "$qwen_probe" '.data.provider' "qwen"
+
+# An endpoint is a URL this server will call, so what may be stored is narrower
+# than what a URL parser accepts.
+assert_contains "a non-http endpoint is refused" \
+  "$(api "$APP_PORT" PUT /settings/ai '{"provider":"qwen","model":"qwen-plus","apiKey":"sk-q","baseUrl":"file:///etc/passwd"}')" \
+  "must start with http"
+assert_contains "an endpoint with no host is refused" \
+  "$(api "$APP_PORT" PUT /settings/ai '{"provider":"qwen","model":"qwen-plus","apiKey":"sk-q","baseUrl":"https://"}')" \
+  "must include a host"
+assert_contains "credentials inside the endpoint are refused" \
+  "$(api "$APP_PORT" PUT /settings/ai '{"provider":"qwen","model":"qwen-plus","apiKey":"sk-q","baseUrl":"https://user:pass@example.com/v1"}')" \
+  "must not embed credentials"
+assert_contains "and something that is not a URL at all" \
+  "$(api "$APP_PORT" PUT /settings/ai '{"provider":"qwen","model":"qwen-plus","apiKey":"sk-q","baseUrl":"dashscope-intl.aliyuncs.com"}')" \
+  "base URL"
+
+after_bad=$(api "$APP_PORT" GET /settings/ai)
+assert_json "a refused endpoint leaves the working configuration alone" \
+  "$after_bad" '.data.stored.base' "http://localhost:$FAKE_PORT"
+assert_json "and its key is still readable" "$after_bad" '.data.stored.keyState' "ok"
+
+# Now the failure this whole feature exists for: a good key against the wrong
+# region's endpoint.
+api "$APP_PORT" PUT /settings/ai \
+  "{\"provider\":\"qwen\",\"model\":\"qwen-plus\",\"apiKey\":\"$QWEN_SECRET\",\"baseUrl\":\"http://localhost:$FAKE_REGION_PORT\"}" > /dev/null
+region_probe=$(api "$APP_PORT" POST /settings/ai/test "")
+assert_json "a key meeting the wrong region is a failure, not a crash" "$region_probe" '.data.ok' "false"
+assert_contains "the refusal is kept in the provider's own words"      "$region_probe" "Incorrect API key provided"
+assert_contains "and explained as a region mismatch, not a bad key"    "$region_probe" "region"
+
+reset_requests
+api "$APP_PORT" PUT /settings/ai \
+  "{\"provider\":\"qwen\",\"model\":\"qwen-plus\",\"apiKey\":\"$QWEN_SECRET\",\"baseUrl\":\"http://localhost:$FAKE_PORT\"}" > /dev/null
+recovered=$(api "$APP_PORT" POST /ai/seo-optimize '{"title":"After the detour","content":"x"}')
+assert_json "correcting the endpoint needs no redeploy" "$recovered" '.source' "qwen"
+assert_json "and the request reaches the right place"   "$(requests)" '.requests[0].model' "qwen-plus"
+
+# Leave the shared database as this suite found it: a stored configuration that
+# points at a stand-in provider would follow every later suite around.
+left_behind=$(api "$APP_PORT" DELETE /settings/ai)
+assert_json "the suite leaves no stored provider behind" "$left_behind" '.data.removed' "true"
 
 summary

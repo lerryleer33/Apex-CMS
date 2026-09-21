@@ -19,6 +19,9 @@ func TestIsRecognisesEveryDocumentedValue(t *testing.T) {
 		"password-yang-kuat",
 		"re_kunci_resend_anda",
 		"your-api-key",
+		"my_gemini_api_key",
+		"sk-or-v1-...",
+		"sk-your-dashscope-key",
 	}
 	for _, v := range documented {
 		if !Is(v) {

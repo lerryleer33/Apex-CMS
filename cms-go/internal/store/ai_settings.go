@@ -18,8 +18,12 @@ const AISettingsID = "default"
 // SealedKey is ciphertext (see internal/secret) and is never sent to a client;
 // KeyHint is the display-only tail.
 type AISettings struct {
-	Provider  string
-	Model     string
+	Provider string
+	Model    string
+	// Base is an operator-supplied endpoint, empty for the provider's own.
+	// Alibaba issues keys per region, so for Model Studio this is part of the
+	// credential's identity rather than a preference.
+	Base      string
 	SealedKey string
 	KeyHint   string
 	UpdatedAt time.Time
@@ -32,9 +36,9 @@ type AISettings struct {
 func (q *Queries) GetAISettings(ctx context.Context) (*AISettings, error) {
 	var s AISettings
 	err := q.Pool.QueryRow(ctx,
-		`SELECT provider, model, api_key_sealed, api_key_hint, updated_at, updated_by
+		`SELECT provider, model, base_url, api_key_sealed, api_key_hint, updated_at, updated_by
 		   FROM ai_settings WHERE id = $1`, AISettingsID).
-		Scan(&s.Provider, &s.Model, &s.SealedKey, &s.KeyHint, &s.UpdatedAt, &s.UpdatedBy)
+		Scan(&s.Provider, &s.Model, &s.Base, &s.SealedKey, &s.KeyHint, &s.UpdatedAt, &s.UpdatedBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -50,16 +54,17 @@ func (q *Queries) GetAISettings(ctx context.Context) (*AISettings, error) {
 // nothing usable.
 func (q *Queries) SaveAISettings(ctx context.Context, s AISettings) error {
 	_, err := q.Pool.Exec(ctx,
-		`INSERT INTO ai_settings (id, provider, model, api_key_sealed, api_key_hint, updated_at, updated_by)
-		 VALUES ($1, $2, $3, $4, $5, now(), $6)
+		`INSERT INTO ai_settings (id, provider, model, base_url, api_key_sealed, api_key_hint, updated_at, updated_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, now(), $7)
 		 ON CONFLICT (id) DO UPDATE SET
 		   provider       = EXCLUDED.provider,
 		   model          = EXCLUDED.model,
+		   base_url       = EXCLUDED.base_url,
 		   api_key_sealed = EXCLUDED.api_key_sealed,
 		   api_key_hint   = EXCLUDED.api_key_hint,
 		   updated_at     = now(),
 		   updated_by     = EXCLUDED.updated_by`,
-		AISettingsID, s.Provider, s.Model, s.SealedKey, s.KeyHint, s.UpdatedBy)
+		AISettingsID, s.Provider, s.Model, s.Base, s.SealedKey, s.KeyHint, s.UpdatedBy)
 	return err
 }
 

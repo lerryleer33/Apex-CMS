@@ -196,8 +196,13 @@ CREATE TABLE IF NOT EXISTS ai_settings (
     id             TEXT PRIMARY KEY,
     provider       TEXT NOT NULL,
     model          TEXT NOT NULL DEFAULT '',
+    base_url       TEXT NOT NULL DEFAULT '',
     api_key_sealed TEXT NOT NULL DEFAULT '',
     api_key_hint   TEXT NOT NULL DEFAULT '',
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_by     TEXT NOT NULL DEFAULT ''
 );
+
+-- Deployments configured before the endpoint became selectable: an empty value
+-- means "use the provider's own endpoint", which is what they had.
+ALTER TABLE ai_settings ADD COLUMN IF NOT EXISTS base_url TEXT NOT NULL DEFAULT '';

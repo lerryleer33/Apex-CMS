@@ -134,11 +134,26 @@ func Env() []Problem {
 	// a key that is really a documentation value, both read as "the AI is bad"
 	// rather than "the AI was never configured".
 	selected := strings.ToLower(strings.TrimSpace(os.Getenv("AI_PROVIDER")))
-	for _, c := range []struct{ env, provider string }{
-		{"OPENROUTER_API_KEY", ai.ProviderOpenRouter},
-		{"GEMINI_API_KEY", ai.ProviderGemini},
+	for _, c := range []struct {
+		// envs are the variable names this provider's key travels under, most
+		// preferred first. Alibaba's own documentation says DASHSCOPE_API_KEY
+		// while this project says QWEN_API_KEY; reporting "not set" while the
+		// other name holds a working key would be a false alarm.
+		envs     []string
+		provider string
+	}{
+		{[]string{"OPENROUTER_API_KEY"}, ai.ProviderOpenRouter},
+		{[]string{"GEMINI_API_KEY"}, ai.ProviderGemini},
+		{[]string{"QWEN_API_KEY", "DASHSCOPE_API_KEY"}, ai.ProviderQwen},
 	} {
-		raw := strings.TrimSpace(os.Getenv(c.env))
+		name := strings.Join(c.envs, " or ")
+		raw := ""
+		for _, e := range c.envs {
+			if v := strings.TrimSpace(os.Getenv(e)); v != "" {
+				raw = v
+				break
+			}
+		}
 		isSelected := selected == c.provider
 		// Only the provider this deployment actually selected is worth
 		// reporting; a placeholder in the other one is dead weight.
@@ -149,12 +164,12 @@ func Env() []Problem {
 		switch {
 		case raw != "" && placeholder.Is(raw):
 			problems = append(problems, Warn("ai",
-				fmt.Sprintf("%s is still the documented placeholder %q, so it does not configure %s.", c.env, raw, c.provider),
+				fmt.Sprintf("%s is still the documented placeholder %q, so it does not configure %s.", name, raw, c.provider),
 				"put a real key here, set one in the studio (Settings → AI & Models), or remove the variable"))
 		case raw == "" && isSelected:
 			problems = append(problems, Warn("ai",
-				fmt.Sprintf("AI_PROVIDER=%s but %s is not set, so every AI feature falls back to its deterministic result.", selected, c.env),
-				fmt.Sprintf("put a real key in %s, or set one in the studio (Settings → AI & Models), which takes precedence", c.env)))
+				fmt.Sprintf("AI_PROVIDER=%s but %s is not set, so every AI feature falls back to its deterministic result.", selected, name),
+				fmt.Sprintf("put a real key in %s, or set one in the studio (Settings → AI & Models), which takes precedence", name)))
 		}
 	}
 

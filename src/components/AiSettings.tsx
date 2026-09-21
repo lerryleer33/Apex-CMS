@@ -20,6 +20,10 @@ interface ProviderOption {
   defaultModel: string;
   keyPrefix: string;
   keyUrl: string;
+  /** The endpoint used when nothing is stored or set in the environment. */
+  defaultBase: string;
+  /** Why an operator might need to change it — present only where it matters. */
+  baseNote?: string;
   curatedModels: string[];
 }
 
@@ -28,11 +32,13 @@ interface ActiveConfig {
   model: string;
   source: 'database' | 'environment' | 'none';
   ready: boolean;
+  base: string;
 }
 
 interface StoredConfig {
   provider: string;
   model: string;
+  base: string;
   keySet: boolean;
   keyHint: string;
   keyState: 'ok' | 'missing' | 'unreadable' | 'none';
@@ -43,7 +49,7 @@ interface StoredConfig {
 interface SettingsPayload {
   active: ActiveConfig;
   stored: StoredConfig | null;
-  environment: { provider: string; model: string; keySet: boolean };
+  environment: { provider: string; model: string; base: string; keySet: boolean };
   providers: ProviderOption[];
   secrets: { sealedBy: string; hintLength: number; canDecrypt: boolean; environment: boolean };
   problem: string | null;
@@ -61,6 +67,7 @@ interface TestResult {
   ok: boolean;
   provider: string;
   model: string;
+  base?: string;
   latencyMs: number;
   error?: string;
   answer?: unknown;
@@ -100,6 +107,7 @@ export const AiSettings: React.FC = () => {
 
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
+  const [base, setBase] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [models, setModels] = useState<ModelsPayload | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -138,6 +146,10 @@ export const AiSettings: React.FC = () => {
           ''
       );
       setModel(payload.stored?.model || payload.active.model || '');
+      // The endpoint is only prefilled from what is stored: an empty field means
+      // "the provider's own endpoint", and writing the resolved default here
+      // would freeze today's default into the database.
+      setBase(payload.stored?.base || '');
     } catch (e) {
       setError('Tidak bisa menghubungi server.');
       console.warn(e);
@@ -189,7 +201,7 @@ export const AiSettings: React.FC = () => {
       const res = await authFetch('/api/settings/ai', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, model, apiKey })
+        body: JSON.stringify({ provider, model, apiKey, baseUrl: base })
       });
       const body = await res.json();
       if (!res.ok || !body.success) {
@@ -216,7 +228,7 @@ export const AiSettings: React.FC = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // Sending the draft lets an operator check a key before storing it.
-        body: JSON.stringify({ provider, model, apiKey })
+        body: JSON.stringify({ provider, model, apiKey, baseUrl: base })
       });
       const body = await res.json();
       if (!res.ok || !body.success) {
@@ -336,6 +348,12 @@ export const AiSettings: React.FC = () => {
                   <p className="label-editorial">Model</p>
                   <p className="font-mono text-sm text-ink mt-1">{state.active.model || '—'}</p>
                 </div>
+                <div className="min-w-0">
+                  <p className="label-editorial">Endpoint</p>
+                  <p className="font-mono text-[11px] text-ink-soft mt-1 truncate" title={state.active.base || ''}>
+                    {state.active.base || '—'}
+                  </p>
+                </div>
                 <div>
                   <p className="label-editorial">Sumber</p>
                   <p className="font-mono text-[11px] text-ink-soft mt-1 uppercase tracking-[0.14em]">
@@ -370,6 +388,10 @@ export const AiSettings: React.FC = () => {
                     <ul className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-soft space-y-1.5">
                       <li>provider · {state.stored.provider}</li>
                       <li>model · {state.stored.model || '—'}</li>
+                      <li>
+                        endpoint ·{' '}
+                        {state.stored.base || (selected?.defaultBase ? 'bawaan provider' : '—')}
+                      </li>
                       <li>
                         key ·{' '}
                         {state.stored.keyState === 'unreadable'
@@ -482,6 +504,24 @@ export const AiSettings: React.FC = () => {
                       .
                     </>
                   )}
+                </p>
+              </div>
+
+              <div>
+                <span className="label-editorial block mb-2">Base URL</span>
+                <input
+                  type="text"
+                  value={base}
+                  onChange={(e) => setBase(e.target.value)}
+                  spellCheck={false}
+                  autoComplete="off"
+                  placeholder={selected?.defaultBase || 'https://…'}
+                  className="input-editorial w-full font-mono"
+                />
+                <p className="text-ink-faint text-xs mt-2 leading-relaxed">
+                  Kosongkan untuk memakai endpoint bawaan provider. Isi hanya kalau key Anda dari wilayah atau
+                  workspace lain, atau Anda melewatkan trafik lewat proksi.
+                  {selected?.baseNote && <> {selected.baseNote}</>}
                 </p>
               </div>
 
