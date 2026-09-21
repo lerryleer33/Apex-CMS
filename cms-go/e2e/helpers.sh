@@ -72,6 +72,18 @@ http() {
   fi
 }
 
+# clear_ai_settings — remove any stored AI configuration.
+#
+# The suites share one database, and a provider stored in the studio deliberately
+# outranks the environment. So a suite whose premise is "this deployment has no AI
+# configured" has to establish that rather than inherit it: a run that crashes
+# before its own cleanup leaves a row behind, and every later suite expecting a
+# local fallback would call a stand-in that is no longer listening.
+clear_ai_settings() {
+  curl -s -o /dev/null -X DELETE "$BASE/settings/ai" \
+    -H "Authorization: Bearer $(role_token Admin)"
+}
+
 # assert_eq <description> <actual> <expected>
 assert_eq() {
   if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected '$3', got '$2'"; fi

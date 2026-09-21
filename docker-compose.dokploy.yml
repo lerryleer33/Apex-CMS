@@ -88,6 +88,8 @@ services:
       OPENROUTER_API_BASE: ${OPENROUTER_API_BASE:-}
       GEMINI_API_BASE: ${GEMINI_API_BASE:-}
       QWEN_API_BASE: ${QWEN_API_BASE:-}
+      # Only raises the packaged budget for one generation.
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Retention for trashed items and per-item revisions.
       TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-}

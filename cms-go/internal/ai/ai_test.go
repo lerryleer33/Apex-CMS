@@ -695,4 +695,3 @@ func TestCleanJSON(t *testing.T) {
 		})
 	}
 }
-

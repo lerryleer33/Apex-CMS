@@ -26,10 +26,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,6 +74,43 @@ const (
 // enough to name the problem (a bad model, a spent key) and small enough that a
 // proxy's HTML error page never becomes a log entry.
 const maxErrorBody = 320
+
+// Request budgets. A probe and a generation are not the same request, and giving
+// them one shared number was a real defect: nothing is streamed here, so a
+// provider sends no headers at all until the whole answer is ready, and a
+// 500-800 word brief costs a real model about half a minute.
+//
+// With a single 30-second budget, a healthy provider was declared broken at the
+// exact moment it finished — on the deployment that reported this, the model
+// answered in 30.0s, the HTTP client gave up at 30s, and the editor was shown
+// local fallback text labelled as an AI answer. probeTimeout stays short so a
+// dead endpoint is still reported quickly; generateTimeout is five times that
+// observed cost and still inside the idle timeout a reverse proxy in front of
+// this server normally applies.
+//
+// Variables rather than constants so tests can shrink them and prove the two
+// budgets are kept apart.
+var (
+	probeTimeout    = 30 * time.Second
+	generateTimeout = 150 * time.Second
+)
+
+// generateBudget is the budget for one generation request: the packaged default,
+// raised by AI_TIMEOUT_SECONDS for a provider that is slower than that.
+//
+// Raising is the only direction that counts. A value below the default is
+// ignored, because this timeout is a safety bound rather than a preference, and
+// an unset or malformed variable has to leave it in place rather than remove it.
+func generateBudget() time.Duration {
+	secs, err := strconv.Atoi(strings.TrimSpace(os.Getenv("AI_TIMEOUT_SECONDS")))
+	if err != nil || secs <= 0 {
+		return generateTimeout
+	}
+	if requested := time.Duration(secs) * time.Second; requested > generateTimeout {
+		return requested
+	}
+	return generateTimeout
+}
 
 // ErrNotConfigured means no provider is usable: either none was chosen, or the
 // chosen one has no key. Callers treat this as "use the fallback", not as a
@@ -394,7 +433,7 @@ func generateGemini(ctx context.Context, cfg Config, prompt string) (string, err
 	url := endpoint(cfg, ProviderGemini) +
 		"/models/" + cfg.Model + ":generateContent?key=" + cfg.APIKey
 
-	raw, err := postJSON(ctx, ProviderGemini, url, nil, body)
+	raw, err := postJSON(ctx, ProviderGemini, url, nil, body, generateBudget())
 	if err != nil {
 		return "", err
 	}
@@ -449,7 +488,7 @@ func generateChatCompletions(ctx context.Context, cfg Config, prompt string) (st
 
 	// Every message names cfg.Provider: an error that blames the wrong provider
 	// sends the operator to the wrong console and the wrong key.
-	raw, err := postJSON(ctx, cfg.Provider, url, headers, body)
+	raw, err := postJSON(ctx, cfg.Provider, url, headers, body, generateBudget())
 	if err != nil {
 		return "", err
 	}
@@ -517,7 +556,7 @@ func ListModels(ctx context.Context, cfg Config) ([]Model, bool) {
 // place — the studio then shows suggestions rather than an error.
 func listCompatibleModels(ctx context.Context, cfg Config) ([]Model, error) {
 	url := endpoint(cfg, cfg.Provider) + "/models"
-	raw, err := getJSON(ctx, cfg.Provider, url, map[string]string{"Authorization": "Bearer " + cfg.APIKey})
+	raw, err := getJSON(ctx, cfg.Provider, url, map[string]string{"Authorization": "Bearer " + cfg.APIKey}, probeTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -544,7 +583,7 @@ func listCompatibleModels(ctx context.Context, cfg Config) ([]Model, error) {
 
 func listGeminiModels(ctx context.Context, cfg Config) ([]Model, error) {
 	url := endpoint(cfg, ProviderGemini) + "/models?key=" + cfg.APIKey
-	raw, err := getJSON(ctx, ProviderGemini, url, nil)
+	raw, err := getJSON(ctx, ProviderGemini, url, nil, probeTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -625,7 +664,7 @@ func authHint(provider string, status int, body string) string {
 	return " — Alibaba API keys only work against the region that created them; check the base URL (Singapore vs Beijing)"
 }
 
-func postJSON(ctx context.Context, provider, url string, headers map[string]string, body any) ([]byte, error) {
+func postJSON(ctx context.Context, provider, url string, headers map[string]string, body any, timeout time.Duration) ([]byte, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("ai: encode request: %w", err)
@@ -638,10 +677,10 @@ func postJSON(ctx context.Context, provider, url string, headers map[string]stri
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	return do(provider, req)
+	return do(provider, req, timeout)
 }
 
-func getJSON(ctx context.Context, provider, url string, headers map[string]string) ([]byte, error) {
+func getJSON(ctx context.Context, provider, url string, headers map[string]string, timeout time.Duration) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("ai: build request: %w", err)
@@ -649,16 +688,27 @@ func getJSON(ctx context.Context, provider, url string, headers map[string]strin
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	return do(provider, req)
+	return do(provider, req, timeout)
 }
 
 // do performs one request and normalizes failure into something an operator can
 // act on: the provider's name, its status, and a short excerpt of its answer.
 // The API key is never part of that message — the caller logs these.
-func do(provider string, req *http.Request) ([]byte, error) {
-	client := &http.Client{Timeout: 30 * time.Second}
+//
+// A timeout is reported as what it is — this server gave up — rather than as a
+// provider failure, because the fix is different: one is a setting or a dead
+// endpoint, the other is a generation that simply needed more time.
+func do(provider string, req *http.Request, timeout time.Duration) ([]byte, error) {
+	client := &http.Client{Timeout: timeout}
 	res, err := client.Do(req)
 	if err != nil {
+		// Three shapes for one condition: the client's own timeout, a context that
+		// expired, and a net error that reports itself as a timeout.
+		var netErr net.Error
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) ||
+			(errors.As(err, &netErr) && netErr.Timeout()) {
+			return nil, fmt.Errorf("ai: %s did not answer within %s — a long generation needs a longer budget than a probe", provider, timeout)
+		}
 		return nil, fmt.Errorf("ai: %s request failed: %w", provider, err)
 	}
 	defer res.Body.Close()

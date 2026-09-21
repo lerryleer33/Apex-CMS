@@ -64,9 +64,17 @@ assert_status "webp unknown asset 404"         "/media/media_does_not_exist/conv
 
 section "Media: AI alt-text (fallback, no GEMINI_API_KEY)"
 
+# The fallback below only happens on a deployment with no provider, and a stored
+# provider outranks the environment — so a row left behind by an earlier run has
+# to go first, or this section would call a stand-in that is no longer running.
+clear_ai_settings
+
 body=$(ROLE=Editor http POST /media/ai-alt-text '{"filename":"team-photo.jpg","title":"Our Team at Summit"}')
 assert_json "alt-text fallback success"        "$body" '.success' "true"
 assert_json "alt-text fallback source"         "$body" '.source' "smart_fallback"
+# An unconfigured deployment says which problem it hit, so a locally produced
+# alt text is never mistaken for what a model would have written.
+assert_json "and says it fell back for want of a provider" "$body" '.reason' "not_configured"
 assert_ne "alt text is non-empty"              "$(echo "$body" | jq -r '.data.altText // "null"')" "null"
 
 section "Media: delete & cleanup"

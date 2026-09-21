@@ -51,6 +51,18 @@ type aiState struct {
 // Ready reports whether an AI call can be made right now.
 func (s aiState) Ready() bool { return s.Config.Ready() }
 
+// Remedy is why no call can be made, in words an operator can act on, falling
+// back to the one instruction that always applies when resolveAI had nothing
+// more specific to report. It exists so a feature that falls back locally can
+// say which problem it hit instead of leaving a draft to be read as a bad answer.
+func (s aiState) Remedy() string {
+	if s.Problem != "" {
+		return s.Problem
+	}
+	return "no AI provider is configured for this deployment — choose one in Settings → AI & Models, " +
+		"or set an API key in the environment"
+}
+
 // aiCipher builds the sealing cipher from the server secret. It is derived, not
 // stored: rotating JWT_SECRET therefore makes old values unreadable, which is
 // reported rather than hidden.

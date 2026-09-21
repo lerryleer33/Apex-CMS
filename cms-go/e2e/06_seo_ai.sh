@@ -34,6 +34,11 @@ assert_contains "robots links sitemap"         "$ROBOTS" "Sitemap: .*sitemap.xml
 
 section "AI: seo-optimize (smart fallback)"
 
+# "Smart fallback" means no provider could be reached, which is a property of the
+# shared database as much as of this shell: a stored provider would outrank the
+# environment and send these calls somewhere else entirely.
+clear_ai_settings
+
 body=$(ROLE=Editor http POST /ai/seo-optimize '{"title":"Complete Guide to Headless CMS","content":"A long article about headless CMS architecture, APIs, and content modeling.","focusKeyword":"headless cms"}')
 assert_json "seo fallback success"             "$body" '.success' "true"
 assert_json "seo fallback source"              "$body" '.source' "smart_fallback"

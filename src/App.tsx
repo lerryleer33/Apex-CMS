@@ -498,6 +498,14 @@ export default function App() {
           onSave={handleSaveItem}
           onDelete={handleDeleteItem}
           onClose={() => setEditingItem(null)}
+          // A failed AI generation is a configuration problem more often than a
+          // content problem, so the editor can send the operator straight to the
+          // screen that fixes it. Drafts autosave, and nothing generated has been
+          // applied yet, so leaving the editor here loses no work.
+          onOpenAiSettings={() => {
+            setEditingItem(null);
+            setActiveTab('settings');
+          }}
         />
       ) : (
         <>

@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"sort"
@@ -288,11 +289,13 @@ func (d *Deps) AIAltText(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 
-	cfg := d.aiConfig(c.Request.Context())
-	if !cfg.Ready() {
-		ok(c, ruleBasedAlt(body.Filename, body.Title), gin.H{"source": "smart_fallback"})
+	state := d.resolveAI(c.Request.Context())
+	if !state.Ready() {
+		ok(c, ruleBasedAlt(body.Filename, body.Title),
+			withNotice(gin.H{}, "smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy()))
 		return
 	}
+	cfg := state.Config
 
 	prompt := fmt.Sprintf(`You are an accessibility (a11y) and image SEO expert.
 Asset: %s. Title: %s. Context: %s.
@@ -308,13 +311,17 @@ Return ONLY valid JSON: {"altText":"...","caption":"...","suggestedTags":["..."]
 
 	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
-		ok(c, ruleBasedAlt(body.Filename, body.Title), gin.H{"source": "error_fallback"})
+		log.Printf("[ai] alt-text via %s failed: %v", cfg.Provider, err)
+		ok(c, ruleBasedAlt(body.Filename, body.Title),
+			withNotice(gin.H{}, "smart_fallback", reasonProviderError, cfg.Provider, err.Error()))
 		return
 	}
 	jsonStr = ai.CleanJSON(jsonStr)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
-		ok(c, ruleBasedAlt(body.Filename, body.Title), gin.H{"source": "error_fallback"})
+		log.Printf("[ai] alt-text via %s returned invalid JSON: %v", cfg.Provider, err)
+		ok(c, ruleBasedAlt(body.Filename, body.Title),
+			withNotice(gin.H{}, "smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err)))
 		return
 	}
 	ok(c, gin.H{

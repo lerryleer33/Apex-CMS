@@ -170,6 +170,21 @@ assert_json "nothing is reported as in effect yet"         "$setup" '.data.activ
 assert_json "health reports AI as unavailable" \
   "$(curl -s "http://localhost:$APP_PORT/api/health")" '.capabilities.aiOptimization' "false"
 
+# An unconfigured deployment still answers — locally, and it says so. This is the
+# difference that matters: text that merely looks wrong is indistinguishable from
+# a bad model, whereas a named reason is something an operator can act on.
+unconfigured=$(api "$APP_PORT" POST /ai/generate-content '{"title":"tutorial golang pemula","type":"article"}')
+assert_json   "an unconfigured deployment answers locally, not with an error" "$unconfigured" '.source' "smart_fallback"
+assert_json   "and names the reason"                        "$unconfigured" '.reason' "not_configured"
+assert_json   "with no provider to blame"                  "$unconfigured" '.provider' "none"
+assert_contains "the reason names the screen that fixes it" "$unconfigured" "Settings"
+# The regression an operator reported as "the AI result is wrong": an Indonesian
+# brief produced an English article because the brief was misread as English.
+assert_contains "and the local draft stays in the brief's language" \
+  "$unconfigured" "## Mengenal tutorial golang pemula"
+assert_contains "with its section headings in that language too" \
+  "$unconfigured" "Yang perlu disepakati lebih dulu"
+
 # ---- 2. Admin only: a credential is not an Editor's to manage ---------------
 # No Authorization header at all — and a header that carries an empty token:
 # both must read as "no identity", not as the Admin session this shell holds.
@@ -311,6 +326,9 @@ assert_json "so nothing is in effect on that server"                      "$rota
 assert_json "and it does not pretend to have a key"                       "$rotated" '.data.active.ready' "false"
 rotated_ai=$(api "$ROTATED_PORT" POST /ai/seo-optimize '{"title":"Rotated","content":"x"}' "$rotated_token")
 assert_json "AI falls back locally instead of failing the request" "$rotated_ai" '.source' "smart_fallback"
+assert_json "and reports that no provider could be reached"       "$rotated_ai" '.reason' "not_configured"
+assert_contains "naming the rotated secret, not the quality of the draft" \
+  "$rotated_ai" "JWT_SECRET"
 assert_contains "saving without a key is refused, not silently kept broken" \
   "$(api "$ROTATED_PORT" PUT /settings/ai '{"provider":"openrouter","model":"x"}' "$rotated_token")" \
   "cannot be decrypted"
@@ -409,6 +427,36 @@ api "$APP_PORT" PUT /settings/ai \
 recovered=$(api "$APP_PORT" POST /ai/seo-optimize '{"title":"After the detour","content":"x"}')
 assert_json "correcting the endpoint needs no redeploy" "$recovered" '.source' "qwen"
 assert_json "and the request reaches the right place"   "$(requests)" '.requests[0].model' "qwen-plus"
+
+# ---- 14. When the provider refuses, the answer says so ----------------------
+# A rejected call still returns a draft, because failing the request would only
+# lose the operator's work. What it must not do is present that draft as the
+# model's answer: the reason, the provider and the provider's own words travel
+# with it, which is the whole difference between "the AI is bad" and "the AI
+# could not be reached".
+#
+# The refusing provider is installed through the studio rather than started as
+# another app instance: a stored configuration outranks the environment, so a
+# second deployment would have used this suite's own stored Qwen instead — which
+# is exactly the trap this section is meant to catch, not repeat.
+api "$APP_PORT" PUT /settings/ai \
+  "{\"provider\":\"openrouter\",\"model\":\"$MODEL\",\"apiKey\":\"sk-or-failing\",\"baseUrl\":\"http://localhost:$FAKE_FAIL_PORT\"}" > /dev/null
+refused=$(api "$APP_PORT" POST /ai/generate-content '{"title":"panduan deploy aplikasi","type":"article"}')
+assert_json   "a refused call still returns a draft"        "$refused" '.source' "smart_fallback"
+assert_json   "but reports the provider as the cause"       "$refused" '.reason' "provider_error"
+assert_json   "and names which provider refused"            "$refused" '.provider' "openrouter"
+assert_contains "with the status it returned"               "$refused" "401"
+assert_contains "and its own words, kept intact"            "$refused" "rejected on purpose by the stand-in provider"
+assert_contains "while the draft still follows the brief"   "$refused" "## Mengenal panduan deploy aplikasi"
+
+# A provider that does answer carries no reason at all: the field means "this was
+# produced locally", so its absence is what tells the studio the model spoke.
+api "$APP_PORT" PUT /settings/ai \
+  "{\"provider\":\"qwen\",\"model\":\"qwen-plus\",\"apiKey\":\"$QWEN_SECRET\",\"baseUrl\":\"http://localhost:$FAKE_PORT\"}" > /dev/null
+healthy=$(api "$APP_PORT" POST /ai/generate-content '{"title":"Set up scheduled publishing","type":"article"}')
+assert_json "a provider that answers is not labelled as a fallback" "$healthy" '.source' "qwen"
+assert_json "and reports no reason for falling back" \
+  "$healthy" 'has("reason") | not' "true"
 
 # Leave the shared database as this suite found it: a stored configuration that
 # points at a stand-in provider would follow every later suite around.

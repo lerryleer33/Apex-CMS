@@ -37,14 +37,39 @@ import { useAuth } from '../context/AuthContext';
  * provider is labelled as the local fallback, which is what it is — the previous
  * hardcoded name claimed a specific model regardless of who answered.
  */
-const sourceLabel = (source?: string): string =>
-  source === 'gemini'
+const providerName = (provider?: string): string =>
+  provider === 'gemini'
     ? 'Google Gemini'
-    : source === 'openrouter'
+    : provider === 'openrouter'
       ? 'OpenRouter'
-      : source === 'qwen'
+      : provider === 'qwen'
         ? 'Alibaba Qwen'
-        : 'Smart Fallback Engine';
+        : provider && provider !== 'none'
+          ? provider
+          : '';
+
+const sourceLabel = (source?: string): string =>
+  providerName(source) || 'Smart Fallback Engine';
+
+/**
+ * Why this panel is showing local text instead of a model's answer. The server
+ * distinguishes the cases — it knows whether the deployment has a key, whether
+ * the provider refused, or whether the model answered with prose — so this only
+ * has to put them into words an editor can act on.
+ */
+const fallbackHeadline = (reason?: string, provider?: string): string => {
+  const who = providerName(provider) || 'Model AI';
+  switch (reason) {
+    case 'not_configured':
+      return 'Model AI tidak dipanggil — belum ada yang dikonfigurasi';
+    case 'provider_error':
+      return `${who} menolak permintaan`;
+    case 'invalid_response':
+      return `${who} tidak menjawab dalam bentuk JSON`;
+    default:
+      return 'Teks ini dibuat mesin lokal, bukan model AI';
+  }
+};
 
 interface ContentEditorProps {
   item: ContentItem;
@@ -52,6 +77,12 @@ interface ContentEditorProps {
   onSave: (updatedItem: ContentItem) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onClose: () => void;
+  /**
+   * Sends the operator to Settings → AI & Models. Optional: the editor still
+   * explains a failed generation when nobody wired this up, it just cannot
+   * take them there.
+   */
+  onOpenAiSettings?: () => void;
 }
 
 export const ContentEditor: React.FC<ContentEditorProps> = ({
@@ -59,7 +90,8 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   collection,
   onSave,
   onDelete,
-  onClose
+  onClose,
+  onOpenAiSettings
 }) => {
   const { role, permissions, setShowRoleModal, authFetch } = useAuth();
   const [activeTab, setActiveTab] = useState<'content' | 'seo' | 'history' | 'api'>('content');
@@ -104,7 +136,6 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   const [aiDraftLoading, setAiDraftLoading] = useState(false);
   const [aiGeneratingTarget, setAiGeneratingTarget] = useState<'all' | 'draft' | 'summary' | 'seo' | null>(null);
   const [aiTone, setAiTone] = useState<'engaging' | 'professional' | 'technical' | 'casual'>('engaging');
-  const [showAiSettings, setShowAiSettings] = useState(false);
   const [aiFeedbackToast, setAiFeedbackToast] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
   const [generatedResultModal, setGeneratedResultModal] = useState<{
     target: 'all' | 'draft' | 'summary' | 'seo';
@@ -121,6 +152,10 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     readTime?: number;
     keyTakeaways?: string[];
     source?: string;
+    /** Set when the answer was produced locally; see fallbackHeadline. */
+    reason?: string;
+    provider?: string;
+    detail?: string;
     applyDraft: boolean;
     applySummary: boolean;
     applySeo: boolean;
@@ -245,6 +280,9 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         readTime: json.data?.readTime,
         keyTakeaways: json.data?.keyTakeaways,
         source: json.source,
+        reason: json.reason,
+        provider: json.provider,
+        detail: json.detail,
         applyDraft: target === 'all' || target === 'draft',
         applySummary: target === 'all' || target === 'summary',
         applySeo: target === 'all' || target === 'seo',
@@ -1473,6 +1511,40 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
 
             {/* Modal Scrollable Content */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+              {/* Why a local answer is being offered. Without this the panel
+                  shows text that simply looks wrong, which is exactly how a
+                  missing or rejected key hides as a content-quality problem. */}
+              {generatedResultModal.reason && (
+                <div className="border border-accent/40 bg-accent/5 p-3.5">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                    <div className="space-y-1.5 min-w-0">
+                      <p className="text-xs font-bold text-ink">
+                        {fallbackHeadline(generatedResultModal.reason, generatedResultModal.provider)} — teks di bawah ini
+                        dibuat mesin lokal, bukan model AI.
+                      </p>
+                      {generatedResultModal.detail && (
+                        <p className="text-[11px] font-mono text-ink-soft break-words leading-relaxed">
+                          {generatedResultModal.detail}
+                        </p>
+                      )}
+                      {onOpenAiSettings && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGeneratedResultModal(null);
+                            onOpenAiSettings();
+                          }}
+                          className="text-[11px] font-semibold text-accent hover:underline cursor-pointer"
+                        >
+                          Buka Settings → AI &amp; Models
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* 1. Article Draft Preview / Editable */}
               {generatedResultModal.content !== undefined && (
                 <div className="border border-rule overflow-hidden bg-paper">

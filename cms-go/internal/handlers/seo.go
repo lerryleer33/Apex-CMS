@@ -3,15 +3,43 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/ai"
 	"moderncms/internal/store"
 )
+
+// Why a request was answered locally instead of by a model. The distinction is
+// the point: "the AI is not switched on" and "the AI refused" are different
+// problems, and only one of them is fixed in Settings. Collapsing them into a
+// single "fallback" leaves an operator staring at text they think is a bad
+// answer when the model was never asked.
+const (
+	reasonNotConfigured   = "not_configured"
+	reasonProviderError   = "provider_error"
+	reasonInvalidResponse = "invalid_response"
+)
+
+// withNotice annotates a locally produced answer with why it is local, which
+// provider would have answered instead, and — when the provider refused — its
+// own words. Both shapes of response go through here: the flat ones
+// (generate-content) and the meta block of the ok() envelope (seo-optimize,
+// alt-text), so the field names are the same wherever a client looks for them.
+func withNotice(payload gin.H, source, reason, provider, detail string) gin.H {
+	payload["source"] = source
+	payload["reason"] = reason
+	payload["provider"] = provider
+	if detail != "" {
+		payload["detail"] = detail
+	}
+	return payload
+}
 
 // Sitemap mirrors GET /api/seo/sitemap.xml.
 func (d *Deps) Sitemap(c *gin.Context) {
@@ -87,11 +115,13 @@ func (d *Deps) SEOOptimize(c *gin.Context) {
 		return
 	}
 
-	cfg := d.aiConfig(c.Request.Context())
-	if !cfg.Ready() {
-		ok(c, seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword), gin.H{"source": "smart_fallback"})
+	state := d.resolveAI(c.Request.Context())
+	if !state.Ready() {
+		ok(c, seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
+			withNotice(gin.H{}, "smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy()))
 		return
 	}
+	cfg := state.Config
 
 	prompt := fmt.Sprintf(`You are a top-tier technical SEO strategist and digital marketing expert.
 Analyze the following article draft:
@@ -117,13 +147,17 @@ Return ONLY valid JSON matching this schema:
 
 	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
-		c.JSON(http.StatusOK, seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword))
+		log.Printf("[ai] seo-optimize via %s failed: %v", cfg.Provider, err)
+		c.JSON(http.StatusOK, withNotice(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
+			"smart_fallback", reasonProviderError, cfg.Provider, err.Error()))
 		return
 	}
 	jsonStr = ai.CleanJSON(jsonStr)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
-		c.JSON(http.StatusOK, seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword))
+		log.Printf("[ai] seo-optimize via %s returned invalid JSON: %v", cfg.Provider, err)
+		c.JSON(http.StatusOK, withNotice(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
+			"smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err)))
 		return
 	}
 
@@ -175,11 +209,18 @@ func (d *Deps) GenerateContent(c *gin.Context) {
 	}
 	cleanTitle := strings.TrimSpace(body.Title)
 
-	cfg := d.aiConfig(c.Request.Context())
-	if !cfg.Ready() {
-		c.JSON(http.StatusOK, contentFallback(cleanTitle, body.Type))
+	state := d.resolveAI(c.Request.Context())
+	if !state.Ready() {
+		// The brief is not the problem and neither is the model: nothing here can
+		// reach one. resolveAI knows which reason it is — no key stored, a key
+		// sealed under a rotated secret, a provider this server does not know — so
+		// the answer says which, instead of leaving a local draft to be mistaken
+		// for a bad one.
+		c.JSON(http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
+			"smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy()))
 		return
 	}
+	cfg := state.Config
 
 	prompt := fmt.Sprintf(`You are a world-class digital editor, senior tech journalist, and SEO strategist.
 Create an in-depth, high-value editorial publication based on this brief:
@@ -210,19 +251,20 @@ Return ONLY a valid JSON object matching this structure:
 
 	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
-		fallback := contentFallback(cleanTitle, body.Type)
-		fallback["source"] = "fallback_on_error"
-		fallback["errorDetails"] = err.Error()
-		c.JSON(http.StatusOK, fallback)
+		// The provider's own words go to both places that matter: the log, where
+		// an operator can find them after the fact, and the response, where the
+		// person who clicked Generate can act on them right away.
+		log.Printf("[ai] generate-content via %s failed: %v", cfg.Provider, err)
+		c.JSON(http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
+			"smart_fallback", reasonProviderError, cfg.Provider, err.Error()))
 		return
 	}
 	jsonStr = ai.CleanJSON(jsonStr)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
-		fallback := contentFallback(cleanTitle, body.Type)
-		fallback["source"] = "fallback_on_error"
-		fallback["errorDetails"] = "Failed to parse model JSON: " + err.Error()
-		c.JSON(http.StatusOK, fallback)
+		log.Printf("[ai] generate-content via %s returned invalid JSON: %v", cfg.Provider, err)
+		c.JSON(http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
+			"smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err)))
 		return
 	}
 
@@ -272,27 +314,128 @@ func defaultSchemaJsonLd(title, description, keyword string) string {
 	return string(raw)
 }
 
+// Language detection for the local fallback, which is the only writer here that
+// has to decide a brief's language for itself — a model is told to answer in the
+// language of the brief and does. It once decided badly: matching space-padded
+// phrases against the title meant a two-word Indonesian brief like "tutorial
+// golang pemula" matched nothing and produced an English article. A wrong guess
+// here does not look like a bug; it looks like a bad model.
+//
+// So the decision is scored, not matched: markers for both languages are counted
+// and the winner takes it. Both lists deliberately exclude the vocabulary the
+// languages share, which is most of what a title is made of ("data", "program",
+// "tips", "tutorial"), because those words carry no information about language.
 func isIndonesian(text string) bool {
-	lower := " " + strings.ToLower(text) + " "
-	indicators := []string{
-		" yang ", " dan ", " di ", " ke ", " dari ", " untuk ", " dengan ",
-		" ini ", " itu ", " pada ", " adalah ", " sebagai ", " cara ",
-		" panduan ", " tips ", " belajar ", " membuat ", " sistem ", " program ",
-		" aplikasi ", " data ", " pengembangan ", " bisnis ", " hasil ", " cek ",
-	}
-	for _, ind := range indicators {
-		if strings.Contains(lower, ind) {
-			return true
+	indonesian, english := 0, 0
+	for _, word := range words(text) {
+		switch {
+		case indonesianMarkers[word]:
+			indonesian += 3
+		case englishMarkers[word]:
+			english += 3
 		}
+		if indonesianAffix(word) {
+			indonesian++
+		}
+	}
+	return indonesian > english
+}
+
+// words lowercases text and splits it on everything that is not a letter or a
+// digit, so "pemula", "pemula," and "Pemula." all score the same.
+func words(text string) []string {
+	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+}
+
+// indonesianAffix reports whether a word carries a mark English does not have:
+// the possessive -nya, the particles -lah/-kah, the -itas/-isasi nominals English
+// spells -ity/-isation, and verb prefixes no English word begins with. Affixes
+// are worth one point each, so they tip a close call without outvoting real
+// vocabulary.
+func indonesianAffix(word string) bool {
+	last := len(word)
+	switch {
+	case last >= 6 && strings.HasSuffix(word, "nya"):
+		return true
+	case last >= 6 && (strings.HasSuffix(word, "lah") || strings.HasSuffix(word, "kah")):
+		return true
+	case last >= 7 && strings.HasSuffix(word, "itas"):
+		return true
+	case last >= 8 && strings.HasSuffix(word, "isasi"):
+		return true
+	case last >= 6 && (strings.HasPrefix(word, "meng") || strings.HasPrefix(word, "meny") ||
+		strings.HasPrefix(word, "memp") || strings.HasPrefix(word, "peng") || strings.HasPrefix(word, "peny")):
+		return true
 	}
 	return false
 }
 
+func setOf(words ...string) map[string]bool {
+	set := make(map[string]bool, len(words))
+	for _, w := range words {
+		set[w] = true
+	}
+	return set
+}
+
+// indonesianMarkers are function words and topic words that are unambiguously
+// Indonesian. "pemula" is here because the failure that prompted this list was
+// an Indonesian brief that contained no other Indonesian word.
+var indonesianMarkers = setOf(
+	"yang", "dan", "untuk", "dengan", "dari", "tidak", "adalah", "akan", "bisa",
+	"atau", "pada", "ini", "itu", "cara", "sebagai", "agar", "supaya",
+	"karena", "juga", "sudah", "belum", "lebih", "para", "serta", "tentang",
+	"setiap", "melalui", "dalam", "tanpa", "antara", "bagaimana", "kenapa",
+	"panduan", "pemula", "belajar", "membuat", "dasar", "lengkap", "mudah",
+	"cepat", "gratis", "harga", "toko", "layanan", "jasa", "sekolah",
+	"kampus", "mahasiswa", "guru", "usaha", "keuangan", "kesehatan", "makanan",
+	"resep", "wisata", "tempat", "alamat", "latihan", "contoh", "soal", "ujian",
+	"kelas", "kursus", "aplikasi", "situs", "halaman", "berita", "artikel",
+	"langkah", "tahap", "jenis", "macam", "manfaat", "penyebab", "akibat",
+	"syarat", "ketentuan", "sistem", "strategi", "konten", "ulasan",
+	"pengertian", "perbedaan", "sejarah", "kelebihan", "kekurangan",
+	"rekomendasi", "ringkasan", "penjelasan", "penerapan", "pengembangan",
+)
+
+// englishMarkers are the mirror image: function words, question words and title
+// particles an Indonesian brief is very unlikely to contain.
+var englishMarkers = setOf(
+	"the", "a", "an", "of", "for", "with", "and", "how", "what", "why",
+	"best", "guide", "complete", "getting", "started", "vs", "in", "to", "on",
+	"at", "from", "your", "you", "beginner", "beginners", "template", "sample",
+	"example", "free", "new", "top", "review", "using", "build", "setup",
+	"install", "deploy", "introduction", "ultimate", "explained", "everything",
+	"about", "step", "steps", "tricks", "learn", "explore",
+)
+
 func seoFallback(title, content, excerpt, keyword string) gin.H {
 	cleanTitle := orDefault(strings.TrimSpace(title), "Modern Article")
 	derived := orDefault(keyword, firstWords(cleanTitle, 3))
-	metaTitle := truncateStr(cleanTitle+" | Complete Guide", 58)
-	descSrc := orDefault(excerpt, orDefault(content, cleanTitle+" - discover comprehensive best practices, architecture tips, and practical examples."))
+
+	// The metadata follows the language of the brief, for the same reason the
+	// draft does: an English "Complete Guide" suffix on an Indonesian title is
+	// exactly the detail that makes a working deployment look broken.
+	suffix := " | Complete Guide"
+	built := cleanTitle + " - discover comprehensive best practices, architecture tips, and practical examples."
+	suggestions := []string{
+		"Optimal title length maintained within 50-60 chars",
+		"Meta description constructed for 150 chars search snippet",
+		"Structured Data JSON-LD generated",
+	}
+	if isIndonesian(cleanTitle + " " + excerpt + " " + content) {
+		suffix = " | Panduan Lengkap"
+		built = cleanTitle + " - pahami praktik terbaik, arsitektur, dan contoh penerapannya secara ringkas."
+		suggestions = []string{
+			"Panjang judul tetap dalam 50-60 karakter",
+			"Meta description disusun untuk cuplikan pencarian sekitar 150 karakter",
+			"Structured Data JSON-LD sudah dibuat",
+		}
+	}
+
+	metaTitle := truncateStr(cleanTitle+suffix, 58)
+	descSrc := orDefault(excerpt, orDefault(content, built))
 	metaDesc := truncateStr(stripMarkdown(descSrc), 155)
 
 	schemaLd := defaultSchemaJsonLd(cleanTitle, metaDesc, derived)
@@ -301,12 +444,21 @@ func seoFallback(title, content, excerpt, keyword string) gin.H {
 		"metaTitle": metaTitle, "metaDescription": metaDesc,
 		"focusKeyword": derived, "robots": "index, follow",
 		"schemaType": "Article", "schemaJsonLd": schemaLd,
-		"suggestions": []string{
-			"Optimal title length maintained within 50-60 chars",
-			"Meta description constructed for 150 chars search snippet",
-			"Structured Data JSON-LD generated",
-		},
+		"suggestions": suggestions,
 	}}
+}
+
+// invalidJSONDetail reports a model that answered with something other than the
+// JSON object it was asked for, quoting what it actually said. The message it
+// replaces — "Failed to parse model JSON" — named the symptom and hid the cause,
+// which is the difference between a model that wrapped its answer in a code
+// fence and one that refused the prompt outright.
+func invalidJSONDetail(raw string, err error) string {
+	said := strings.TrimSpace(strings.Join(strings.Fields(raw), " "))
+	if said == "" {
+		return "the model answered with an empty body: " + err.Error()
+	}
+	return "the model did not answer with JSON (" + err.Error() + "); it said: " + truncateStr(said, 400)
 }
 
 func contentFallback(title, genType string) gin.H {
@@ -320,51 +472,64 @@ func contentFallback(title, genType string) gin.H {
 		metaTitle = truncateStr(cleanTitle+" | Panduan Lengkap", 60)
 		metaDescription = truncateStr("Pelajari panduan lengkap, strategi praktis, dan wawasan mendalam seputar "+strings.ToLower(cleanTitle)+" untuk tim modern.", 155)
 		excerpt = "Ulasan komprehensif dan tips implementasi " + strings.ToLower(cleanTitle) + " untuk meningkatkan efisiensi dan hasil kerja."
-		draft = fmt.Sprintf(`## Pengantar: %s
+		// The draft is a scaffold, not an article: without a provider there is no
+		// domain knowledge to draw on, so it says plainly what a first draft has
+		// to establish instead of impersonating an expert who did not show up.
+		draft = fmt.Sprintf(`## Mengenal %s
 
-Dalam lanskap teknologi dan pengelolaan konten modern yang bergerak cepat, memahami serta menerapkan **%s** merupakan langkah strategis untuk mencapai efisiensi optimal.
+Sebelum masuk ke langkah teknis, sepakati dulu apa yang ingin dicapai. Tanpa itu, %s mudah berubah menjadi daftar pekerjaan yang tidak ada habisnya.
 
-### Prinsip Utama & Fondasi
-1. **Pendekatan Berorientasi Pengguna**: Setiap alur kerja harus mengedepankan kecepatan, kemudahan akses, dan kejelasan informasi.
-2. **Standardisasi Alur Kerja**: Menyusun struktur data dan dokumentasi yang konsisten untuk mempermudah kolaborasi.
-3. **Optimasi Berkelanjutan**: Menganalisis metrik nyata secara berkala untuk menyempurnakan performa.
+### Yang perlu disepakati lebih dulu
+- **Tujuan**: tuliskan satu hasil yang ingin dicapai, bukan aktivitas yang ingin dilakukan.
+- **Batasan**: catat waktu, biaya, dan orang yang benar-benar tersedia.
+- **Ukuran**: pilih satu angka yang akan menunjukkan apakah upaya ini berhasil.
 
-### Langkah Implementasi Praktis
-- **Evaluasi Kebutuhan Awal**: Petakan titik kendala utama sebelum mengadopsi perubahan baru.
-- **Terapkan Struktur Terukur**: Manfaatkan format data terstandar dan metadata yang rapi.
-- **Validasi & Uji Coba**: Lakukan verifikasi menyeluruh untuk memastikan keandalan sistem.
+### Langkah praktis
+1. Rangkum kondisi saat ini dalam satu paragraf, tanpa menambal kekurangannya.
+2. Pilih satu perubahan kecil yang bisa dicoba dalam sepekan.
+3. Jalankan, catat hasilnya, lalu putuskan: lanjut, ubah, atau hentikan.
+
+### Yang sering terlewat
+- Terlalu lama mengumpulkan referensi tanpa pernah memulai.
+- Mengukur hal yang mudah ketimbang hal yang penting.
+- Berhenti setelah percobaan pertama tidak berjalan mulus.
 
 ## Kesimpulan
-Melalui penerapan langkah terstruktur pada **%s**, tim Anda dapat menghasilkan solusi yang tangguh, terukur, dan bernilai jangka panjang.`, cleanTitle, cleanTitle, cleanTitle)
+Mulai dari lingkup terkecil yang masih berguna. Buktikan %s berjalan, lalu kembangkan dari sana.`, cleanTitle, strings.ToLower(cleanTitle), strings.ToLower(cleanTitle))
 		takeaways = []string{
-			"Pondasi arsitektur yang kuat dan berorientasi pengguna",
-			"Standardisasi langkah kerja untuk meminimalisir kesalahan",
-			"Evaluasi dan optimasi berkala berbasis data nyata",
+			"Sepakati tujuan dan ukurannya sebelum memulai",
+			"Uji satu perubahan kecil lebih dulu, lalu evaluasi hasilnya",
+			"Catat apa yang berjalan dan apa yang tidak, agar keputusan berikutnya berbasis bukti",
 		}
 	} else {
 		metaTitle = truncateStr(cleanTitle+" | Complete Guide", 60)
 		metaDescription = truncateStr("Discover key insights, best practices, and expert strategies for "+strings.ToLower(cleanTitle)+" to elevate your digital workflow.", 155)
 		excerpt = "Explore comprehensive strategies and practical tips on " + strings.ToLower(cleanTitle) + " to drive measurable outcomes and boost reader engagement."
-		draft = fmt.Sprintf(`## Introduction to %s
+		draft = fmt.Sprintf(`## Understanding %s
 
-In today's fast-evolving digital landscape, mastering **%s** has become an essential priority for forward-thinking teams.
+Before the technical steps, agree on what this is meant to achieve. Without that, %s tends to turn into a list of tasks with no end.
 
-### Core Principles & Foundations
-1. **User-Centric Architecture**: Prioritize clarity, speed, and seamless experiences.
-2. **Actionable Workflows**: Streamline content delivery and collaboration.
-3. **Data-Informed Iteration**: Refine your approach based on real signals.
+### What to settle first
+- **Goal**: write the one result you want, not the activity you plan to do.
+- **Constraints**: record the time, budget and people actually available.
+- **Measure**: pick one number that will show whether this worked.
 
-### Practical Implementation Steps
-- **Audit Baseline Assets**: Identify bottlenecks before introducing new workflows.
-- **Implement Structured Metadata**: Maintain clean taxonomies and rich structured data.
-- **Measure & Optimize**: Iterate based on real engagement data.
+### Practical steps
+1. Summarise the current situation in a paragraph, without smoothing over the gaps.
+2. Choose one small change you can test within a week.
+3. Run it, record what happened, then decide: continue, adjust, or stop.
+
+### Commonly missed
+- Collecting references for so long that nothing gets started.
+- Measuring what is easy rather than what matters.
+- Stopping after the first attempt did not go smoothly.
 
 ## Conclusion
-By adopting these proven practices for **%s**, your team can deliver experiences that resonate with users.`, cleanTitle, strings.ToLower(cleanTitle), strings.ToLower(cleanTitle))
+Start with the smallest scope that is still useful. Prove that %s works, then build on that.`, cleanTitle, strings.ToLower(cleanTitle), strings.ToLower(cleanTitle))
 		takeaways = []string{
-			"Establish a solid architectural foundation tailored to user needs",
-			"Focus on continuous optimization and actionable workflows",
-			"Ensure clean metadata and structured formatting for maximum reach",
+			"Agree the goal and how it will be measured before starting",
+			"Test one small change first, then review what it changed",
+			"Record what worked and what did not, so the next decision rests on evidence",
 		}
 	}
 

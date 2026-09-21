@@ -194,7 +194,13 @@ assert_jq "a proposal with collections has no nulls either" "$PROPOSAL" \
   '[.data | .. | select(. == null)] | length == 0'
 
 # ---- 7. AI refinement is off without a key, and says so ----
-assert_json "the AI refinement status is reported" "$PROPOSAL" '.meta.aiAvailable' 'false'
+# "Without a key" has to be true of the deployment, and a stored provider lives in
+# the shared database rather than in this shell, so the premise is established
+# here instead of assumed (see clear_ai_settings).
+clear_ai_settings
+NOREFINE=$(scan "$FRONT_URL")
+assert_json "the AI refinement status is reported" "$NOREFINE" '.meta.aiAvailable' 'false'
+assert_json "and the scanner still answers in full" "$NOREFINE" '.success' 'true'
 assert_json "no refinement was applied" "$PROPOSAL" '.meta.aiUsed' 'false'
 assert_jq "warnings are always an array" "$PROPOSAL" '.meta.warnings | type == "array"'
 
