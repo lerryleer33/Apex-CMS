@@ -279,14 +279,16 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         throw new Error(json.error || 'Failed to generate AI content');
       }
 
+      const aiData = (json.data?.data && typeof json.data.data === 'object') ? json.data.data : json.data;
+
       setGeneratedResultModal({
         target,
         title: currentTitle,
-        content: json.data?.content,
-        excerpt: json.data?.excerpt,
-        seo: json.data?.seo,
-        readTime: json.data?.readTime,
-        keyTakeaways: json.data?.keyTakeaways,
+        content: aiData?.content,
+        excerpt: aiData?.excerpt,
+        seo: aiData?.seo,
+        readTime: aiData?.readTime,
+        keyTakeaways: aiData?.keyTakeaways,
         source: json.source,
         reason: json.reason,
         provider: json.provider,

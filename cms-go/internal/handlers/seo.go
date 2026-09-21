@@ -302,24 +302,24 @@ Return ONLY a valid JSON object matching this structure:
 	schemaLd := defaultSchemaJsonLd(metaTitle, metaDesc, focusKw)
 
 	return http.StatusOK, okBody(gin.H{
-		"title": cleanTitle,
-		"type":  orDefault(body.Type, "all"),
-		"data": gin.H{
-			"title":   cleanTitle,
-			"content": str(parsed["content"]),
-			"excerpt": str(parsed["excerpt"]),
-			"seo": gin.H{
-				"metaTitle":       metaTitle,
-				"metaDescription": metaDesc,
-				"focusKeyword":    focusKw,
-				"robots":          "index, follow",
-				"schemaType":      "Article",
-				"schemaJsonLd":    schemaLd,
-			},
-			"readTime":     readTimeVal,
-			"keyTakeaways": parsed["keyTakeaways"],
+		"title":   cleanTitle,
+		"content": str(parsed["content"]),
+		"excerpt": str(parsed["excerpt"]),
+		"seo": gin.H{
+			"metaTitle":       metaTitle,
+			"metaDescription": metaDesc,
+			"focusKeyword":    focusKw,
+			"robots":          "index, follow",
+			"schemaType":      "Article",
+			"schemaJsonLd":    schemaLd,
 		},
-	}, gin.H{"source": cfg.Provider})
+		"readTime":     readTimeVal,
+		"keyTakeaways": parsed["keyTakeaways"],
+	}, gin.H{
+		"source": cfg.Provider,
+		"title":  cleanTitle,
+		"type":   orDefault(body.Type, "all"),
+	})
 }
 
 func defaultSchemaJsonLd(title, description, keyword string) string {
