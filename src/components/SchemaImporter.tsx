@@ -247,21 +247,21 @@ export const SchemaImporter: React.FC<SchemaImporterProps> = ({
       const keys = new Set(fields.map((f) => f.key));
       const seedItems: ContentItem[] = draft.includeSeed
         ? draft.seedItems.map((seed) => {
-            const data: ContentItem['data'] = {};
-            Object.entries(seed.data ?? {}).forEach(([key, value]) => {
-              if (keys.has(key)) data[key] = value;
-            });
-            return {
-              id: `seed_${draft.slug}_${seed.slug}`,
-              collectionSlug: draft.slug,
-              status: seed.status ?? 'draft',
-              slug: seed.slug,
-              data,
-              seo: { metaTitle: '', metaDescription: '', focusKeyword: '' },
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString()
-            };
-          })
+          const data: ContentItem['data'] = {};
+          Object.entries(seed.data ?? {}).forEach(([key, value]) => {
+            if (keys.has(key)) data[key] = value;
+          });
+          return {
+            id: `seed_${draft.slug}_${seed.slug}`,
+            collectionSlug: draft.slug,
+            status: seed.status ?? 'draft',
+            slug: seed.slug,
+            data,
+            seo: { metaTitle: '', metaDescription: '', focusKeyword: '' },
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          };
+        })
         : [];
 
       try {

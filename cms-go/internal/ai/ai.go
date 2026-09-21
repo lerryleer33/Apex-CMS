@@ -323,21 +323,65 @@ func ValidateBase(raw string) error {
 	return nil
 }
 
+// CleanJSON extracts the raw JSON substring from a model response. Models often
+// enclose JSON in markdown code fences (```json ... ```) or prefix/suffix it with
+// conversational text. CleanJSON strips fences and isolates the outermost object
+// or array. If no matching boundaries are found, it returns the trimmed string.
+func CleanJSON(s string) string {
+	s = strings.TrimSpace(s)
+	// Strip markdown code fences if wrapped
+	if strings.HasPrefix(s, "```") {
+		idx := strings.Index(s, "\n")
+		if idx != -1 {
+			s = strings.TrimSpace(s[idx+1:])
+		} else {
+			s = strings.TrimPrefix(s, "```json")
+			s = strings.TrimPrefix(s, "```")
+		}
+	}
+	if strings.HasSuffix(s, "```") {
+		s = strings.TrimSpace(strings.TrimSuffix(s, "```"))
+	}
+
+	// Find the outermost { ... } or [ ... ]
+	startBrace := strings.Index(s, "{")
+	endBrace := strings.LastIndex(s, "}")
+	startBracket := strings.Index(s, "[")
+	endBracket := strings.LastIndex(s, "]")
+
+	if startBrace != -1 && endBrace > startBrace {
+		if startBracket == -1 || startBrace < startBracket {
+			return strings.TrimSpace(s[startBrace : endBrace+1])
+		}
+	}
+	if startBracket != -1 && endBracket > startBracket {
+		return strings.TrimSpace(s[startBracket : endBracket+1])
+	}
+
+	return s
+}
+
 // Generate sends one prompt and returns the model's answer. Both providers are
-// asked for a JSON object.
+// asked for a JSON object, and CleanJSON normalizes the output.
 func Generate(ctx context.Context, cfg Config, prompt string) (string, error) {
 	cfg = Normalize(cfg)
 	if !cfg.Ready() {
 		return "", ErrNotConfigured
 	}
+	var res string
+	var err error
 	switch cfg.Provider {
 	case ProviderGemini:
-		return generateGemini(ctx, cfg, prompt)
+		res, err = generateGemini(ctx, cfg, prompt)
 	case ProviderOpenRouter, ProviderQwen:
-		return generateChatCompletions(ctx, cfg, prompt)
+		res, err = generateChatCompletions(ctx, cfg, prompt)
 	default:
 		return "", fmt.Errorf("ai: unsupported provider %q", cfg.Provider)
 	}
+	if err != nil {
+		return "", err
+	}
+	return CleanJSON(res), nil
 }
 
 func generateGemini(ctx context.Context, cfg Config, prompt string) (string, error) {

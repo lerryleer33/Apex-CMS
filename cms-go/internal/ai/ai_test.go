@@ -647,3 +647,52 @@ func TestFromEnv_QwenKeyUnderEitherName(t *testing.T) {
 		}
 	})
 }
+
+func TestCleanJSON(t *testing.T) {
+	cases := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "clean json unchanged",
+			input:    `{"key": "value"}`,
+			expected: `{"key": "value"}`,
+		},
+		{
+			name:     "markdown code fence with json tag",
+			input:    "```json\n{\"key\": \"value\"}\n```",
+			expected: `{"key": "value"}`,
+		},
+		{
+			name:     "markdown code fence without tag",
+			input:    "```\n{\"key\": \"value\"}\n```",
+			expected: `{"key": "value"}`,
+		},
+		{
+			name:     "prefixed with conversational text and code fence",
+			input:    "Here is the requested output:\n```json\n{\"key\": \"value\"}\n```\nHope that helps!",
+			expected: `{"key": "value"}`,
+		},
+		{
+			name:     "json array response",
+			input:    "```json\n[\"one\", \"two\"]\n```",
+			expected: `["one", "two"]`,
+		},
+		{
+			name:     "nested markdown content inside json",
+			input:    "```json\n{\"content\": \"## Heading\\n- Item 1\\n- Item 2\"}\n```",
+			expected: `{"content": "## Heading\n- Item 1\n- Item 2"}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := CleanJSON(tc.input)
+			if got != tc.expected {
+				t.Errorf("CleanJSON() = %q, want %q", got, tc.expected)
+			}
+		})
+	}
+}
+

@@ -276,9 +276,8 @@ export const UsersManager: React.FC = () => {
               key={role}
               type="button"
               onClick={() => setRoleFilter(role)}
-              className={`text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shrink-0 ${
-                roleFilter === role ? 'bg-ink text-paper' : 'bg-wash hover:bg-wash text-ink'
-              }`}
+              className={`text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shrink-0 ${roleFilter === role ? 'bg-ink text-paper' : 'bg-wash hover:bg-wash text-ink'
+                }`}
             >
               {role === 'All' ? 'Semua Role' : `${role} (${counts[role]})`}
             </button>

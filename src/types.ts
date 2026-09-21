@@ -1,12 +1,12 @@
-export type FieldType = 
-  | 'text' 
-  | 'textarea' 
-  | 'markdown' 
-  | 'number' 
-  | 'boolean' 
-  | 'date' 
-  | 'select' 
-  | 'image' 
+export type FieldType =
+  | 'text'
+  | 'textarea'
+  | 'markdown'
+  | 'number'
+  | 'boolean'
+  | 'date'
+  | 'select'
+  | 'image'
   | 'slug'
   | 'json';
 
@@ -237,17 +237,17 @@ export interface ApiKeyRateLimit {
    */
   role: ApiKeyRole;
   allowedCollections: string[]; // ['*'] or specific slugs
-  
+
   // Rate limit thresholds configured by Admin
   requestsPerMinute: number;
   requestsPerHour: number;
   requestsPerDay: number;
   burstLimit: number;
-  
+
   strategy: RateLimitStrategy;
   actionOnBreach: RateLimitActionOnBreach;
   enabled: boolean;
-  
+
   // Real-time tracking metrics
   currentUsage: {
     minuteCount: number;
@@ -259,7 +259,7 @@ export interface ApiKeyRateLimit {
     resetDayAt: string;
     breachCount: number;
   };
-  
+
   createdAt: string;
   updatedAt: string;
 }

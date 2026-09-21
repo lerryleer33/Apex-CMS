@@ -23,8 +23,8 @@ import { LandingPage } from './components/LandingPage';
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './components/AuthPages';
 import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
-import { TrashView } from './components/TrashView';
 import { AiSettings } from './components/AiSettings';
+import { TrashView } from './components/TrashView';
 
 /**
  * Router map:
@@ -37,38 +37,38 @@ import { AiSettings } from './components/AiSettings';
  * anything else -> 404 page (legacy paths are resolved in AuthContext/routes.ts)
  */
 export default function App() {
- const { isAuthenticated, authScreen } = useAuth();
+  const { isAuthenticated, authScreen } = useAuth();
 
- // Signed-in users can also visit the landing page / auth pages directly.
- if (authScreen === 'studio') {
- if (!isAuthenticated) {
- return <LoginPage />;
- }
- return <StudioApp />;
- }
+  // Signed-in users can also visit the landing page / auth pages directly.
+  if (authScreen === 'studio') {
+    if (!isAuthenticated) {
+      return <LoginPage />;
+    }
+    return <StudioApp />;
+  }
 
- if (authScreen === 'login') {
- return <LoginPage />;
- }
+  if (authScreen === 'login') {
+    return <LoginPage />;
+  }
 
- if (authScreen === 'register') {
- return <RegisterPage />;
- }
+  if (authScreen === 'register') {
+    return <RegisterPage />;
+  }
 
- if (authScreen === 'forgot') {
- return <ForgotPasswordPage />;
- }
+  if (authScreen === 'forgot') {
+    return <ForgotPasswordPage />;
+  }
 
- if (authScreen === 'reset') {
- return <ResetPasswordPage />;
- }
+  if (authScreen === 'reset') {
+    return <ResetPasswordPage />;
+  }
 
- if (authScreen === 'not-found') {
- return <NotFoundPage />;
- }
+  if (authScreen === 'not-found') {
+    return <NotFoundPage />;
+  }
 
- return <LandingPage />;
-}function StudioApp() {
+  return <LandingPage />;
+} function StudioApp() {
   const { authFetch } = useAuth();
   // Nothing is invented client-side: collections and items are whatever the API
   // reports. An empty deployment therefore reads as empty rather than showing
@@ -117,28 +117,28 @@ export default function App() {
     setItems(pages.flat());
   };
 
- const [selectedColSlug, setSelectedColSlug] = useState<string>('');
- const [activeTab, setActiveTab] = useState<ActiveTab>('content');
- const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
- const [searchQuery, setSearchQuery] = useState<string>('');
- const [webhooksCount, setWebhooksCount] = useState<number>(0);
- const [mediaCount, setMediaCount] = useState<number>(0);
- const [trashItems, setTrashItems] = useState<ContentItem[]>([]);
+  const [selectedColSlug, setSelectedColSlug] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('content');
+  const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [webhooksCount, setWebhooksCount] = useState<number>(0);
+  const [mediaCount, setMediaCount] = useState<number>(0);
+  const [trashItems, setTrashItems] = useState<ContentItem[]>([]);
 
- // Trash: server list is source of truth; local seed items have no trash state.
- const refreshTrash = React.useCallback(async () => {
- try {
- const res = await authFetch('/api/trash');
- if (res.ok) {
- const data: ApiResponse<ContentItem[]> = await res.json();
- if (data.success) setTrashItems(data.data || []);
- }
- } catch (e) {
- console.warn('Trash fetch failed:', e);
- }
- }, [authFetch]);
+  // Trash: server list is source of truth; local seed items have no trash state.
+  const refreshTrash = React.useCallback(async () => {
+    try {
+      const res = await authFetch('/api/trash');
+      if (res.ok) {
+        const data: ApiResponse<ContentItem[]> = await res.json();
+        if (data.success) setTrashItems(data.data || []);
+      }
+    } catch (e) {
+      console.warn('Trash fetch failed:', e);
+    }
+  }, [authFetch]);
 
- useEffect(() => { refreshTrash(); }, [refreshTrash]);  // Fetch from server on mount
+  useEffect(() => { refreshTrash(); }, [refreshTrash]);  // Fetch from server on mount
   useEffect(() => {
     async function loadData() {
       let schemas: CollectionSchema[] = [];
@@ -185,32 +185,32 @@ export default function App() {
     loadData();
   }, []);
 
- // Save content item
- const handleSaveItem = async (itemToSave: ContentItem) => {
- const isExisting = items.some(i => i.id === itemToSave.id);
+  // Save content item
+  const handleSaveItem = async (itemToSave: ContentItem) => {
+    const isExisting = items.some(i => i.id === itemToSave.id);
 
- try {
- if (isExisting) {
- await authFetch(`/api/content/${itemToSave.collectionSlug}/${itemToSave.id}`, {
- method: 'PUT',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify(itemToSave)
- });
- } else {
- await authFetch(`/api/content/${itemToSave.collectionSlug}`, {
- method: 'POST',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify(itemToSave)
- });
- }
- } catch (e) {
- console.warn('Saved in client state:', e);
- }
+    try {
+      if (isExisting) {
+        await authFetch(`/api/content/${itemToSave.collectionSlug}/${itemToSave.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(itemToSave)
+        });
+      } else {
+        await authFetch(`/api/content/${itemToSave.collectionSlug}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(itemToSave)
+        });
+      }
+    } catch (e) {
+      console.warn('Saved in client state:', e);
+    }
 
- setItems(prev => {
- if (isExisting) {
- return prev.map(i => i.id === itemToSave.id ? itemToSave : i);
- }
+    setItems(prev => {
+      if (isExisting) {
+        return prev.map(i => i.id === itemToSave.id ? itemToSave : i);
+      }
       return [itemToSave, ...prev];
     });
 
@@ -220,16 +220,16 @@ export default function App() {
     refreshItems();
   };
 
- // Delete content item (soft delete — lands in trash, recoverable)
- const handleDeleteItem = async (id: string) => {
- const target = items.find(i => i.id === id);
- if (target) {
- try {
- await authFetch(`/api/content/${target.collectionSlug}/${id}`, { method: 'DELETE' });
- } catch (e) {
- console.warn(e);
- }
- }
+  // Delete content item (soft delete — lands in trash, recoverable)
+  const handleDeleteItem = async (id: string) => {
+    const target = items.find(i => i.id === id);
+    if (target) {
+      try {
+        await authFetch(`/api/content/${target.collectionSlug}/${id}`, { method: 'DELETE' });
+      } catch (e) {
+        console.warn(e);
+      }
+    }
     setItems(prev => prev.filter(i => i.id !== id));
     if (editingItem?.id === id) {
       setEditingItem(null);
@@ -238,157 +238,157 @@ export default function App() {
     refreshItems();
   };
 
- // Batch status update across items
- const handleBatchStatusUpdate = async (ids: string[], newStatus: ContentStatus) => {
- try {
- const res = await authFetch('/api/content-batch/status', {
- method: 'POST',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify({ ids, status: newStatus })
- });
- const data = await res.json();
- if (!res.ok || !data.success) {
- throw new Error(data.error || 'Failed to update items');
- }
+  // Batch status update across items
+  const handleBatchStatusUpdate = async (ids: string[], newStatus: ContentStatus) => {
+    try {
+      const res = await authFetch('/api/content-batch/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, status: newStatus })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to update items');
+      }
 
- const now = new Date().toISOString();
- setItems(prev => prev.map(item => {
- if (ids.includes(item.id)) {
- const isNowPublished = newStatus === 'published' && item.status !== 'published';
- return {
- ...item,
- status: newStatus,
- updatedAt: now,
- publishedAt: isNowPublished ? now : item.publishedAt
- };
- }
- return item;
- }));
+      const now = new Date().toISOString();
+      setItems(prev => prev.map(item => {
+        if (ids.includes(item.id)) {
+          const isNowPublished = newStatus === 'published' && item.status !== 'published';
+          return {
+            ...item,
+            status: newStatus,
+            updatedAt: now,
+            publishedAt: isNowPublished ? now : item.publishedAt
+          };
+        }
+        return item;
+      }));
       refreshItems();
       return { success: true, count: data.updatedCount || ids.length, message: data.message };
- } catch (err) {
- console.warn('Batch status update fallback:', err);
- const now = new Date().toISOString();
- setItems(prev => prev.map(item => {
- if (ids.includes(item.id)) {
- const isNowPublished = newStatus === 'published' && item.status !== 'published';
- return {
- ...item,
- status: newStatus,
- updatedAt: now,
- publishedAt: isNowPublished ? now : item.publishedAt
- };
- }
- return item;
- }));
- return { success: true, count: ids.length, message: `Updated ${ids.length} items to ${newStatus}` };
- }
- };
+    } catch (err) {
+      console.warn('Batch status update fallback:', err);
+      const now = new Date().toISOString();
+      setItems(prev => prev.map(item => {
+        if (ids.includes(item.id)) {
+          const isNowPublished = newStatus === 'published' && item.status !== 'published';
+          return {
+            ...item,
+            status: newStatus,
+            updatedAt: now,
+            publishedAt: isNowPublished ? now : item.publishedAt
+          };
+        }
+        return item;
+      }));
+      return { success: true, count: ids.length, message: `Updated ${ids.length} items to ${newStatus}` };
+    }
+  };
 
- // Batch delete content items (soft delete — lands in trash, recoverable)
- const handleBatchDelete = async (ids: string[]) => {
- try {
- const res = await authFetch('/api/content-batch/delete', {
- method: 'POST',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify({ ids })
- });
- const data = await res.json();
- if (!res.ok || !data.success) {
- throw new Error(data.error || 'Failed to delete items');
- }
+  // Batch delete content items (soft delete — lands in trash, recoverable)
+  const handleBatchDelete = async (ids: string[]) => {
+    try {
+      const res = await authFetch('/api/content-batch/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to delete items');
+      }
 
- setItems(prev => prev.filter(item => !ids.includes(item.id)));
- if (editingItem && ids.includes(editingItem.id)) {
- setEditingItem(null);
- }
+      setItems(prev => prev.filter(item => !ids.includes(item.id)));
+      if (editingItem && ids.includes(editingItem.id)) {
+        setEditingItem(null);
+      }
       refreshTrash();
       refreshItems();
 
       return { success: true, count: data.deletedCount || ids.length, message: data.message };
- } catch (err) {
- console.warn('Batch delete fallback:', err);
- setItems(prev => prev.filter(item => !ids.includes(item.id)));
- if (editingItem && ids.includes(editingItem.id)) {
- setEditingItem(null);
- }
- refreshTrash();
- return { success: true, count: ids.length, message: `Deleted ${ids.length} items` };
- }
- };
+    } catch (err) {
+      console.warn('Batch delete fallback:', err);
+      setItems(prev => prev.filter(item => !ids.includes(item.id)));
+      if (editingItem && ids.includes(editingItem.id)) {
+        setEditingItem(null);
+      }
+      refreshTrash();
+      return { success: true, count: ids.length, message: `Deleted ${ids.length} items` };
+    }
+  };
 
- // Restore an item from trash back into the active list
- const handleRestoreFromTrash = async (item: ContentItem) => {
- try {
- await authFetch(`/api/trash/${item.id}/restore`, { method: 'POST' });
- } catch (e) {
- console.warn('Restore failed:', e);
- }
+  // Restore an item from trash back into the active list
+  const handleRestoreFromTrash = async (item: ContentItem) => {
+    try {
+      await authFetch(`/api/trash/${item.id}/restore`, { method: 'POST' });
+    } catch (e) {
+      console.warn('Restore failed:', e);
+    }
     setTrashItems(prev => prev.filter(i => i.id !== item.id));
     setItems(prev => [item, ...prev.filter(i => i.id !== item.id)]);
     refreshItems();
   };
 
- // Permanently delete one trashed item
- const handlePurgeTrashedItem = async (id: string) => {
- try {
- await authFetch(`/api/trash/${id}`, { method: 'DELETE' });
- } catch (e) {
- console.warn('Purge failed:', e);
- }
- setTrashItems(prev => prev.filter(i => i.id !== id));
- };
+  // Permanently delete one trashed item
+  const handlePurgeTrashedItem = async (id: string) => {
+    try {
+      await authFetch(`/api/trash/${id}`, { method: 'DELETE' });
+    } catch (e) {
+      console.warn('Purge failed:', e);
+    }
+    setTrashItems(prev => prev.filter(i => i.id !== id));
+  };
 
- // Empty the entire trash (Admin only)
- const handleEmptyTrash = async () => {
- try {
- await authFetch('/api/trash/empty', { method: 'POST' });
- } catch (e) {
- console.warn('Empty trash failed:', e);
- }
- setTrashItems([]);
- };
+  // Empty the entire trash (Admin only)
+  const handleEmptyTrash = async () => {
+    try {
+      await authFetch('/api/trash/empty', { method: 'POST' });
+    } catch (e) {
+      console.warn('Empty trash failed:', e);
+    }
+    setTrashItems([]);
+  };
 
- // Create new content item
+  // Create new content item
   const handleNewItem = () => {
     const currentCollection = collections.find(c => c.slug === selectedColSlug) || collections[0];
     if (!currentCollection) return;
     const initialData: Record<string, FieldValue> = {};
- currentCollection.fields.forEach(f => {
- if (f.defaultValue !== undefined) {
- initialData[f.key] = f.defaultValue;
- }
- });
+    currentCollection.fields.forEach(f => {
+      if (f.defaultValue !== undefined) {
+        initialData[f.key] = f.defaultValue;
+      }
+    });
 
- const newItem: ContentItem = {
- id: `item_${Date.now()}`,
- collectionSlug: currentCollection.slug,
- status: 'draft',
- slug: `new-${currentCollection.slug}-item`,
- data: initialData,
- seo: {
- metaTitle: '',
- metaDescription: '',
- focusKeyword: '',
- robots: 'index, follow',
- schemaType: currentCollection.slug === 'products' ? 'Product' : 'Article'
- },
- createdAt: new Date().toISOString(),
- updatedAt: new Date().toISOString()
- };
+    const newItem: ContentItem = {
+      id: `item_${Date.now()}`,
+      collectionSlug: currentCollection.slug,
+      status: 'draft',
+      slug: `new-${currentCollection.slug}-item`,
+      data: initialData,
+      seo: {
+        metaTitle: '',
+        metaDescription: '',
+        focusKeyword: '',
+        robots: 'index, follow',
+        schemaType: currentCollection.slug === 'products' ? 'Product' : 'Article'
+      },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
 
- setEditingItem(newItem);
- };
+    setEditingItem(newItem);
+  };
 
- // Create collection
- const handleCreateCollection = async (collectionData: Partial<CollectionSchema> & { seedItems?: ContentItem[] }) => {
- try {
- const res = await authFetch('/api/collections', {
- method: 'POST',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify(collectionData)
- });
- const resData = await res.json();
+  // Create collection
+  const handleCreateCollection = async (collectionData: Partial<CollectionSchema> & { seedItems?: ContentItem[] }) => {
+    try {
+      const res = await authFetch('/api/collections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(collectionData)
+      });
+      const resData = await res.json();
 
       if (resData.success && resData.data) {
         const next = [...collectionsRef.current, resData.data];
@@ -399,47 +399,47 @@ export default function App() {
         setSelectedColSlug(resData.data.slug);
         return;
       }
- } catch (e) {
- console.warn(e);
- }
+    } catch (e) {
+      console.warn(e);
+    }
 
- const newCol: CollectionSchema = {
- id: `col_${Date.now()}`,
- name: collectionData.name || 'New Collection',
- slug: collectionData.slug || `col-${Date.now()}`,
- description: collectionData.description || '',
- icon: 'Database',
- fields: collectionData.fields || [],
- createdAt: new Date().toISOString(),
- updatedAt: new Date().toISOString()
- };
+    const newCol: CollectionSchema = {
+      id: `col_${Date.now()}`,
+      name: collectionData.name || 'New Collection',
+      slug: collectionData.slug || `col-${Date.now()}`,
+      description: collectionData.description || '',
+      icon: 'Database',
+      fields: collectionData.fields || [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
     // Offline fallback: show the shell locally, but never invent content — the
     // item list stays whatever the server last confirmed.
     setCollections(prev => [...prev, newCol]);
     setSelectedColSlug(newCol.slug);
   };
 
- // Update collection
- const handleUpdateCollection = async (updated: CollectionSchema) => {
- try {
- await authFetch(`/api/collections/${updated.id}`, {
- method: 'PUT',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify(updated)
- });
- } catch (e) {
- console.warn(e);
- }
- setCollections(prev => prev.map(c => c.id === updated.id ? updated : c));
- };
+  // Update collection
+  const handleUpdateCollection = async (updated: CollectionSchema) => {
+    try {
+      await authFetch(`/api/collections/${updated.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated)
+      });
+    } catch (e) {
+      console.warn(e);
+    }
+    setCollections(prev => prev.map(c => c.id === updated.id ? updated : c));
+  };
 
- // Delete collection
- const handleDeleteCollection = async (id: string) => {
- try {
- await authFetch(`/api/collections/${id}`, { method: 'DELETE' });
- } catch (e) {
- console.warn(e);
- }
+  // Delete collection
+  const handleDeleteCollection = async (id: string) => {
+    try {
+      await authFetch(`/api/collections/${id}`, { method: 'DELETE' });
+    } catch (e) {
+      console.warn(e);
+    }
     const remaining = collectionsRef.current.filter(c => c.id !== id);
     setCollections(remaining);
     // Deleting a collection can take its items with it, so let the server say
@@ -454,137 +454,137 @@ export default function App() {
     ? collections.find(c => c.slug === editingItem.collectionSlug) || activeCollection
     : undefined;
 
- return (  <div className="min-h-screen bg-paper text-ink font-sans antialiased selection:bg-accent selection:text-paper page-enter">
- {/* Top Navbar */}
- <Navbar
- activeTab={activeTab}
- setActiveTab={(tab) => {
- setActiveTab(tab);
- setEditingItem(null);
- }}
- onNewContent={handleNewItem}
- onNewCollection={() => setActiveTab('schema')}
- searchQuery={searchQuery}
- setSearchQuery={setSearchQuery}
- collectionsCount={collections.length}
- itemsCount={items.length}
- webhooksCount={webhooksCount}
- mediaCount={mediaCount}
- trashCount={trashItems.length}
- />
+  return (<div className="min-h-screen bg-paper text-ink font-sans antialiased selection:bg-accent selection:text-paper page-enter">
+    {/* Top Navbar */}
+    <Navbar
+      activeTab={activeTab}
+      setActiveTab={(tab) => {
+        setActiveTab(tab);
+        setEditingItem(null);
+      }}
+      onNewContent={handleNewItem}
+      onNewCollection={() => setActiveTab('schema')}
+      searchQuery={searchQuery}
+      setSearchQuery={setSearchQuery}
+      collectionsCount={collections.length}
+      itemsCount={items.length}
+      webhooksCount={webhooksCount}
+      mediaCount={mediaCount}
+      trashCount={trashItems.length}
+    />
 
-      {/* Role Notice Banner (for non-admin roles) */}
-      <RoleBanner />
+    {/* Role Notice Banner (for non-admin roles) */}
+    <RoleBanner />
 
-      {/* An unreachable API must not look like content that simply is not there */}
-      {loadError && (
-        <div className="border-b border-ink bg-paper px-4 sm:px-6 lg:px-8 py-2.5">
-          <div className="max-w-7xl mx-auto flex items-start gap-2">
-            <AlertTriangle className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
-            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-soft">{loadError}</p>
-          </div>
+    {/* An unreachable API must not look like content that simply is not there */}
+    {loadError && (
+      <div className="border-b border-ink bg-paper px-4 sm:px-6 lg:px-8 py-2.5">
+        <div className="max-w-7xl mx-auto flex items-start gap-2">
+          <AlertTriangle className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
+          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-soft">{loadError}</p>
         </div>
-      )}
+      </div>
+    )}
 
- {/* RBAC Modal */}
- <RoleModal />
+    {/* RBAC Modal */}
+    <RoleModal />
 
- {/* Primary Views */}
- <main>
+    {/* Primary Views */}
+    <main>
       {editingItem && editingCollection ? (
-          <ContentEditor
-            item={editingItem}
-            collection={editingCollection}
- onSave={handleSaveItem}
- onDelete={handleDeleteItem}
- onClose={() => setEditingItem(null)}
- />
- ) : (
- <>
- {activeTab === 'content' && (
- <ContentStudio
- collections={collections}
- items={items}
- selectedCollectionSlug={selectedColSlug}
- setSelectedCollectionSlug={setSelectedColSlug}
- onEditItem={(item) => setEditingItem(item)}
- onNewItem={handleNewItem}
- onDeleteItem={handleDeleteItem}
- onBatchStatusUpdate={handleBatchStatusUpdate}
- onBatchDelete={handleBatchDelete}
- globalSearch={searchQuery}
- />
- )}
+        <ContentEditor
+          item={editingItem}
+          collection={editingCollection}
+          onSave={handleSaveItem}
+          onDelete={handleDeleteItem}
+          onClose={() => setEditingItem(null)}
+        />
+      ) : (
+        <>
+          {activeTab === 'content' && (
+            <ContentStudio
+              collections={collections}
+              items={items}
+              selectedCollectionSlug={selectedColSlug}
+              setSelectedCollectionSlug={setSelectedColSlug}
+              onEditItem={(item) => setEditingItem(item)}
+              onNewItem={handleNewItem}
+              onDeleteItem={handleDeleteItem}
+              onBatchStatusUpdate={handleBatchStatusUpdate}
+              onBatchDelete={handleBatchDelete}
+              globalSearch={searchQuery}
+            />
+          )}
 
- {activeTab === 'schema' && (
- <DataStudio
- collections={collections}
- onUpdateCollection={handleUpdateCollection}
- onCreateCollection={handleCreateCollection}
- onDeleteCollection={handleDeleteCollection}
- onOpenTemplateLibrary={() => setActiveTab('templates')}
- />
- )}
+          {activeTab === 'schema' && (
+            <DataStudio
+              collections={collections}
+              onUpdateCollection={handleUpdateCollection}
+              onCreateCollection={handleCreateCollection}
+              onDeleteCollection={handleDeleteCollection}
+              onOpenTemplateLibrary={() => setActiveTab('templates')}
+            />
+          )}
 
- {activeTab === 'templates' && (
- <TemplateLibrary
- collections={collections}
- onCreateCollection={handleCreateCollection}
- onNavigateTab={(tab, slug) => {
- if (slug) {
- setSelectedColSlug(slug);
- }
- setActiveTab(tab);
- }}
- />
- )}
+          {activeTab === 'templates' && (
+            <TemplateLibrary
+              collections={collections}
+              onCreateCollection={handleCreateCollection}
+              onNavigateTab={(tab, slug) => {
+                if (slug) {
+                  setSelectedColSlug(slug);
+                }
+                setActiveTab(tab);
+              }}
+            />
+          )}
 
- {activeTab === 'media' && (
- <MediaLibrary />
- )}
+          {activeTab === 'media' && (
+            <MediaLibrary />
+          )}
 
- {activeTab === 'trash' && (
- <TrashView
- trashItems={trashItems}
- collections={collections}
- onRestore={handleRestoreFromTrash}
- onPurge={handlePurgeTrashedItem}
- onEmptyTrash={handleEmptyTrash}
- onRefresh={refreshTrash}
- />
- )}
+          {activeTab === 'trash' && (
+            <TrashView
+              trashItems={trashItems}
+              collections={collections}
+              onRestore={handleRestoreFromTrash}
+              onPurge={handlePurgeTrashedItem}
+              onEmptyTrash={handleEmptyTrash}
+              onRefresh={refreshTrash}
+            />
+          )}
 
- {activeTab === 'seo' && (
- <SeoHub
- items={items}
- onSelectItem={(item) => {
- setEditingItem(item);
- }}
- />
- )}
+          {activeTab === 'seo' && (
+            <SeoHub
+              items={items}
+              onSelectItem={(item) => {
+                setEditingItem(item);
+              }}
+            />
+          )}
 
- {activeTab === 'api' && (
- <ApiExplorer collections={collections} />
- )}
+          {activeTab === 'api' && (
+            <ApiExplorer collections={collections} />
+          )}
 
- {activeTab === 'webhooks' && (
- <WebhooksManager collections={collections} />
- )}
+          {activeTab === 'webhooks' && (
+            <WebhooksManager collections={collections} />
+          )}
 
-        {activeTab === 'preview' && (
-          <WebsiteSimulator items={items} />
-        )}
+          {activeTab === 'preview' && (
+            <WebsiteSimulator items={items} />
+          )}
 
-        {activeTab === 'users' && (
-          <UsersManager />
-        )}
+          {activeTab === 'users' && (
+            <UsersManager />
+          )}
 
-        {activeTab === 'settings' && (
-          <AiSettings />
-        )}
- </>
- )}
- </main>
- </div>
- );
+          {activeTab === 'settings' && (
+            <AiSettings />
+          )}
+        </>
+      )}
+    </main>
+  </div>
+  );
 }

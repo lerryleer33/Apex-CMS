@@ -294,7 +294,15 @@ func (d *Deps) AIAltText(c *gin.Context) {
 		return
 	}
 
-	prompt := fmt.Sprintf(`You are an accessibility and image SEO expert. Asset: %s. Title: %s. Context: %s.
+	prompt := fmt.Sprintf(`You are an accessibility (a11y) and image SEO expert.
+Asset: %s. Title: %s. Context: %s.
+INSTRUCTIONS:
+1. Detect the language of the title/context: If Indonesian, write altText, caption, and seoAdvice in natural Indonesian. If English, write in English.
+2. altText: Clear, descriptive, accessible alt-text (under 120 chars) avoiding generic phrases like "image of".
+3. caption: Editorial descriptive caption (1-2 sentences).
+4. suggestedTags: Array of 3-5 relevant taxonomy tags.
+5. seoAdvice: Practical recommendation for using this image effectively.
+
 Return ONLY valid JSON: {"altText":"...","caption":"...","suggestedTags":["..."],"seoAdvice":"..."}`,
 		body.Filename, body.Title, body.Context)
 
@@ -303,6 +311,7 @@ Return ONLY valid JSON: {"altText":"...","caption":"...","suggestedTags":["..."]
 		ok(c, ruleBasedAlt(body.Filename, body.Title), gin.H{"source": "error_fallback"})
 		return
 	}
+	jsonStr = ai.CleanJSON(jsonStr)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
 		ok(c, ruleBasedAlt(body.Filename, body.Title), gin.H{"source": "error_fallback"})

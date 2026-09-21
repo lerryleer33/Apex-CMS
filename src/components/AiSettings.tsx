@@ -141,9 +141,9 @@ export const AiSettings: React.FC = () => {
         id && payload.providers.some((p) => p.id === id) ? id : '';
       setProvider(
         selectable(payload.stored?.provider) ||
-          selectable(payload.active.provider) ||
-          payload.providers[0]?.id ||
-          ''
+        selectable(payload.active.provider) ||
+        payload.providers[0]?.id ||
+        ''
       );
       setModel(payload.stored?.model || payload.active.model || '');
       // The endpoint is only prefilled from what is stored: an empty field means
@@ -363,9 +363,8 @@ export const AiSettings: React.FC = () => {
                 <div>
                   <p className="label-editorial">Status</p>
                   <p
-                    className={`font-mono text-[11px] mt-1 uppercase tracking-[0.14em] ${
-                      state.active.ready ? 'text-ink' : 'text-accent'
-                    }`}
+                    className={`font-mono text-[11px] mt-1 uppercase tracking-[0.14em] ${state.active.ready ? 'text-ink' : 'text-accent'
+                      }`}
                   >
                     {state.active.ready ? 'Siap dipakai' : 'Tidak aktif — fitur AI memakai fallback lokal'}
                   </p>
@@ -580,9 +579,8 @@ export const AiSettings: React.FC = () => {
 
               {testResult && (
                 <div
-                  className={`border px-4 py-3 ${
-                    testResult.ok ? 'border-ink bg-wash' : 'border-accent bg-paper'
-                  }`}
+                  className={`border px-4 py-3 ${testResult.ok ? 'border-ink bg-wash' : 'border-accent bg-paper'
+                    }`}
                 >
                   <p className="label-editorial mb-1.5">
                     {testResult.ok ? 'Koneksi berhasil' : 'Koneksi gagal'}
