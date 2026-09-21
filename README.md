@@ -432,10 +432,17 @@ Relative URLs (e.g. `/api/webhooks/mock-receiver`) are resolved against the serv
 
 All AI endpoints follow the same contract:
 
-- **With a provider configured** (studio, or a deploy-time default) — content is sent to Gemini or
-  OpenRouter, whichever is in effect, with a strict JSON response schema
-- **Without the key** — a deterministic rule-based generator produces sensible metadata/drafts, tagged `source: "smart_fallback"`
-- **On API failure** — graceful fallback, tagged `source: "fallback_on_error"`, so editorial work is never blocked
+- **With a provider configured** (studio, or a deploy-time default) — content is sent to Gemini,
+  OpenRouter or Alibaba Qwen, whichever is in effect, with a strict JSON response schema
+- **Without the key** — a deterministic rule-based generator produces sensible metadata/drafts, tagged
+  `source: "smart_fallback"` with `reason: "not_configured"`
+- **On API failure** — graceful fallback, tagged `source: "smart_fallback"` with `reason: "provider_error"`
+  (or `invalid_response`), plus the provider's name and its own words, so a degraded answer is never
+  mistaken for a bad model
+- **While it waits** — a generation is not streamed, so the server writes a newline every
+  `AI_HEARTBEAT_SECONDS` (default 10) to keep the connection visibly alive; a proxy in front would
+  otherwise cut a healthy request (Cloudflare gives an origin 100 seconds) and the studio would
+  receive an HTML error page instead of JSON
 
 | Endpoint | Generates |
 |---|---|

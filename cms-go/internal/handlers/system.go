@@ -61,11 +61,18 @@ func nowPtr() *time.Time {
 }
 
 func ok(c *gin.Context, data interface{}, meta gin.H) {
+	c.JSON(http.StatusOK, okBody(data, meta))
+}
+
+// okBody is the success envelope without the write, for handlers that have to
+// hand their payload back to a helper (see writeSlowJSON) instead of writing it
+// themselves at the moment they know it.
+func okBody(data interface{}, meta gin.H) gin.H {
 	body := gin.H{"success": true, "data": data}
 	for k, v := range meta {
 		body[k] = v
 	}
-	c.JSON(http.StatusOK, body)
+	return body
 }
 
 func fail(c *gin.Context, status int, msg string) {

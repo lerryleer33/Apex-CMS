@@ -27,6 +27,7 @@ import { CollectionSchema, ContentItem, ContentStatus, ContentRevision, FieldVal
 import { runSeoAudit } from '../utils/seoAuditor';
 import { diffRevision, diffSummary } from '../utils/revisionDiff';
 import { fieldText, fieldUrl } from '../utils/fieldValue';
+import { readJsonResponse, readFailure } from '../utils/apiResponse';
 import { GoogleSerpPreview } from './GoogleSerpPreview';
 import { SeoScoreBadge } from './SeoScoreBadge';
 import { MediaLibrary } from './MediaLibrary';
@@ -210,7 +211,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         })
       });
 
-      const data = await res.json();
+      const data = await readJsonResponse<any>(res);
       if (data.success && data.seo) {
         setSeo(prev => ({
           ...prev,
@@ -220,7 +221,14 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
           schemaType: data.seo.schemaType || prev.schemaType,
           schemaJsonLd: data.seo.schemaJsonLd || prev.schemaJsonLd
         }));
-        setAiMessage(`AI generated SEO metadata optimized for search engine intent.`);
+        // A local answer has to say it is local, or it reads as a weak model.
+        setAiMessage(
+          data.reason
+            ? `SEO metadata came from the local generator, not a model: ${data.detail || data.reason}.`
+            : 'AI generated SEO metadata optimized for search engine intent.'
+        );
+      } else {
+        setAiMessage(data?.error || 'AI optimizer returned no SEO metadata to apply.');
       }
     } catch (err) {
       console.error(err);
@@ -266,7 +274,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         })
       });
 
-      const json = await res.json();
+      const json = await readJsonResponse<any>(res);
       if (!res.ok || !json.success) {
         throw new Error(json.error || 'Failed to generate AI content');
       }
@@ -289,7 +297,10 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         applySlug: !slug || slug === 'untitled' || slug.startsWith('new-')
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Please check backend logs';
+      // readJsonResponse explains a reply that was not JSON at all — an edge
+      // timeout or an HTML error page — instead of leaving the browser's parse
+      // error as the whole story.
+      const message = readFailure(err) || 'Please check backend logs';
       console.error('AI Generation error:', err);
       setAiFeedbackToast({
         text: `AI Generation error: ${message}`,
@@ -390,7 +401,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     setRevisionsLoading(true);
     try {
       const res = await authFetch(`/api/revisions/${item.collectionSlug}/${item.id}`);
-      const json = await res.json();
+      const json = await readJsonResponse<any>(res);
       if (json.success) setRevisions(json.data || []);
     } catch (e) {
       console.warn('Failed to load revisions:', e);
@@ -410,7 +421,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
       const res = await authFetch(`/api/revisions/${item.collectionSlug}/${item.id}/${rev.id}/restore`, {
         method: 'POST'
       });
-      const json = await res.json();
+      const json = await readJsonResponse<any>(res);
       if (!json.success) throw new Error(json.error || 'Restore failed');
       // Adopt restored state into the editor.
       setFormData(rev.data || {});
@@ -443,7 +454,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(buildAutosavePayload())
         });
-        const json = await res.json();
+        const json = await readJsonResponse<any>(res);
         if (!json.success) throw new Error(json.error || 'Autosave failed');
         baselineRef.current = snapshot;
         setLastSavedAt(new Date());

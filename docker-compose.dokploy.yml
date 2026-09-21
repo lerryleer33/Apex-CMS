@@ -90,6 +90,10 @@ services:
       QWEN_API_BASE: ${QWEN_API_BASE:-}
       # Only raises the packaged budget for one generation.
       AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-}
+      # How often a slow generation keeps the connection visibly alive, so a CDN
+      # in front (Cloudflare cuts a silent origin at 100s) does not replace a
+      # healthy answer with its own HTML error page.
+      AI_HEARTBEAT_SECONDS: ${AI_HEARTBEAT_SECONDS:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Retention for trashed items and per-item revisions.
       TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-}

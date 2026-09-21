@@ -14,6 +14,7 @@
 #   3401  the same database, but a different JWT_SECRET (an unreadable key)
 #   3402  an AI provider from the environment only (the deploy-time default)
 #   3403  points at a provider that always rejects
+#   3404  a provider that takes six seconds, with a two-second heartbeat
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/helpers.sh"
@@ -25,10 +26,13 @@ FAKE_PORT="${FAKE_AI_PORT:-9500}"
 FAKE_FAIL_PORT="${FAKE_AI_FAIL_PORT:-9501}"
 # A provider that fails the way Alibaba does when a key meets the wrong region.
 FAKE_REGION_PORT="${FAKE_AI_REGION_PORT:-9502}"
+# A provider that takes as long as a real one does over a long draft.
+FAKE_SLOW_PORT="${FAKE_AI_SLOW_PORT:-9503}"
 APP_PORT="${AI_APP_PORT:-3400}"
 ROTATED_PORT="${AI_ROTATED_PORT:-3401}"
 ENV_PORT="${AI_ENV_PORT:-3402}"
 FAIL_PORT="${AI_FAIL_PORT:-3403}"
+SLOW_PORT="${AI_SLOW_PORT:-3404}"
 
 FAKE_BIN="/tmp/e2e-fakeai"
 APP_LOG="/tmp/e2e-ai-app.log"
@@ -36,6 +40,7 @@ ROTATED_LOG="/tmp/e2e-ai-rotated.log"
 ENV_LOG="/tmp/e2e-ai-env.log"
 FAIL_LOG="/tmp/e2e-ai-fail.log"
 REGION_LOG="/tmp/e2e-ai-region.log"
+SLOW_LOG="/tmp/e2e-ai-slow.log"
 
 DB_SECRET="sk-or-db-$RANDOM$RANDOM"
 ENV_SECRET="sk-or-env-$RANDOM$RANDOM"
@@ -52,6 +57,7 @@ cleanup() {
   [ -n "${FAKE_PID:-}" ] && kill "$FAKE_PID" 2>/dev/null || true
   [ -n "${FAKE_FAIL_PID:-}" ] && kill "$FAKE_FAIL_PID" 2>/dev/null || true
   [ -n "${FAKE_REGION_PID:-}" ] && kill "$FAKE_REGION_PID" 2>/dev/null || true
+  [ -n "${FAKE_SLOW_PID:-}" ] && kill "$FAKE_SLOW_PID" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -73,7 +79,8 @@ require_free() { # require_free <port>
     exit 1
   fi
 }
-for port in "$FAKE_PORT" "$FAKE_FAIL_PORT" "$FAKE_REGION_PORT" "$APP_PORT" "$ROTATED_PORT" "$ENV_PORT" "$FAIL_PORT"; do
+for port in "$FAKE_PORT" "$FAKE_FAIL_PORT" "$FAKE_REGION_PORT" "$FAKE_SLOW_PORT" \
+  "$APP_PORT" "$ROTATED_PORT" "$ENV_PORT" "$FAIL_PORT" "$SLOW_PORT"; do
   require_free "$port"
 done
 
@@ -98,6 +105,11 @@ PORT="$FAKE_REGION_PORT" FAKE_AI_FAIL_WITH=401 \
 FAKE_REGION_PID=$!
 wait_for "http://localhost:$FAKE_REGION_PORT/_debug/requests" "region-mismatch provider is up" || exit 1
 
+# Six seconds is roughly what a real provider spends on a long draft.
+PORT="$FAKE_SLOW_PORT" FAKE_AI_DELAY_MS=6000 "$FAKE_BIN" > /tmp/e2e-fakeai-slow.log 2>&1 &
+FAKE_SLOW_PID=$!
+wait_for "http://localhost:$FAKE_SLOW_PORT/_debug/requests" "slow AI provider is up" || exit 1
+
 # exec: without it $! is the subshell and killing it orphans the server, which
 # then keeps the port and serves the next run's assertions.
 start_app() { # start_app <port> <log> [env assignments...]
@@ -118,6 +130,10 @@ start_app "$ENV_PORT" "$ENV_LOG" OPENROUTER_API_KEY="$ENV_SECRET" \
 # A provider that always rejects, so the error path is exercised.
 start_app "$FAIL_PORT" "$FAIL_LOG" OPENROUTER_API_KEY="sk-or-failing" \
   OPENROUTER_API_BASE="http://localhost:$FAKE_FAIL_PORT" || exit 1
+# The slow provider, with the heartbeat tightened so the difference is visible
+# inside a test run instead of after a hundred seconds.
+start_app "$SLOW_PORT" "$SLOW_LOG" AI_HEARTBEAT_SECONDS="2" \
+  OPENROUTER_API_KEY="sk-or-slow" OPENROUTER_API_BASE="http://localhost:$FAKE_SLOW_PORT" || exit 1
 
 FAKE="http://localhost:$FAKE_PORT"
 requests() { curl -s "$FAKE/_debug/requests"; }
@@ -245,7 +261,13 @@ assert_json "the audit trail records who changed it" "$stored" '.data.stored.upd
 seo=$(api "$APP_PORT" POST /ai/seo-optimize \
   '{"title":"Setting up a headless CMS","content":"Body copy for the test.","focusKeyword":"headless"}')
 assert_json "the SEO endpoint reports the configured provider" "$seo" '.source' "openrouter"
-assert_json "and returns what the provider answered"           "$seo" '.data.metaTitle' "Drafted by the stand-in provider"
+# One shape for both answers. The studio reads data.seo.*, so a provider answer
+# that arrived flat was applied to nothing while the fallback's was applied —
+# a working model looked like a dead button.
+assert_json "and returns what the provider answered, under the same key the fallback uses" \
+  "$seo" '.data.seo.metaTitle' "Drafted by the stand-in provider"
+assert_json "with the rest of the metadata beside it" \
+  "$seo" '.data.seo.schemaType' "Article"
 
 SENT=$(requests)
 assert_json "exactly one request reached the provider"     "$SENT" '.count' "1"
@@ -370,7 +392,7 @@ assert_eq "and the key is still not echoed back" \
 
 qwen_ai=$(api "$APP_PORT" POST /ai/seo-optimize '{"title":"Qwen draft","content":"Body for the test."}')
 assert_json "every AI feature follows the chosen provider" "$qwen_ai" '.source' "qwen"
-assert_json "and gets the provider's answer"               "$qwen_ai" '.data.metaTitle' "Drafted by the stand-in provider"
+assert_json "and gets the provider's answer"               "$qwen_ai" '.data.seo.metaTitle' "Drafted by the stand-in provider"
 
 SENT=$(requests)
 assert_json "exactly one request reached the endpoint" "$SENT" '.count' "1"
@@ -457,6 +479,66 @@ healthy=$(api "$APP_PORT" POST /ai/generate-content '{"title":"Set up scheduled 
 assert_json "a provider that answers is not labelled as a fallback" "$healthy" '.source' "qwen"
 assert_json "and reports no reason for falling back" \
   "$healthy" 'has("reason") | not' "true"
+
+# ---- 15. A slow generation stays a live connection --------------------------
+# A draft takes about thirty seconds, and the provider sends nothing until it is
+# finished — so for that whole time the origin is silent. Cloudflare, and most
+# proxies, read silence as a dead origin: at 100 seconds it drops the request and
+# answers the browser with its own HTML error page, which the studio can only
+# report as "Unexpected token '<'". A healthy generation then looks like a
+# failure. The server therefore writes a newline every heartbeat while it waits
+# (valid JSON padding, so the client parses the real answer unchanged).
+#
+# The stand-in provider is slowed to six seconds and one instance's heartbeat is
+# tightened to two, so what a hundred seconds would prove is measurable here.
+#
+# First the other half of the promise: an answer that arrives quickly is not
+# padded at all, so it keeps its own status code, its Content-Length and its
+# caching. That request uses the fast provider section 14 left configured.
+fast_body=/tmp/e2e-fast-ai-body.json
+curl -s -o "$fast_body" -X POST "http://localhost:$APP_PORT/api/ai/generate-content" \
+  -H 'Content-Type: application/json' -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -d '{"title":"A quick answer","type":"article"}' > /dev/null
+assert_eq "a quick answer starts with JSON, with no heartbeat in front of it" \
+  "$(head -c 1 "$fast_body" | od -An -tx1 | tr -d ' \n')" "7b"
+
+# Now the slow one. The configuration is overwritten rather than removed, so the
+# suite still leaves the row behind that its last assertion expects to delete.
+api "$APP_PORT" PUT /settings/ai \
+  "{\"provider\":\"openrouter\",\"model\":\"$MODEL\",\"apiKey\":\"sk-or-slow\",\"baseUrl\":\"http://localhost:$FAKE_SLOW_PORT\"}" > /dev/null
+slow_setup=$(api "$APP_PORT" GET /settings/ai)
+assert_json "the six-second provider is the one now configured" \
+  "$slow_setup" '.data.stored.base' "http://localhost:$FAKE_SLOW_PORT"
+
+slow_body=/tmp/e2e-slow-ai-body.json
+timing=$(curl -s -o "$slow_body" -w '%{time_starttransfer} %{time_total}' \
+  -X POST "http://localhost:$SLOW_PORT/api/ai/generate-content" \
+  -H 'Content-Type: application/json' -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -d '{"title":"Why a slow model must not look dead","type":"article"}')
+first_byte="${timing%% *}"
+total="${timing##* }"
+
+assert_eq "the wait is visible: the first byte is a heartbeat, not the answer" \
+  "$(head -c 1 "$slow_body" | od -An -tx1 | tr -d ' \n')" "0a"
+if awk "BEGIN{exit !($first_byte < 4)}"; then
+  pass "bytes reach the client ${first_byte}s in, while the provider is still writing"
+else
+  fail "bytes reach the client before the provider finishes" \
+    "first byte at ${first_byte}s, provider answers at ~6s — the wait was silent, which is what a proxy kills"
+fi
+if awk "BEGIN{exit !($total > 5)}"; then
+  pass "and the request did wait for the slow provider (${total}s total)"
+else
+  fail "the request waited for the slow provider" "total ${total}s, expected more than 5s"
+fi
+assert_json "the slow answer is the provider's, not a local fallback" \
+  "$(cat "$slow_body")" '.source' "openrouter"
+assert_json "with no reason attached to it" \
+  "$(cat "$slow_body")" 'has("reason") | not' "true"
+assert_contains "and it carries the draft that took so long" \
+  "$(cat "$slow_body")" "Draft from the stand-in provider"
+assert_json "the slow provider is the one that was asked" \
+  "$(curl -s "http://localhost:$FAKE_SLOW_PORT/_debug/requests")" '.count >= 1' "true"
 
 # Leave the shared database as this suite found it: a stored configuration that
 # points at a stand-in provider would follow every later suite around.

@@ -276,24 +276,32 @@ func (d *Deps) ConvertWebP(c *gin.Context) {
 	ok(c, updated, gin.H{"message": fmt.Sprintf("Asset optimized to WebP successfully. Saved %d KB.", savings/1024)})
 }
 
+type aiAltTextBody struct {
+	Filename string `json:"filename"`
+	Title    string `json:"title"`
+	Caption  string `json:"caption"`
+	Context  string `json:"context"`
+}
+
 // AIAltText mirrors POST /api/media/ai-alt-text with rule-based fallback.
+//
+// The provider call goes through writeSlowJSON for the same reason the other AI
+// endpoints do: the wait is real, and a proxy that cannot see it would replace a
+// perfectly good answer with its own HTML error page.
 func (d *Deps) AIAltText(c *gin.Context) {
 	if blocked := requireWrite(c); blocked {
 		return
 	}
-	var body struct {
-		Filename string `json:"filename"`
-		Title    string `json:"title"`
-		Caption  string `json:"caption"`
-		Context  string `json:"context"`
-	}
+	var body aiAltTextBody
 	_ = c.ShouldBindJSON(&body)
+	writeSlowJSON(c, func() (int, gin.H) { return d.aiAltTextResult(c, body) })
+}
 
+func (d *Deps) aiAltTextResult(c *gin.Context, body aiAltTextBody) (int, gin.H) {
 	state := d.resolveAI(c.Request.Context())
 	if !state.Ready() {
-		ok(c, ruleBasedAlt(body.Filename, body.Title),
+		return http.StatusOK, okBody(ruleBasedAlt(body.Filename, body.Title),
 			withNotice(gin.H{}, "smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy()))
-		return
 	}
 	cfg := state.Config
 
@@ -312,19 +320,17 @@ Return ONLY valid JSON: {"altText":"...","caption":"...","suggestedTags":["..."]
 	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
 		log.Printf("[ai] alt-text via %s failed: %v", cfg.Provider, err)
-		ok(c, ruleBasedAlt(body.Filename, body.Title),
+		return http.StatusOK, okBody(ruleBasedAlt(body.Filename, body.Title),
 			withNotice(gin.H{}, "smart_fallback", reasonProviderError, cfg.Provider, err.Error()))
-		return
 	}
 	jsonStr = ai.CleanJSON(jsonStr)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
 		log.Printf("[ai] alt-text via %s returned invalid JSON: %v", cfg.Provider, err)
-		ok(c, ruleBasedAlt(body.Filename, body.Title),
+		return http.StatusOK, okBody(ruleBasedAlt(body.Filename, body.Title),
 			withNotice(gin.H{}, "smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err)))
-		return
 	}
-	ok(c, gin.H{
+	return http.StatusOK, okBody(gin.H{
 		"altText":       orDefault(str(parsed["altText"]), body.Title+" illustration"),
 		"caption":       str(parsed["caption"]),
 		"suggestedTags": parsed["suggestedTags"],

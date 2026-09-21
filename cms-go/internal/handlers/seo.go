@@ -98,28 +98,36 @@ Sitemap: %s/api/seo/sitemap.xml
 `, baseURL))
 }
 
+type seoOptimizeBody struct {
+	Title        string `json:"title"`
+	Content      string `json:"content"`
+	Excerpt      string `json:"excerpt"`
+	Category     string `json:"category"`
+	FocusKeyword string `json:"focusKeyword"`
+}
+
 // SEOOptimize mirrors POST /api/ai/seo-optimize.
+//
+// The provider call is wrapped in writeSlowJSON: everything the caller can get
+// wrong (role, body) is answered before the wait starts, and the wait itself is
+// kept visible so no proxy in the path mistakes silence for a dead origin.
 func (d *Deps) SEOOptimize(c *gin.Context) {
 	if blocked := requireWrite(c); blocked {
 		return
 	}
-	var body struct {
-		Title        string `json:"title"`
-		Content      string `json:"content"`
-		Excerpt      string `json:"excerpt"`
-		Category     string `json:"category"`
-		FocusKeyword string `json:"focusKeyword"`
-	}
+	var body seoOptimizeBody
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	writeSlowJSON(c, func() (int, gin.H) { return d.seoOptimizeResult(c, body) })
+}
 
+func (d *Deps) seoOptimizeResult(c *gin.Context, body seoOptimizeBody) (int, gin.H) {
 	state := d.resolveAI(c.Request.Context())
 	if !state.Ready() {
-		ok(c, seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
+		return http.StatusOK, okBody(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
 			withNotice(gin.H{}, "smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy()))
-		return
 	}
 	cfg := state.Config
 
@@ -148,17 +156,15 @@ Return ONLY valid JSON matching this schema:
 	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
 		log.Printf("[ai] seo-optimize via %s failed: %v", cfg.Provider, err)
-		c.JSON(http.StatusOK, withNotice(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
-			"smart_fallback", reasonProviderError, cfg.Provider, err.Error()))
-		return
+		return http.StatusOK, withNotice(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
+			"smart_fallback", reasonProviderError, cfg.Provider, err.Error())
 	}
 	jsonStr = ai.CleanJSON(jsonStr)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
 		log.Printf("[ai] seo-optimize via %s returned invalid JSON: %v", cfg.Provider, err)
-		c.JSON(http.StatusOK, withNotice(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
-			"smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err)))
-		return
+		return http.StatusOK, withNotice(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
+			"smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err))
 	}
 
 	var schemaJsonLdStr string
@@ -175,7 +181,12 @@ Return ONLY valid JSON matching this schema:
 		schemaJsonLdStr = defaultSchemaJsonLd(orDefault(str(parsed["metaTitle"]), body.Title), str(parsed["metaDescription"]), str(parsed["focusKeyword"]))
 	}
 
-	ok(c, gin.H{
+	// The metadata is one named object, and it is named the same way whether a
+	// model answered or the local generator did. Two shapes for one endpoint is
+	// how the studio ended up applying nothing: it reads data.seo.*, which every
+	// fallback provided and the provider's answer did not — so a working model
+	// looked like a button that did nothing.
+	return http.StatusOK, okBody(gin.H{"seo": gin.H{
 		"metaTitle":       orDefault(str(parsed["metaTitle"]), body.Title),
 		"metaDescription": str(parsed["metaDescription"]),
 		"focusKeyword":    str(parsed["focusKeyword"]),
@@ -183,22 +194,28 @@ Return ONLY valid JSON matching this schema:
 		"schemaType":      orDefault(str(parsed["schemaType"]), "Article"),
 		"schemaJsonLd":    schemaJsonLdStr,
 		"suggestions":     parsed["recommendations"],
-	}, gin.H{"source": cfg.Provider})
+	}}, gin.H{"source": cfg.Provider})
+}
+
+type generateContentBody struct {
+	Title          string `json:"title"`
+	CollectionSlug string `json:"collectionSlug"`
+	Type           string `json:"type"`
+	Tone           string `json:"tone"`
+	FocusKeyword   string `json:"focusKeyword"`
+	Category       string `json:"category"`
 }
 
 // GenerateContent mirrors POST /api/ai/generate-content.
+//
+// This is the longest request in the product — a full draft takes about half a
+// minute, and a slower model longer — so it is the one that most needs the wait
+// kept visible to whatever proxy sits in front (see writeSlowJSON).
 func (d *Deps) GenerateContent(c *gin.Context) {
 	if blocked := requireWrite(c); blocked {
 		return
 	}
-	var body struct {
-		Title          string `json:"title"`
-		CollectionSlug string `json:"collectionSlug"`
-		Type           string `json:"type"`
-		Tone           string `json:"tone"`
-		FocusKeyword   string `json:"focusKeyword"`
-		Category       string `json:"category"`
-	}
+	var body generateContentBody
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
@@ -207,6 +224,10 @@ func (d *Deps) GenerateContent(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "A content title or topic is required for AI generation.")
 		return
 	}
+	writeSlowJSON(c, func() (int, gin.H) { return d.generateContentResult(c, body) })
+}
+
+func (d *Deps) generateContentResult(c *gin.Context, body generateContentBody) (int, gin.H) {
 	cleanTitle := strings.TrimSpace(body.Title)
 
 	state := d.resolveAI(c.Request.Context())
@@ -216,9 +237,8 @@ func (d *Deps) GenerateContent(c *gin.Context) {
 		// sealed under a rotated secret, a provider this server does not know — so
 		// the answer says which, instead of leaving a local draft to be mistaken
 		// for a bad one.
-		c.JSON(http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
-			"smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy()))
-		return
+		return http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
+			"smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy())
 	}
 	cfg := state.Config
 
@@ -255,17 +275,15 @@ Return ONLY a valid JSON object matching this structure:
 		// an operator can find them after the fact, and the response, where the
 		// person who clicked Generate can act on them right away.
 		log.Printf("[ai] generate-content via %s failed: %v", cfg.Provider, err)
-		c.JSON(http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
-			"smart_fallback", reasonProviderError, cfg.Provider, err.Error()))
-		return
+		return http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
+			"smart_fallback", reasonProviderError, cfg.Provider, err.Error())
 	}
 	jsonStr = ai.CleanJSON(jsonStr)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
 		log.Printf("[ai] generate-content via %s returned invalid JSON: %v", cfg.Provider, err)
-		c.JSON(http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
-			"smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err)))
-		return
+		return http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
+			"smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err))
 	}
 
 	readTimeVal := parsed["estimatedReadTime"]
@@ -283,7 +301,7 @@ Return ONLY a valid JSON object matching this structure:
 	focusKw := str(parsed["focusKeyword"])
 	schemaLd := defaultSchemaJsonLd(metaTitle, metaDesc, focusKw)
 
-	ok(c, gin.H{
+	return http.StatusOK, okBody(gin.H{
 		"title": cleanTitle,
 		"type":  orDefault(body.Type, "all"),
 		"data": gin.H{

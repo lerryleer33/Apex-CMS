@@ -12,6 +12,10 @@
 // FAKE_AI_FAIL_WITH=<status> makes every generation request fail, so the
 // error paths (a rejected key, a bad model) can be exercised too.
 //
+// FAKE_AI_DELAY_MS=<ms> makes a successful generation take that long, which is
+// what a real provider does when it writes six hundred words. The suite uses it
+// to prove the server keeps the connection alive while it waits.
+//
 //	PORT=9500 go run ./e2e/fakeai
 //
 // Never run this in production.
@@ -26,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // answer is one canned reply. It carries a key for every AI feature in the
@@ -56,6 +61,7 @@ type server struct {
 	requests    []request
 	failWith    int
 	failMessage string
+	delay       time.Duration
 }
 
 func main() {
@@ -77,6 +83,14 @@ func main() {
 	srv.failMessage = strings.TrimSpace(os.Getenv("FAKE_AI_FAIL_MESSAGE"))
 	if srv.failMessage == "" {
 		srv.failMessage = "rejected on purpose by the stand-in provider"
+	}
+	if raw := strings.TrimSpace(os.Getenv("FAKE_AI_DELAY_MS")); raw != "" {
+		ms, err := strconv.Atoi(raw)
+		if err != nil || ms < 0 {
+			log.Fatalf("FAKE_AI_DELAY_MS must be milliseconds, got %q", raw)
+		}
+		srv.delay = time.Duration(ms) * time.Millisecond
+		log.Printf("a generation takes %s", srv.delay)
 	}
 	addr := "127.0.0.1:" + port
 	log.Printf("fake ai provider listening on http://%s", addr)
@@ -116,6 +130,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, s.failWith, map[string]any{"error": map[string]any{"message": s.failMessage}})
 			return
 		}
+		s.pause()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"model": "standin/alpha",
 			"choices": []map[string]any{
@@ -129,6 +144,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, s.failWith, map[string]any{"error": map[string]any{"message": s.failMessage}})
 			return
 		}
+		s.pause()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"candidates": []map[string]any{
 				{"content": map[string]any{"parts": []map[string]any{{"text": answer}}}},
@@ -137,6 +153,13 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	default:
 		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+	}
+}
+
+// pause stands in for the time a provider spends writing an answer.
+func (s *server) pause() {
+	if s.delay > 0 {
+		time.Sleep(s.delay)
 	}
 }
 

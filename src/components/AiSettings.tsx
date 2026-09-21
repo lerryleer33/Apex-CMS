@@ -12,6 +12,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { readJsonResponse, readFailure } from '../utils/apiResponse';
 
 /** One selectable provider, as described by the server. */
 interface ProviderOption {
@@ -123,7 +124,7 @@ export const AiSettings: React.FC = () => {
     setError(null);
     try {
       const res = await authFetch('/api/settings/ai');
-      const body = await res.json();
+      const body = await readJsonResponse<any>(res);
       if (!res.ok || !body.success) {
         setError(body?.error || `Tidak bisa memuat pengaturan AI (HTTP ${res.status}).`);
         setState(null);
@@ -151,7 +152,9 @@ export const AiSettings: React.FC = () => {
       // would freeze today's default into the database.
       setBase(payload.stored?.base || '');
     } catch (e) {
-      setError('Tidak bisa menghubungi server.');
+      // The reader names why the call failed — an edge timeout, a gateway, a
+      // reply that was HTML — instead of collapsing every case into "no server".
+      setError(`Tidak bisa memuat pengaturan AI. ${readFailure(e)}`);
       console.warn(e);
     } finally {
       setLoading(false);
@@ -179,14 +182,14 @@ export const AiSettings: React.FC = () => {
     setModels(null);
     try {
       const res = await authFetch(`/api/settings/ai/models?provider=${encodeURIComponent(provider)}`);
-      const body = await res.json();
+      const body = await readJsonResponse<any>(res);
       if (res.ok && body.success) {
         setModels(body.data as ModelsPayload);
       } else {
         setNotice(body?.error || 'Tidak bisa memuat daftar model; saran bawaan tetap dipakai.');
       }
-    } catch {
-      setNotice('Tidak bisa memuat daftar model; saran bawaan tetap dipakai.');
+    } catch (e) {
+      setNotice(`Tidak bisa memuat daftar model; saran bawaan tetap dipakai. ${readFailure(e)}`);
     } finally {
       setLoadingModels(false);
     }
@@ -203,7 +206,7 @@ export const AiSettings: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider, model, apiKey, baseUrl: base })
       });
-      const body = await res.json();
+      const body = await readJsonResponse<any>(res);
       if (!res.ok || !body.success) {
         setError(body?.error || 'Penyimpanan gagal.');
         return;
@@ -211,8 +214,8 @@ export const AiSettings: React.FC = () => {
       setApiKey('');
       setNotice(body?.message || 'Konfigurasi disimpan.');
       await load();
-    } catch {
-      setError('Tidak bisa menghubungi server.');
+    } catch (e) {
+      setError(`Penyimpanan gagal. ${readFailure(e)}`);
     } finally {
       setSaving(false);
     }
@@ -230,15 +233,17 @@ export const AiSettings: React.FC = () => {
         // Sending the draft lets an operator check a key before storing it.
         body: JSON.stringify({ provider, model, apiKey, baseUrl: base })
       });
-      const body = await res.json();
+      const body = await readJsonResponse<any>(res);
       if (!res.ok || !body.success) {
         setError(body?.error || 'Uji koneksi gagal.');
         return;
       }
       setTestResult(body.data as TestResult);
       setNotice(body?.message || null);
-    } catch {
-      setError('Tidak bisa menghubungi server.');
+    } catch (e) {
+      // A connection test is where an operator learns what their key does, so
+      // the reason has to survive: "no server" would hide a 401 or a timeout.
+      setError(`Uji koneksi gagal. ${readFailure(e)}`);
     } finally {
       setTesting(false);
     }
@@ -251,7 +256,7 @@ export const AiSettings: React.FC = () => {
     setTestResult(null);
     try {
       const res = await authFetch('/api/settings/ai', { method: 'DELETE' });
-      const body = await res.json();
+      const body = await readJsonResponse<any>(res);
       if (!res.ok || !body.success) {
         setError(body?.error || 'Penghapusan gagal.');
         return;
@@ -259,8 +264,8 @@ export const AiSettings: React.FC = () => {
       setApiKey('');
       setNotice(body?.message || 'Konfigurasi tersimpan dihapus.');
       await load();
-    } catch {
-      setError('Tidak bisa menghubungi server.');
+    } catch (e) {
+      setError(`Penghapusan gagal. ${readFailure(e)}`);
     } finally {
       setRemoving(false);
     }

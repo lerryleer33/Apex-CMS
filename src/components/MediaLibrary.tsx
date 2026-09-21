@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { MediaAsset, MediaFormat } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { readJsonResponse, readFailure } from '../utils/apiResponse';
 
 interface MediaLibraryProps {
     onSelectAsset?: (asset: MediaAsset) => void;
@@ -96,7 +97,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
         try {
             setLoading(true);
             const res = await authFetch('/api/media');
-            const json = await res.json();
+            const json = await readJsonResponse<any>(res);
             if (json.success && Array.isArray(json.data)) {
                 setAssets(json.data);
             }
@@ -214,7 +215,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                     tags: editTags
                 })
             });
-            const data = await res.json();
+            const data = await readJsonResponse<any>(res);
             if (data.success && data.data) {
                 setAssets((prev) => prev.map((a) => (a.id === activeAsset.id ? data.data : a)));
                 setActiveAsset(data.data);
@@ -237,7 +238,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
 
         try {
             const res = await authFetch(`/api/media/${id}`, { method: 'DELETE' });
-            const data = await res.json();
+            const data = await readJsonResponse<any>(res);
             if (data.success) {
                 setAssets((prev) => prev.filter((a) => a.id !== id));
                 if (activeAsset?.id === id) setActiveAsset(null);
@@ -271,19 +272,27 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                 })
             });
 
-            const json = await res.json();
+            const json = await readJsonResponse<any>(res);
+            // Every AI endpoint answers in the standard envelope, so the fields
+            // live under `data`. Reading them off the top level left the button
+            // looking successful while filling in nothing.
+            const generated = json.data || {};
             if (json.success) {
-                if (json.altText) setEditAltText(json.altText);
-                if (json.caption && !editCaption) setEditCaption(json.caption);
-                if (Array.isArray(json.suggestedTags) && json.suggestedTags.length > 0) {
-                    const combined = Array.from(new Set([...editTags, ...json.suggestedTags]));
+                if (generated.altText) setEditAltText(generated.altText);
+                if (generated.caption && !editCaption) setEditCaption(generated.caption);
+                if (Array.isArray(generated.suggestedTags) && generated.suggestedTags.length > 0) {
+                    const combined = Array.from(new Set([...editTags, ...generated.suggestedTags]));
                     setEditTags(combined);
                 }
-                setAiNotice(json.seoAdvice || 'SEO Alt-Text optimized for Google Search & Screen Readers.');
-                showToast('Gemini AI generated SEO Alt-Text & tags!');
+                setAiNotice(generated.seoAdvice || 'SEO Alt-Text optimized for Google Search & Screen Readers.');
+                showToast('AI generated SEO Alt-Text & tags!');
+            } else {
+                setAiNotice(json.error || 'AI alt-text gagal dibuat.');
             }
         } catch (err) {
+            // A silent failure here looks like a button that does nothing.
             console.error('AI Alt-text generation failed:', err);
+            setAiNotice(readFailure(err));
         } finally {
             setGeneratingAiAlt(false);
         }
@@ -336,7 +345,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                 })
             });
 
-            const json = await res.json();
+            const json = await readJsonResponse<any>(res);
             if (json.success && json.data) {
                 setAssets((prev) => prev.map((a) => (a.id === asset.id ? json.data : a)));
                 if (activeAsset?.id === asset.id) {
@@ -482,7 +491,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                     tags: ['preset', preset.folder]
                 })
             });
-            const json = await res.json();
+            const json = await readJsonResponse<any>(res);
             if (json.success && json.data) {
                 setAssets((prev) => [json.data, ...prev]);
                 setShowUploadModal(false);
@@ -524,7 +533,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                     tags: ['imported', importFolder]
                 })
             });
-            const json = await res.json();
+            const json = await readJsonResponse<any>(res);
             if (json.success && json.data) {
                 setAssets((prev) => [json.data, ...prev]);
                 setShowUploadModal(false);
