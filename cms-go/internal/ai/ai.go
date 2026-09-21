@@ -186,10 +186,13 @@ func Providers() []Provider {
 				"or the per-workspace hostname Model Studio now issues.",
 			CuratedModels: []string{
 				DefaultQwenModel,
-				"qwen3.8-max",
-				"qwen3.7-plus",
 				"qwen3.8-flash",
+				"qwen3.8-max-0902",
+				"qwen3.8-27b",
+				"qwen3.7-flash",
+				"deepseek-v4.1-flash",
 				"qwen-turbo",
+				"qwen-max",
 				"qwen-long",
 			},
 		},
@@ -329,13 +332,18 @@ func envBase(provider string) string {
 // is load-bearing rather than cosmetic — a key only authenticates against the
 // region that issued it, and the wrong endpoint answers 401.
 func ResolvedBase(cfg Config, p Provider) string {
-	if base := strings.TrimSpace(cfg.Base); base != "" {
-		return base
+	var base string
+	if b := strings.TrimSpace(cfg.Base); b != "" {
+		base = b
+	} else if b := envBase(p.ID); b != "" {
+		base = b
+	} else {
+		base = p.DefaultBase
 	}
-	if base := envBase(p.ID); base != "" {
-		return base
+	if p.ID == ProviderQwen && strings.HasSuffix(strings.TrimRight(base, "/"), "/api/v1") {
+		base = strings.TrimSuffix(strings.TrimRight(base, "/"), "/api/v1") + "/compatible-mode/v1"
 	}
-	return p.DefaultBase
+	return base
 }
 
 // ValidateBase checks an operator-supplied endpoint before it is stored. The
