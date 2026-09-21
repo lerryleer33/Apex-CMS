@@ -304,6 +304,19 @@ func main() {
 	}
 	if _, err := os.Stat(filepath.Join(dist, "index.html")); err == nil {
 		r.Static("/assets", filepath.Join(dist, "assets"))
+		// Everything else in dist/ is reachable at the site root, the way Vite
+		// serves public/ in dev. Without this a file dropped into public/ (the
+		// favicon, robots.txt, a web manifest) 404s in production, because the
+		// fallback below treats any path containing a dot as a missing asset.
+		// index.html stays out: the fallback owns the shell.
+		if entries, err := os.ReadDir(dist); err == nil {
+			for _, e := range entries {
+				if e.IsDir() || e.Name() == "index.html" {
+					continue
+				}
+				r.StaticFile("/"+e.Name(), filepath.Join(dist, e.Name()))
+			}
+		}
 		r.NoRoute(func(c *gin.Context) {
 			// API 404s stay JSON; everything else falls back to the SPA.
 			if strings.HasPrefix(c.Request.URL.Path, "/api/") {

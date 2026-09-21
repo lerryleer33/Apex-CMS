@@ -339,7 +339,7 @@ curl -s https://cms.bulktube.pro/api/mcp \
 
 | Gejala | Penyebab & solusi |
 |---|---|
-| Container restart terus-menerus | Log akan menunjukkan `postgres: …` — cek `DATABASE_URL` (host harus nama service DB, mis. `cms-db`, bukan `localhost`) atau tambahkan `depends_on`/healthcheck DB |
+| Container restart terus-menerus | Log akan menunjukkan `postgres: …`. Kalau `DATABASE_URL` diisi, **host-nya harus nama service DB di stack ini, yaitu `db`** (bukan `localhost`, bukan nama container di stack lain). Cara paling aman: **hapus** variabelnya dan pakai default compose |
 | Situs blank / 404 di `/` | Tahap build `web` gagal atau `dist/` kosong; cek log build tahap `node` |
 | Semua route dalam 404 JSON | `dist/index.html` tidak ditemukan saat runtime — pastikan image memuat `/app/dist` (Dockerfile sudah begitu) |
 | `password authentication failed for user "cms"` | Password di `DATABASE_URL` tidak sama dengan yang di-set di service Postgres |
@@ -350,7 +350,7 @@ curl -s https://cms.bulktube.pro/api/mcp \
 | Log memuat `startup: N problems` | Konfigurasi lolos pemeriksaan, tapi ada yang tidak bisa dijangkau: DB, bucket, atau keduanya (disebut bersamaan dalam satu boot) |
 | Log memuat `[warning]` saja, server tetap jalan | Sengaja: rotasi `JWT_SECRET` atau kredensial yang masih nilai contoh tidak boleh mematikan layanan. Lihat `/api/health` untuk keadaan yang sama dari luar |
 | Log memuat `[warning] admin: ADMIN_EMAIL is still the documented placeholder …` | `ADMIN_EMAIL`/`ADMIN_PASSWORD` masih berisi nilai contoh, jadi **tidak ada** akun Admin yang dibuat — itu pengaman, bukan kegagalan. Isi nilai sungguhan, atau daftar lewat UI: akun pertama di database kosong otomatis jadi Admin |
-| `hostname resolving error: lookup THE_DB_HOST … server misbehaving` | `DATABASE_URL` masih berisi placeholder dari contoh env. **Hapus** variabel itu di Dokploy (pakai default compose yang menunjuk service `db`), atau isi DSN sungguhan, lalu deploy ulang. Aplikasi versi baru menolaknya saat boot dengan pesan yang menyebut perbaikannya, bukan error DNS dari dalam driver |
+| `hostname resolving error: lookup X … server misbehaving` | Host di `DATABASE_URL` tidak ada di jaringan Compose ini. Dua sebab yang paling sering: (a) `X` masih placeholder dari contoh env (`THE_DB_HOST`); (b) `X` adalah **nama user atau nama database**, bukan nama service — perhatikan bahwa `postgres://cms:pw@cms:5432/cms` punya `cms` di tiga tempat, dan satu-satunya yang harus nama service adalah yang **setelah `@`**: `db`. Solusinya sama untuk keduanya: **hapus `DATABASE_URL`** di Dokploy (default compose sudah menunjuk `db:5432`), lalu deploy ulang. Docker DNS (`127.0.0.11`) hanya mengenal nama di jaringan stack ini, jadi Postgres di stack/host lain tidak akan pernah bisa dipanggil dari sini |
 | `JWT_SECRET` masih bernilai contoh (`hasil_openssl_rand_hex_32`) | Dikenali sebagai placeholder dan **diabaikan**, jadi sesi ditandatangani dengan secret dev yang dipublikasikan di repo ini. Ganti dengan `openssl rand -hex 32` lalu deploy ulang; ingat key AI yang tersimpan ikut tidak terbaca karena disegel dengan turunan `JWT_SECRET` |
 | `capabilities.jwtSecret` bernilai `development` | Sesi ditandatangani dengan secret yang dipublikasikan di repo ini — siapa pun yang membaca sumber bisa membuat token Admin. Set `JWT_SECRET` (`openssl rand -hex 32`) lalu deploy ulang |
 | Webhook ke layanan luar gagal TLS | Seharusnya tidak terjadi: `ca-certificates` sudah ada di image. Kalau tetap gagal, cek egress jaringan server |

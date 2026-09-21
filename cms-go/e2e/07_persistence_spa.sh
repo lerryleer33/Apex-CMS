@@ -26,6 +26,28 @@ else
   else
     fail "JS bundle loads (200)" "no assets/*.js reference found in index.html"
   fi
+
+  # Real files at the site root. Only /assets is served statically and the
+  # fallback answers any dotted path with a JSON 404, so a file dropped into
+  # public/ must be registered explicitly — that is how the favicon silently
+  # stopped loading in production once.
+  check_static() { # <path> <content-type fragment>
+    local code type
+    code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/$1")
+    type=$(curl -s -o /dev/null -w '%{content_type}' "$BASE_URL/$1")
+    assert_eq "$1 is served (200)" "$code" "200"
+    assert_contains "$1 content-type" "$type" "$2"
+  }
+  assert_contains "index.html links the icon" "$INDEX" 'rel="icon"'
+  check_static favicon.svg image/svg+xml
+  check_static favicon.ico image/vnd.microsoft.icon
+  check_static favicon-32.png image/png
+  check_static apple-touch-icon.png image/png
+  assert_contains "favicon.svg carries the dark-chrome variant" \
+    "$(curl -s "$BASE_URL/favicon.svg")" "prefers-color-scheme"
+  # A root file we do not ship must not be answered with the SPA shell.
+  body=$(curl -s "$BASE_URL/not-a-real-file.png")
+  assert_json "unknown root file stays a JSON 404" "$body" '.success' "false"
 fi
 
 section "Persistence across restart (PostgreSQL)"
