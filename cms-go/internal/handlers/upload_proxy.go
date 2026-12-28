@@ -38,6 +38,7 @@ func UploadProxy(store storage.Store) gin.HandlerFunc {
 			contentType = "application/octet-stream"
 		}
 		// Object keys embed a unique id, so the bytes behind a key never change.
+		UploadSecurityHeaders(c)
 		c.Header("Cache-Control", "public, max-age=31536000, immutable")
 		c.Header("Content-Type", contentType)
 		if obj.Size > 0 {

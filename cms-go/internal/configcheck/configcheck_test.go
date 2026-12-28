@@ -10,7 +10,7 @@ import (
 var envVars = []string{
 	"DATABASE_URL", "PGHOST",
 	"STORAGE_DRIVER", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_PUBLIC_BASE_URL",
-	"RESEND_API_KEY", "MAIL_FROM",
+	"RESEND_API_KEY", "MAIL_FROM", "APP_URL",
 	"JWT_SECRET", "ALLOW_DEV_JWT_SECRET",
 	"ADMIN_EMAIL", "ADMIN_PASSWORD",
 	"AI_PROVIDER", "GEMINI_API_KEY", "OPENROUTER_API_KEY",
@@ -123,6 +123,12 @@ func TestEnvSeparatesFatalFromWarning(t *testing.T) {
 			severity: SeverityFatal,
 		},
 		{
+			name:     "email without APP_URL stops boot",
+			set:      map[string]string{"RESEND_API_KEY": "re_real_key", "JWT_SECRET": "a-real-signing-secret-value"},
+			area:     "mail",
+			severity: SeverityFatal,
+		},
+		{
 			name:     "the dev secret only warns when explicitly allowed",
 			set:      map[string]string{"ALLOW_DEV_JWT_SECRET": "1"},
 			area:     "auth",
@@ -172,6 +178,7 @@ func TestEnvOnAWorkingDeploymentIsSilent(t *testing.T) {
 	t.Setenv("S3_PUBLIC_BASE_URL", "https://cdn.bulktube.pro")
 	t.Setenv("RESEND_API_KEY", "re_9cQ2mVxT4pLdR7sK1wZb")
 	t.Setenv("MAIL_FROM", "Studio <link@boedifiqih.tech>")
+	t.Setenv("APP_URL", "https://cms.example.com")
 	t.Setenv("JWT_SECRET", "9f2c1b7a4e6d8c0f3a5b7d9e1c2f4a6b8d0e2c4f6a8b0d2e4f6a8b0c2d4e6f8a")
 	t.Setenv("ADMIN_EMAIL", "owner@cms-studio.io")
 	t.Setenv("ADMIN_PASSWORD", "a-real-strong-password")

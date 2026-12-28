@@ -203,6 +203,14 @@ PWCHG=$(curl -s -X PUT "$BASE/auth/password" \
   -H "Authorization: Bearer $EDITOR_TOKEN" -H 'Content-Type: application/json' \
   -d '{"currentPassword":"sup3rsecret!","newPassword":"r0tated-secret!"}')
 assert_json "password change works"        "$PWCHG" '.success' "true"
+# The change revokes every session issued before it, including the token
+# that made the change; the response carries a fresh one for this device.
+OLDME=$(curl -s "$BASE/auth/me" -H "Authorization: Bearer $EDITOR_TOKEN")
+assert_json "old token revoked after password change" "$OLDME" '.code' "session_revoked"
+FRESH_TOKEN=$(echo "$PWCHG" | jq -r '.data.token // empty')
+assert_ne "password change returns fresh token" "$FRESH_TOKEN" ""
+FRESHME=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/me" -H "Authorization: Bearer $FRESH_TOKEN")
+assert_eq "fresh token works" "$FRESHME" "200"
 RELOGIN2=$(curl -s -X POST "$BASE/auth/login" \
   -H 'Content-Type: application/json' \
   -d "{\"email\":\"$NEW_EMAIL\",\"password\":\"r0tated-secret!\"}")

@@ -65,4 +65,21 @@ assert_json "delete uploaded asset" "$DEL_BODY" '.success' "true"
 GONE_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$BASE_URL$UPLOAD_URL")
 assert_eq "file removed from disk after delete" "$GONE_CODE" "404"
 
+# 9. Scripted SVG is rejected; a plain SVG is served inert.
+TMP_SVG="$(mktemp /tmp/cms-upload-XXXXXX.svg)"
+printf '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect width="1" height="1"/></svg>' > "$TMP_SVG"
+SVG_RESP=$(curl -s -X POST "$BASE/media/upload" -H "$AUTH" -F "file=@$TMP_SVG;type=image/svg+xml")
+assert_json "scripted SVG rejected" "$SVG_RESP" '.success' "false"
+printf '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>' > "$TMP_SVG"
+SVG_RESP=$(curl -s -X POST "$BASE/media/upload" -H "$AUTH" -F "file=@$TMP_SVG;type=image/svg+xml")
+assert_json "plain SVG accepted" "$SVG_RESP" '.success' "true"
+SVG_URL=$(echo "$SVG_RESP" | jq -r '.data.url')
+SVG_HEADERS=$(curl -s -D - -o /dev/null "$BASE_URL$SVG_URL")
+assert_contains "uploads served with CSP sandbox" "$SVG_HEADERS" "[Cc]ontent-[Ss]ecurity-[Pp]olicy: sandbox"
+assert_contains "uploads served nosniff" "$SVG_HEADERS" "[Xx]-[Cc]ontent-[Tt]ype-[Oo]ptions: nosniff"
+# No directory listing of every tenant's files.
+LIST_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$BASE_URL/uploads/")
+assert_eq "uploads directory is not listed" "$LIST_CODE" "404"
+rm -f "$TMP_SVG"
+
 summary

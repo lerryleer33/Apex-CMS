@@ -102,6 +102,16 @@ func Env() []Problem {
 		problems = append(problems, Fatal("mail", err.Error(),
 			"MAIL_FROM takes the form: Studio <address@your-domain>"))
 	}
+	// Emailed links must not be built from the request Host header: an
+	// attacker can request a reset for a victim with Host: evil.example
+	// and the victim's inbox receives a genuine token on the attacker's
+	// domain. With mail configured, APP_URL is therefore required.
+	if strings.TrimSpace(os.Getenv("RESEND_API_KEY")) != "" && !placeholder.Is(strings.TrimSpace(os.Getenv("RESEND_API_KEY"))) &&
+		strings.TrimSpace(os.Getenv("APP_URL")) == "" {
+		problems = append(problems, Fatal("mail",
+			"APP_URL is not set, but email is configured — password-reset and verification links would be built from the request Host header, which an attacker controls.",
+			"set APP_URL to this deployment's public origin, e.g. APP_URL=https://cms.example.com"))
+	}
 	if v := strings.TrimSpace(os.Getenv("RESEND_API_KEY")); v != "" && placeholder.Is(v) {
 		problems = append(problems, Warn("mail",
 			fmt.Sprintf("RESEND_API_KEY is still the documented placeholder %q. The provider will reject every message, so a password reset looks like a Resend outage rather than a missing key.", v),

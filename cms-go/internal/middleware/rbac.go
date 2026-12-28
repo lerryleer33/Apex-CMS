@@ -4,6 +4,8 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -87,7 +89,33 @@ type UserContext struct {
 //
 // DEV_HEADER_AUTH=1 (and no JWT_SECRET) still honours the x-user-role header for
 // requests that present no token, matching the legacy e2e setup.
-func AuthRequired() gin.HandlerFunc {
+// SessionUser is the live account state behind a session token.
+type SessionUser struct {
+	ID             string
+	Name           string
+	Email          string
+	Role           string
+	WorkspaceID    string
+	SessionVersion int
+}
+
+// SessionLookup loads the account a token claims to be. It returns
+// ErrSessionUserGone when the account no longer exists.
+type SessionLookup func(ctx context.Context, userID string) (*SessionUser, error)
+
+// ErrSessionUserGone marks a token whose account was deleted.
+var ErrSessionUserGone = errors.New("session user no longer exists")
+
+// AuthRequired resolves the caller identity from the Bearer <redacted> and stores
+// it in the request context.
+//
+// When a SessionLookup is supplied, the token is checked against the live
+// account on every request: a deleted account, or a session generation
+// bumped by a password/role change, revokes the token immediately instead
+// of at its 24h expiry, and role/workspace come from the database rather
+// than from claims minted hours ago. A nil lookup (unit tests) trusts the
+// claims alone.
+func AuthRequired(lookup SessionLookup) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// APIKeyAuth runs first and may already have established who the
 		// caller is. A key is not a JWT, so falling through to the token
@@ -110,6 +138,29 @@ func AuthRequired() gin.HandlerFunc {
 			if err != nil {
 				abortUnauthorized(c, err)
 				return
+			}
+			if lookup != nil {
+				live, lerr := lookup(c.Request.Context(), claims.UserID)
+				if errors.Is(lerr, ErrSessionUserGone) || (lerr == nil && live.SessionVersion != claims.SessionVersion) {
+					c.Header("WWW-Authenticate", `Bearer <redacted>"session_revoked"`)
+					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+						"success": false,
+						"error":   "This session has been revoked. Sign in again with POST /api/auth/login.",
+						"code":    "session_revoked",
+					})
+					return
+				}
+				if lerr != nil {
+					c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
+						"success": false,
+						"error":   "Session check unavailable. Try again shortly.",
+						"code":    "session_check_unavailable",
+					})
+					return
+				}
+				// The database is the identity; claims are a snapshot.
+				claims.Name, claims.Email = live.Name, live.Email
+				claims.Role, claims.WorkspaceID = live.Role, live.WorkspaceID
 			}
 			c.Set("claims", claims)
 			c.Set("user", UserContext{

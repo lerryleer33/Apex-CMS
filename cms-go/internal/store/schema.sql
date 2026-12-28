@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS users (
                   CHECK (role IN ('Admin', 'Editor', 'Viewer')),
     avatar        TEXT NOT NULL DEFAULT '',
     title         TEXT NOT NULL DEFAULT '',
+    session_version INT NOT NULL DEFAULT 1,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -210,6 +211,7 @@ ALTER TABLE ai_settings ADD COLUMN IF NOT EXISTS base_url TEXT NOT NULL DEFAULT 
 -- ---------- Multi-tenant workspaces & verifikasi email ----------
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INT NOT NULL DEFAULT 1;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT true;
 
 CREATE TABLE IF NOT EXISTS email_verifications (

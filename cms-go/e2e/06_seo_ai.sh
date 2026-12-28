@@ -25,6 +25,22 @@ else
 fi
 assert_contains "sitemap includes homepage"    "$SITEMAP" "<loc>$BASE_URL/</loc>"
 
+# Tenant sitemap: a named workspace is served, an unknown one is 404.
+assert_status "unknown workspace sitemap 404" "/seo/sitemap.xml?workspace=ws_nope" 404
+assert_status "default workspace sitemap ok"  "/seo/sitemap.xml?workspace=default" 200
+ROBOTS=$(http GET "/seo/robots.txt?workspace=default")
+assert_contains "robots points at sitemap" "$ROBOTS" "Sitemap:"
+
+# A canonical URL cannot inject sitemap entries.
+ROLE=Editor http POST "/content/$SLUG" '{"data":{"title":"Inject Post"},"status":"published","seo":{"canonicalUrl":"https://example.com/x</loc></url><url><loc>https://evil.example/"}}' > /dev/null
+SITEMAP2=$(http GET /seo/sitemap.xml)
+if echo "$SITEMAP2" | grep -q '<loc>https://evil.example/</loc>'; then
+  fail "canonical cannot inject sitemap entries" "injected loc present"
+else
+  pass "canonical cannot inject sitemap entries"
+fi
+assert_contains "injected markup is escaped" "$SITEMAP2" '&lt;/loc&gt;'
+
 section "SEO: robots.txt"
 
 ROBOTS=$(http GET /seo/robots.txt)

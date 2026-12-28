@@ -116,4 +116,37 @@ ROLE=Viewer assert_status "viewer cannot delete" "/content/$SLUG/$ID1" 403 DELET
 
 # cleanup
 ROLE=Admin http DELETE "/collections/$SLUG" > /dev/null
+
+section "Content: schema validation + slug rename + pagination cap"
+VSLUG="e2e-valid-$(uid)"
+ROLE=Admin http POST /collections "{\"name\":\"E2E Valid\",\"slug\":\"$VSLUG\",\"fields\":[{\"id\":\"f1\",\"name\":\"Title\",\"key\":\"title\",\"type\":\"text\",\"required\":true},{\"id\":\"f2\",\"name\":\"Price\",\"key\":\"price\",\"type\":\"number\"},{\"id\":\"f3\",\"name\":\"Category\",\"key\":\"category\",\"type\":\"select\",\"options\":[\"News\",\"Guides\"]}]}" > /dev/null
+body=$(ROLE=Editor http POST "/content/$VSLUG" '{"data":{"title":"Bad Price","price":"ten"},"status":"draft"}')
+assert_json "wrong-typed field rejected" "$body" '.success' "false"
+body=$(ROLE=Editor http POST "/content/$VSLUG" '{"data":{"title":"Bad Cat","category":"Opinion"},"status":"draft"}')
+assert_json "select outside options rejected" "$body" '.success' "false"
+body=$(ROLE=Editor http POST "/content/$VSLUG" '{"data":{"price":10},"status":"published"}')
+assert_json "publish without required rejected" "$body" '.success' "false"
+body=$(ROLE=Editor http POST "/content/$VSLUG" '{"data":{"price":10},"status":"draft"}')
+assert_json "incomplete draft allowed" "$body" '.success' "true"
+body=$(ROLE=Editor http POST "/content/$VSLUG" '{"data":{"title":"Good","price":10,"category":"News"},"status":"published"}')
+assert_json "valid item publishes" "$body" '.success' "true"
+GOOD_ID=$(echo "$body" | jq -r '.data.id')
+body=$(ROLE=Editor http POST "/content/$VSLUG" '{"data":{"title":"Bad Status"},"status":"live"}')
+assert_json "invalid status rejected" "$body" '.success' "false"
+
+# Renaming the collection slug moves its content with it.
+COL_ID=$(http GET /collections | jq -r ".data[] | select(.slug==\"$VSLUG\") | .id")
+NEWSLUG="$VSLUG-renamed"
+body=$(ROLE=Admin http PUT "/collections/$COL_ID" "{\"slug\":\"$NEWSLUG\"}")
+assert_json "collection renamed" "$body" '.data.slug' "$NEWSLUG"
+body=$(http GET "/content/$NEWSLUG/$GOOD_ID")
+assert_json "content followed the rename" "$body" '.data.data.title' "Good"
+body=$(http GET "/content/$VSLUG")
+assert_json "old slug is empty" "$body" '.meta.total' "0"
+
+# limit is clamped, page is clamped.
+body=$(http GET "/content/$NEWSLUG?limit=100000&page=-3")
+assert_json "limit clamped to 200" "$body" '.meta.limit' "200"
+assert_json "page clamped to 1" "$body" '.meta.page' "1"
+
 summary

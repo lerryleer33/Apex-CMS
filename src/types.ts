@@ -162,6 +162,7 @@ export interface UserProfile {
   avatar: string;
   title: string;
   bio?: string;
+  workspaceId?: string;
 }
 
 export interface RolePermissions {

@@ -52,10 +52,18 @@ ROLE=Viewer assert_status "viewer cannot update media" "/media/$MEDIA_ID" 403 PU
 
 section "Media: WebP conversion"
 
+# Conversion without a converted file is refused, not simulated.
 body=$(ROLE=Editor http POST "/media/$MEDIA_ID/convert-webp" '{"webpSize":60000}')
+assert_json "webp without file refused"        "$body" '.success' "false"
+body=$(ROLE=Editor http POST "/media/$MEDIA_ID/convert-webp" '{"webpUrl":"/uploads/2026/01/converted.webp","webpSize":60000}')
 assert_json "webp conversion success"          "$body" '.success' "true"
 assert_contains "webp savings reported"        "$body" "Saved"
 assert_json "asset marked converted"           "$body" '.data.isWebpConverted' "true"
+
+# Registering an external asset cannot claim a local file (deleting the
+# row would delete the file, possibly another tenant's).
+body=$(ROLE=Editor http POST /media '{"filename":"claim.png","url":"/uploads/2026/01/someone-elses.png"}')
+assert_json "claiming local file refused"      "$body" '.success' "false"
 
 # converting again reports already-webp
 body=$(ROLE=Editor http POST "/media/$MEDIA_ID/convert-webp" '{}')

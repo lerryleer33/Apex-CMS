@@ -131,6 +131,22 @@ func main() {
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
+	// Forwarded headers are only believable from a proxy the operator
+	// names. Gin trusts every proxy by default, which makes ClientIP (and
+	// therefore auth throttling) spoofable with one header. Behind
+	// Dokploy/Traefik set TRUSTED_PROXIES to the proxy address or CIDR.
+	if v := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); v != "" {
+		proxies := strings.Split(v, ",")
+		for i := range proxies {
+			proxies[i] = strings.TrimSpace(proxies[i])
+		}
+		if err := r.SetTrustedProxies(proxies); err != nil {
+			fmt.Fprintf(os.Stderr, "[Modern Headless CMS] TRUSTED_PROXIES %q is not usable (%v); forwarded headers stay untrusted\n", v, err)
+			_ = r.SetTrustedProxies(nil)
+		}
+	} else {
+		_ = r.SetTrustedProxies(nil)
+	}
 	r.Use(gin.Logger(), gin.Recovery())
 
 	// CORS for headless consumer frontends.
@@ -156,10 +172,15 @@ func main() {
 	} else if local, isLocal := mediaStore.(*storage.LocalStore); isLocal {
 		// Serve exactly the directory uploads are written to: honouring
 		// UPLOAD_DIR in one place and hardcoding it in the other would make
-		// media 404 whenever the two disagreed.
-		r.Static("/uploads", local.Dir)
+		// media 404 whenever the two disagreed. File-by-file, never a
+		// directory listing.
+		serve := handlers.ServeUploads(local.Dir)
+		r.GET("/uploads/*key", serve)
+		r.HEAD("/uploads/*key", serve)
 	} else {
-		r.Static("/uploads", "uploads")
+		serve := handlers.ServeUploads("uploads")
+		r.GET("/uploads/*key", serve)
+		r.HEAD("/uploads/*key", serve)
 	}
 
 	// Authenticate every request: an API key authenticates as a named,
@@ -169,7 +190,19 @@ func main() {
 	// auth runs first. Dev-only header trust can be re-enabled for e2e suites
 	// with DEV_HEADER_AUTH=1 (ignored as soon as JWT_SECRET is set).
 	r.Use(middleware.APIKeyAuth(deps.Limiter))
-	r.Use(middleware.AuthRequired())
+	r.Use(middleware.AuthRequired(func(ctx context.Context, userID string) (*middleware.SessionUser, error) {
+		u, err := queries.GetUserByID(ctx, userID)
+		if err != nil {
+			// pgx no-rows and friends all mean the same thing here: the
+			// account behind this token is not there anymore. A database
+			// outage also lands here, but then every other query fails too.
+			return nil, middleware.ErrSessionUserGone
+		}
+		return &middleware.SessionUser{
+			ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role,
+			WorkspaceID: u.WorkspaceID, SessionVersion: u.SessionVersion,
+		}, nil
+	}))
 
 	// System & auth.
 	api := r.Group("/api")
@@ -177,14 +210,14 @@ func main() {
 		api.GET("/health", deps.Health)
 		authGroup := api.Group("/auth")
 		{
-			authGroup.POST("/register", deps.Register)
-			authGroup.POST("/verify-email", deps.VerifyEmail)
-			authGroup.POST("/resend-verification", deps.ResendVerification)
-			authGroup.POST("/login", deps.Login)
+			authGroup.POST("/register", middleware.AuthAttemptThrottle(20), deps.Register)
+			authGroup.POST("/verify-email", middleware.AuthAttemptThrottle(30), deps.VerifyEmail)
+			authGroup.POST("/resend-verification", middleware.AuthAttemptThrottle(10), deps.ResendVerification)
+			authGroup.POST("/login", middleware.LoginThrottle(), deps.Login)
 			// Password recovery (public by necessity): forgot mints a single-use
 			// link, reset spends it. Both answer without revealing accounts.
-			authGroup.POST("/forgot-password", deps.ForgotPassword)
-			authGroup.POST("/reset-password", deps.ResetPassword)
+			authGroup.POST("/forgot-password", middleware.AuthAttemptThrottle(10), deps.ForgotPassword)
+			authGroup.POST("/reset-password", middleware.AuthAttemptThrottle(30), deps.ResetPassword)
 			authGroup.GET("/me", deps.Me)
 			authGroup.PUT("/password", deps.ChangePassword)
 			authGroup.GET("/users", middleware.RequireRole(middleware.RoleAdmin), deps.ListUsers)

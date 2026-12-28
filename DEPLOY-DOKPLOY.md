@@ -116,7 +116,7 @@ Penjelasan yang paling penting:
 
 - **`DATABASE_URL`** — **kemungkinan besar Anda tidak perlu ini.** Compose sudah menunjuk ke service `db` di stack yang sama; menambahkannya hanya perlu kalau Postgres-nya di luar stack. Kalau diisi, isinya harus DSN sungguhan: nilai yang masih memuat placeholder (`THE_DB_HOST`, `THE_PASSWORD`) membuat container **menolak start** dengan pesan yang menyebut perbaikannya — itu pengaman, bukan contoh yang rusak. Setiap boot juga mencetak database mana yang dipakai dan dari sumber mana.
 - **`JWT_SECRET`** — `openssl rand -hex 32`. Nilai contoh di blok atas sudah terisi sebagai dokumentasi, dan **nilai itu dikenali sebagai placeholder**: kalau ditempel apa adanya, server memperlakukannya seperti belum diisi dan **menolak boot** (`[fatal] auth`), karena alternatifnya adalah menandatangani sesi dengan secret dev yang dipublikasikan di repo ini — siapa pun yang membaca sumber bisa memalsukan token Admin. Hanya pengembangan lokal yang boleh mengizinkannya, secara eksplisit, dengan `ALLOW_DEV_JWT_SECRET=1`; dalam mode itu `GET /api/health` melaporkannya sebagai `capabilities.jwtSecret: "development"`.
-- **`SEED_DEMO_USERS=0`** — tanpa ini, setiap boot membuat kredensial demo yang passwordnya tertulis di repo ini: `alex.rivera@cms-studio.io` / `demo1234` dengan role **Admin**. Di deployment publik itu pintu masuk terbuka.
+- **`SEED_DEMO_USERS=0`** — demo user sekarang mati secara default; hanya `SEED_DEMO_USERS=1` (pengembangan lokal) yang membuat kredensial demo yang passwordnya tertulis di repo ini: `alex.rivera@cms-studio.io` / `demo1234` dengan role **Admin**. Deployment lama yang pernah boot dengan seeding aktif harus menghapus akun demo itu manual di studio — mengubah env tidak menghapus akun yang sudah ada.
 - **`ADMIN_EMAIL` + `ADMIN_PASSWORD`** — **baris yang paling berbahaya untuk ditempel apa adanya.** Kalau keduanya terisi, boot pertama membuat akun Admin sungguhan; placeholder contoh (`you@example.com`, `ganti-dengan-yang-kuat`) **ditolak** dan dicatat di log, karena itu berarti publik bisa masuk sebagai Admin. Sengaja tidak fatal: server tetap boot, dan Anda bisa mendaftar lewat UI (akun pertama di database kosong otomatis jadi Admin). Kalau email itu sudah ada, password-nya **tidak** ditimpa.
 - **`DATABASE_URL`** menang atas `PGHOST`/`PGUSER`/dst, jadi cukup satu baris ini.
 - **`RESEND_API_KEY` + `MAIL_FROM`** — supaya tautan reset dikirim lewat email (Resend). Tanpa key-nya tautan ditulis ke log server. `MAIL_FROM` harus memakai domain yang sudah **diverifikasi di Resend**; kalau belum, kosongkan saja: Resend memakai sender uji `onboarding@resend.dev` yang hanya bisa mengirim ke alamat pemilik API key.
@@ -377,7 +377,7 @@ curl -s https://cms.bulktube.pro/api/mcp \
 
 ## Catatan keamanan produksi
 
-- `SEED_DEMO_USERS=0` dan `JWT_SECRET` wajib diisi.
+- `JWT_SECRET` wajib diisi; `SEED_DEMO_USERS` biarkan `0`/kosong di production.
 - Ganti password admin bootstrap setelah login pertama (UI: profil → ganti password, atau `PUT /api/auth/password`).
 - Postgres tidak perlu di-expose ke internet; biarkan di jaringan internal Dokploy.
 - Untuk Postgres terkelola di luar Dokploy yang mewajibkan TLS, ubah `sslmode` menjadi `require` di `DATABASE_URL`.

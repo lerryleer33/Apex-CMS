@@ -123,6 +123,20 @@ func (d *Deps) CreateMedia(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "url and filename are required")
 		return
 	}
+	// Registering an external asset must not claim a file this server
+	// stores: deleting the row deletes the file, so an editor could point
+	// a row at another tenant's /uploads/... file and delete it. Local
+	// files enter through the upload endpoint, which owns them.
+	for _, u := range []string{body.URL, body.ThumbnailURL} {
+		if strings.HasPrefix(strings.TrimSpace(u), "/uploads/") || strings.Contains(u, "/uploads/") && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			fail(c, http.StatusBadRequest, "url must be an external http(s) URL; use the upload endpoint for local files")
+			return
+		}
+	}
+	if !strings.HasPrefix(body.URL, "http://") && !strings.HasPrefix(body.URL, "https://") {
+		fail(c, http.StatusBadRequest, "url must be an external http(s) URL; use the upload endpoint for local files")
+		return
+	}
 
 	format := strings.ToLower(body.Format)
 	if format == "" {
@@ -260,14 +274,21 @@ func (d *Deps) ConvertWebP(c *gin.Context) {
 		ok(c, *a, gin.H{"message": "Asset is already in WebP format"})
 		return
 	}
-	optimized := body.WebPSize
-	if optimized <= 0 {
-		optimized = a.Size / 2
-		if optimized < 1024 {
-			optimized = 1024
-		}
+	// Conversion happens in the browser (canvas) and the result is
+	// uploaded like any other file; this endpoint only records it. It
+	// used to invent a halved size and mark the asset converted when no
+	// conversion had happened at all.
+	webpURL := strings.TrimSpace(body.WebPURL)
+	if webpURL == "" || body.WebPSize <= 0 {
+		fail(c, http.StatusBadRequest, "webpUrl and webpSize are required: convert the image and upload the WebP first, then record it here")
+		return
 	}
-	updated, err := d.Queries.UpdateMediaWebP(c.Request.Context(), id, optimized, body.WebPURL)
+	if !strings.HasSuffix(strings.ToLower(strings.Split(webpURL, "?")[0]), ".webp") {
+		fail(c, http.StatusBadRequest, "webpUrl must point to a .webp file")
+		return
+	}
+	optimized := body.WebPSize
+	updated, err := d.Queries.UpdateMediaWebP(c.Request.Context(), id, optimized, webpURL)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return

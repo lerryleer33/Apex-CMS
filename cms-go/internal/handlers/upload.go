@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
@@ -9,6 +10,7 @@ import (
 	_ "image/png"
 	"io"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -105,11 +107,38 @@ func (d *Deps) UploadMedia(c *gin.Context) {
 	n, _ := io.ReadFull(file, head)
 	sniffed := http.DetectContentType(head)
 	if n > 0 {
-		if !allowedUploadMIME[sniffed] && sniffed != "text/xml; charset=utf-8" {
+		// An SVG without an XML declaration sniffs as text/plain; the
+		// <svg root element is what makes it an image, and the active-
+		// content check below reads the whole file before it is stored.
+		isSVG := ext == ".svg" && bytes.Contains(bytes.ToLower(head[:n]), []byte("<svg"))
+		if !allowedUploadMIME[sniffed] && sniffed != "text/xml; charset=utf-8" && !isSVG {
 			fail(c, http.StatusUnsupportedMediaType, "File content ("+sniffed+") does not match an allowed asset type")
 			return
 		}
 		// SVG sniffed as text/xml is acceptable (it is XML).
+	}
+	// SVG is XML that can carry script. It is served from this origin, so
+	// an uploaded <script> or onload handler would run in the studio's
+	// origin for whoever opens the file directly. Reject active content
+	// at the door; the serving headers (CSP sandbox) are the second line.
+	if ext == ".svg" {
+		if _, serr := file.(io.Seeker).Seek(0, io.SeekStart); serr != nil {
+			fail(c, http.StatusInternalServerError, "Failed to rewind upload stream")
+			return
+		}
+		raw, rerr := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
+		if rerr != nil || int64(len(raw)) > maxUploadBytes {
+			fail(c, http.StatusBadRequest, "Could not read the SVG upload")
+			return
+		}
+		if reason := svgActiveContent(raw); reason != "" {
+			fail(c, http.StatusUnsupportedMediaType, "SVG rejected: "+reason)
+			return
+		}
+		if _, serr := file.(io.Seeker).Seek(0, io.SeekStart); serr != nil {
+			fail(c, http.StatusInternalServerError, "Failed to rewind upload stream")
+			return
+		}
 	}
 	// Rewind for the later image decode pass.
 	seeker, canSeek := file.(io.ReadSeeker)
@@ -184,12 +213,89 @@ func (d *Deps) UploadMedia(c *gin.Context) {
 		UploadedAt:      now,
 		UploadedBy:      middleware.UserName(c),
 	}
+	// register=0 stores the file without a library row: the WebP
+	// conversion flow uploads the converted file, then records it on the
+	// original asset instead of creating a duplicate.
+	if c.PostForm("register") == "0" {
+		c.JSON(http.StatusCreated, gin.H{"success": true, "data": asset})
+		return
+	}
 	if err := d.Queries.InsertMedia(c.Request.Context(), asset); err != nil {
 		_ = d.Storage.Delete(c.Request.Context(), key) // no orphan object without a row
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": asset})
+}
+
+// svgActiveContent names the first active-content pattern in an SVG, or
+// "" when it is a plain drawing. This is a denylist on purpose: parsing
+// and re-serializing SVG safely is a library's job, and rejecting the
+// dangerous shapes keeps legitimate icons and illustrations working.
+func svgActiveContent(raw []byte) string {
+	lower := bytes.ToLower(raw)
+	for _, pat := range []struct{ needle, reason string }{
+		{"<script", "it contains a <script> element"},
+		{"<foreignobject", "it contains a <foreignObject> element"},
+		{"javascript:", "it contains a javascript: URL"},
+		{"<iframe", "it contains an <iframe> element"},
+		{"<embed", "it contains an <embed> element"},
+		{"<object", "it contains an <object> element"},
+		{"<!entity", "it declares XML entities"},
+	} {
+		if bytes.Contains(lower, []byte(pat.needle)) {
+			return pat.reason
+		}
+	}
+	// Event-handler attributes: onload=, onclick=, onerror=, ...
+	for i := 0; i+3 < len(lower); i++ {
+		if lower[i] == 'o' && lower[i+1] == 'n' && (i == 0 || lower[i-1] == ' ' || lower[i-1] == '\t' || lower[i-1] == '\n') {
+			j := i + 2
+			for j < len(lower) && lower[j] >= 'a' && lower[j] <= 'z' {
+				j++
+			}
+			k := j
+			for k < len(lower) && (lower[k] == ' ' || lower[k] == '\t') {
+				k++
+			}
+			if j > i+2 && k < len(lower) && lower[k] == '=' {
+				return "it contains an event-handler attribute (" + string(lower[i:j]) + ")"
+			}
+		}
+	}
+	return ""
+}
+
+// ServeUploads serves the local uploads directory file by file. Gin's
+// Static would also render a directory listing for /uploads/ itself,
+// handing anonymous callers an index of every tenant's files; here a
+// directory is a 404 and only real files are served, with headers that
+// keep an SVG or PDF from executing in this origin.
+func ServeUploads(dir string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		key := strings.TrimPrefix(c.Param("key"), "/")
+		clean := path.Clean("/" + key)
+		full := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(clean, "/")))
+		if !strings.HasPrefix(full, filepath.Clean(dir)+string(filepath.Separator)) {
+			fail(c, http.StatusNotFound, "File not found")
+			return
+		}
+		info, err := os.Stat(full)
+		if err != nil || info.IsDir() {
+			fail(c, http.StatusNotFound, "File not found")
+			return
+		}
+		UploadSecurityHeaders(c)
+		c.File(full)
+	}
+}
+
+// UploadSecurityHeaders keeps uploaded files inert in this origin: no
+// sniffing into another type, and a sandbox CSP so even a scripted SVG
+// that predates upload validation cannot run as this site.
+func UploadSecurityHeaders(c *gin.Context) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy", "sandbox")
 }
 
 // deleteMediaFile removes the stored object behind a media URL, ignoring errors.

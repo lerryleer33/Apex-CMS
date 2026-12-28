@@ -44,6 +44,8 @@ fi
 # The server refuses to boot on the published development JWT secret, so the
 # suites sign with their own test-only one (09_auth forges tokens with it).
 export JWT_SECRET="${JWT_SECRET:-e2e-test-signing-secret-not-for-production}"
+# Demo personas are off by default; the suites log in as them, so opt in.
+export SEED_DEMO_USERS="${SEED_DEMO_USERS:-1}"
 
 # --- server lifecycle --------------------------------------------------------
 SERVER_PID=""

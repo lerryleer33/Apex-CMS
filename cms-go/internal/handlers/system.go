@@ -218,7 +218,18 @@ func (d *Deps) UpdateCollection(c *gin.Context) {
 	updated.ID = cur.ID
 	updated.CreatedAt = cur.CreatedAt
 	updated.UpdatedAt = time.Now().UTC()
-	if err := d.Queries.UpsertCollection(ctx, updated); err != nil {
+	updated.Slug = slugify(updated.Slug)
+	if updated.Slug == "" {
+		fail(c, http.StatusBadRequest, "Slug is required")
+		return
+	}
+	if updated.Slug != cur.Slug {
+		if other, err := d.Queries.GetCollectionBySlugOrID(ctx, updated.Slug); err == nil && other.ID != cur.ID {
+			fail(c, http.StatusConflict, "Collection slug already exists")
+			return
+		}
+	}
+	if err := d.Queries.UpsertCollection(ctx, updated, cur.Slug); err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}

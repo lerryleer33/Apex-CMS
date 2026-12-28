@@ -580,7 +580,8 @@ Not there yet: resources and prompts (only tools), no per-tool audit trail beyon
 | `GEMINI_API_KEY` | No | Gemini key; the value stored in the studio wins over it |
 | `OPENROUTER_API_KEY` | No | OpenRouter key; the value stored in the studio wins over it |
 | `OPENROUTER_API_BASE`, `GEMINI_API_BASE` | No | Override the provider API hosts (proxies, the e2e suite's stand-ins) |
-| `APP_URL` | No | Public base URL used in `sitemap.xml` / `robots.txt`; derived from the request host if unset |
+| `APP_URL` | With email | Public base URL used in `sitemap.xml` / `robots.txt` and emailed reset/verification links. Required when `RESEND_API_KEY` is set — emailed links are never built from the request Host header. Derived from the request host if unset and email is off |
+| `TRUSTED_PROXIES` | No | Comma-separated proxy IPs/CIDRs whose `X-Forwarded-*` headers may be believed (client IP for auth throttling, forwarded proto). Unset = forwarded headers are ignored |
 | `PGHOST` | No | PostgreSQL host (default `localhost`) |
 | `PGPORT` | No | PostgreSQL port (default `5432`) |
 | `PGUSER` | No | Database user (default `cms`) |

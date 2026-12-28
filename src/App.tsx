@@ -3,28 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { ApiResponse, CollectionSchema, ContentItem, ContentStatus, FieldValue, WebhookSubscription } from './types';
 import { Navbar, ActiveTab } from './components/Navbar';
 import { ContentStudio } from './components/ContentStudio';
-import { ContentEditor } from './components/ContentEditor';
-import { DataStudio } from './components/DataStudio';
-import { SeoHub } from './components/SeoHub';
-import { ApiExplorer } from './components/ApiExplorer';
-import { WebsiteSimulator } from './components/WebsiteSimulator';
-import { WebhooksManager } from './components/WebhooksManager';
-import { UsersManager } from './components/UsersManager';
-import { MediaLibrary } from './components/MediaLibrary';
-import { TemplateLibrary } from './components/TemplateLibrary';
+// Every studio screen except the content list loads on first visit: the
+// bundle used to ship all eleven tabs (editor, media, SEO, simulator…)
+// to every visitor, including the landing page.
+const ContentEditor = lazy(() => import('./components/ContentEditor').then(m => ({ default: m.ContentEditor })));
+const DataStudio = lazy(() => import('./components/DataStudio').then(m => ({ default: m.DataStudio })));
+const SeoHub = lazy(() => import('./components/SeoHub').then(m => ({ default: m.SeoHub })));
+const ApiExplorer = lazy(() => import('./components/ApiExplorer').then(m => ({ default: m.ApiExplorer })));
+const WebsiteSimulator = lazy(() => import('./components/WebsiteSimulator').then(m => ({ default: m.WebsiteSimulator })));
+const WebhooksManager = lazy(() => import('./components/WebhooksManager').then(m => ({ default: m.WebhooksManager })));
+const UsersManager = lazy(() => import('./components/UsersManager').then(m => ({ default: m.UsersManager })));
+const MediaLibrary = lazy(() => import('./components/MediaLibrary').then(m => ({ default: m.MediaLibrary })));
+const TemplateLibrary = lazy(() => import('./components/TemplateLibrary').then(m => ({ default: m.TemplateLibrary })));
 import { RoleBanner } from './components/RoleBanner';
 import { RoleModal } from './components/RoleModal';
 import { LandingPage } from './components/LandingPage';
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './components/AuthPages';
 import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
-import { AiSettings } from './components/AiSettings';
-import { TrashView } from './components/TrashView';
+const AiSettings = lazy(() => import('./components/AiSettings').then(m => ({ default: m.AiSettings })));
+const TrashView = lazy(() => import('./components/TrashView').then(m => ({ default: m.TrashView })));
 import { readJsonResponse, readFailure } from './utils/apiResponse';
 
 /**
@@ -462,9 +465,11 @@ export default function App() {
 
     {/* Primary Views */}
     <main>
+      <Suspense fallback={<div className="max-w-7xl mx-auto px-4 py-16 text-center text-sm text-ink-soft">Loading…</div>}>
       {editingItem && editingCollection ? (
         <ContentEditor
           item={editingItem}
+          isNew={!items.some(i => i.id === editingItem.id)}
           collection={editingCollection}
           onSave={handleSaveItem}
           onDelete={handleDeleteItem}
@@ -563,6 +568,7 @@ export default function App() {
           )}
         </>
       )}
+      </Suspense>
     </main>
   </div>
   );

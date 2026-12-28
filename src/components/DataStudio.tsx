@@ -3,48 +3,27 @@ import {
     Database,
     Plus,
     Trash2,
-    Settings,
-    Layers,
-    FileText,
-    Tag,
-    Hash,
-    ToggleLeft,
-    Calendar,
     Image as ImageIcon,
-    Link,
     Code,
-    Check,
-    AlertCircle,
     Lock,
-    ShieldAlert,
     Sparkles,
-    BookOpen,
-    ShoppingBag,
-    Briefcase,
-    HelpCircle,
-    Users,
-    MessageSquare,
-    Search,
-    Eye,
     CheckCircle2,
     ArrowRight,
-    X,
     GripVertical,
     ChevronUp,
     ChevronDown,
-    ArrowUpDown,
     LayoutList
 } from 'lucide-react';
 import { CollectionSchema, FieldDefinition, FieldType, ContentItem } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { READY_TO_USE_TEMPLATES, CollectionTemplatePreset } from '../data/schemaTemplates';
+import { READY_TO_USE_TEMPLATES } from '../data/schemaTemplates';
 
 interface DataStudioProps {
     collections: CollectionSchema[];
     onUpdateCollection: (collection: CollectionSchema) => Promise<void>;
     onCreateCollection: (collectionData: Partial<CollectionSchema> & { seedItems?: ContentItem[] }) => Promise<void>;
     onDeleteCollection: (id: string) => Promise<void>;
-    onOpenTemplateLibrary?: () => void;
+    onOpenTemplateLibrary: () => void;
 }
 
 export const DataStudio: React.FC<DataStudioProps> = ({
@@ -61,17 +40,6 @@ export const DataStudio: React.FC<DataStudioProps> = ({
     const [newColSlug, setNewColSlug] = useState('');
     const [newColDesc, setNewColDesc] = useState('');
 
-    // Ready- Templates state
-    const [showTemplateModal, setShowTemplateModal] = useState(false);
-    const [previewTemplate, setPreviewTemplate] = useState<CollectionTemplatePreset | null>(null);
-    const [selectedTemplateForUse, setSelectedTemplateForUse] = useState<CollectionTemplatePreset | null>(null);
-    const [templateSearch, setTemplateSearch] = useState('');
-    const [templateCategory, setTemplateCategory] = useState<string>('All');
-    const [tplCustomName, setTplCustomName] = useState('');
-    const [tplCustomSlug, setTplCustomSlug] = useState('');
-    const [tplIncludeSeed, setTplIncludeSeed] = useState(true);
-    const [templateToast, setTemplateToast] = useState<string | null>(null);
-
     // Add field form state
     const [showAddField, setShowAddField] = useState(false);
     const [fieldName, setFieldName] = useState('');
@@ -79,6 +47,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
     const [fieldType, setFieldType] = useState<FieldType>('text');
     const [fieldRequired, setFieldRequired] = useState(false);
     const [fieldHelp, setFieldHelp] = useState('');
+    const [fieldOptions, setFieldOptions] = useState('');
 
     // Drag-and-drop & Reordering state
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -88,45 +57,6 @@ export const DataStudio: React.FC<DataStudioProps> = ({
     const [showFormPreview, setShowFormPreview] = useState(false);
 
     const activeCollection = collections.find(c => c.id === selectedColId) || collections[0];
-
-    // Apply a ready- template
-    const handleApplyTemplate = async (template: CollectionTemplatePreset) => {
-        if (!permissions.canManageCollections) {
-            setShowRoleModal(true);
-            return;
-        }
-
-        const finalName = tplCustomName.trim() || template.name;
-        const baseSlug = (tplCustomSlug.trim() || template.slug).toLowerCase().replace(/[^a-z0-9_-]/g, '-');
-
-        // Ensure unique slug
-        let resolvedSlug = baseSlug;
-        if (collections.some(c => c.slug === resolvedSlug)) {
-            resolvedSlug = `${baseSlug}-${Date.now().toString().slice(-4)}`;
-        }
-
-        const seedItemsToPass = tplIncludeSeed && template.seedItems ? template.seedItems.map(item => ({
-            ...item,
-            collectionSlug: resolvedSlug,
-            id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`
-        })) : [];
-
-        await onCreateCollection({
-            name: finalName,
-            slug: resolvedSlug,
-            description: template.description,
-            icon: template.icon,
-            fields: template.fields,
-            seedItems: seedItemsToPass
-        });
-
-        setTemplateToast(`Template "${finalName}" berhasil diaktifkan dengan ${template.fields.length} kolom dan dokumen starter!`);
-        setShowTemplateModal(false);
-        setSelectedTemplateForUse(null);
-        setPreviewTemplate(null);
-        setTplCustomName('');
-        setTplCustomSlug('');
-    };
 
     const handleCreateCollection = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -153,13 +83,19 @@ export const DataStudio: React.FC<DataStudioProps> = ({
         if (!fieldName || !activeCollection) return;
 
         const key = fieldKey || fieldName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/(^_|_$)+/g, '');
+        const options = fieldOptions.split(',').map(o => o.trim()).filter(Boolean);
+        if (fieldType === 'select' && options.length === 0) {
+            alert('A dropdown field needs at least one option (comma-separated).');
+            return;
+        }
         const newField: FieldDefinition = {
             id: `f_${Date.now()}`,
             name: fieldName,
             key,
             type: fieldType,
             required: fieldRequired,
-            helpText: fieldHelp
+            helpText: fieldHelp,
+            ...(fieldType === 'select' ? { options } : {})
         };
 
         const updated: CollectionSchema = {
@@ -172,6 +108,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
         setFieldName('');
         setFieldKey('');
         setFieldHelp('');
+        setFieldOptions('');
         setShowAddField(false);
     };
 
@@ -272,53 +209,8 @@ export const DataStudio: React.FC<DataStudioProps> = ({
         );
     };
 
-    const getTemplateIcon = (iconName: string) => {
-        switch (iconName) {
-            case 'ShoppingBag': return <ShoppingBag className="w-4 h-4 text-ink" />;
-            case 'BookOpen': return <BookOpen className="w-4 h-4 text-accent" />;
-            case 'Calendar': return <Calendar className="w-4 h-4 text-accent" />;
-            case 'MessageSquare': return <MessageSquare className="w-4 h-4 text-accent" />;
-            case 'Briefcase': return <Briefcase className="w-4 h-4 text-ink" />;
-            case 'HelpCircle': return <HelpCircle className="w-4 h-4 text-accent" />;
-            case 'Users': return <Users className="w-4 h-4 text-ink" />;
-            default: return <Database className="w-4 h-4 text-accent" />;
-        }
-    };
-
-    const filteredTemplates = READY_TO_USE_TEMPLATES.filter((tpl) => {
-        const matchesCategory = templateCategory === 'All' || tpl.category === templateCategory;
-        const q = templateSearch.toLowerCase().trim();
-        if (!q) return matchesCategory;
-
-        const matchesSearch =
-            tpl.name.toLowerCase().includes(q) ||
-            tpl.slug.toLowerCase().includes(q) ||
-            tpl.description.toLowerCase().includes(q) ||
-            tpl.category.toLowerCase().includes(q) ||
-            tpl.fields.some(f => f.name.toLowerCase().includes(q) || f.key.toLowerCase().includes(q));
-
-        return matchesCategory && matchesSearch;
-    });
-
     return (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-            {/* Toast Notification */}
-            {templateToast && (
-                <div className="mb-6 p-4 bg-ink border border-ink text-xs text-paper flex items-center justify-between ">
-                    <div className="flex items-center gap-2.5">
-                        <CheckCircle2 className="w-4 h-4 text-ink shrink-0" />
-                        <span className="font-semibold">{templateToast}</span>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => setTemplateToast(null)}
-                        className="text-ink hover:text-ink font-bold ml-2 cursor-pointer"
-                    >
-                        ✕
-                    </button>
-                </div>
-            )}
-
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
                 <div>
@@ -332,50 +224,14 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2.5">
-                    {onOpenTemplateLibrary ? (
-                        <button
+                    <button
                             type="button"
                             onClick={onOpenTemplateLibrary}
                             className="flex items-center gap-1.5 bg-ink hover:bg-accent text-paper px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer"
                         >
-                            <Sparkles className="w-4 h-4 text-ink-soft" />
-                            <span>Blueprint Library ({READY_TO_USE_TEMPLATES.length})</span>
-                        </button>
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setSelectedTemplateForUse(null);
-                                setPreviewTemplate(null);
-                                setShowTemplateModal(true);
-                            }}
-                            className="flex items-center gap-1.5 bg-ink hover:bg-accent text-paper px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer"
-                        >
-                            <Sparkles className="w-4 h-4 text-ink-soft" />
-                            <span>Blueprint Library ({READY_TO_USE_TEMPLATES.length})</span>
-                        </button>
-                    )}
-
-                    {permissions.canManageCollections ? (
-                        <button
-                            type="button"
-                            onClick={() => setShowNewColModal(true)}
-                            className="flex items-center gap-1.5 bg-paper hover:bg-paper text-ink border border-rule px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                            <Plus className="w-4 h-4" />
-                            <span>Custom Model</span>
-                        </button>
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={() => setShowRoleModal(true)}
-                            className="flex items-center gap-1.5 bg-wash hover:bg-wash text-ink-soft border border-rule px-3.5 py-2 text-xs font-medium cursor-pointer"
-                            title="Creating collections requires Admin role"
-                        >
-                            <Lock className="w-3.5 h-3.5 text-ink-faint" />
-                            <span>Custom (Admin)</span>
-                        </button>
-                    )}
+                        <Sparkles className="w-4 h-4 text-ink-soft" />
+                        <span>Blueprint Library ({READY_TO_USE_TEMPLATES.length})</span>
+                    </button>
                 </div>
             </div>
 
@@ -423,13 +279,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                         <button
                             type="button"
                             onClick={() => {
-                                if (onOpenTemplateLibrary) {
-                                    onOpenTemplateLibrary();
-                                } else {
-                                    setSelectedTemplateForUse(null);
-                                    setPreviewTemplate(null);
-                                    setShowTemplateModal(true);
-                                }
+                                onOpenTemplateLibrary();
                             }}
                             className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-ink hover:text-ink bg-paper hover:bg-paper py-2 px-3 border border-rule transition-colors cursor-pointer"
                         >
@@ -570,6 +420,19 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                             </select>
                                         </div>
                                     </div>
+
+                                    {fieldType === 'select' && (
+                                        <div>
+                                            <label className="text-[11px] font-semibold text-ink block mb-1">Dropdown Options (comma-separated)</label>
+                                            <input
+                                                type="text"
+                                                value={fieldOptions}
+                                                onChange={(e) => setFieldOptions(e.target.value)}
+                                                placeholder="e.g. Draft, Review, Approved"
+                                                className="w-full text-xs bg-paper border border-rule p-2 text-ink focus:outline-hidden focus:border-accent"
+                                            />
+                                        </div>
+                                    )}
 
                                     <div className="flex items-center gap-4">
                                         <label className="flex items-center gap-2 text-xs text-ink cursor-pointer">
@@ -921,7 +784,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                 type="button"
                                 onClick={() => {
                                     setShowNewColModal(false);
-                                    setShowTemplateModal(true);
+                                    onOpenTemplateLibrary();
                                 }}
                                 className="text-xs font-bold text-accent hover:text-ink underline shrink-0 cursor-pointer"
                             >
@@ -989,341 +852,6 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                 </button>
                             </div>
                         </form>
-                    </div>
-                </div>
-            )}
-            {/* Ready- Templates Modal */}
-            {showTemplateModal && (
-                <div className="fixed inset-0 z-50 bg-ink/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150">
-                    <div className="bg-paper max-w-5xl w-full max-h-[92vh] flex flex-col border border-rule overflow-hidden">
-                        {/* Modal Header */}
-                        <div className="p-5 border-b border-rule flex items-center justify-between bg-paper">
-                            <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 bg-ink text-paper flex items-center justify-center ">
-                                    <Sparkles className="w-5 h-5 text-ink-faint" />
-                                </div>
-                                <div>
-                                    <div className="flex items-center gap-2">
-                                        <h2 className="text-base font-bold text-ink">Template Skema Siap Pakai</h2>
-                                        <span className="text-[10px] bg-wash text-ink font-bold px-2 py-0.5 ">
-                                            {READY_TO_USE_TEMPLATES.length} Presets
-                                        </span>
-                                    </div>
-                                    <p className="text-xs text-ink-soft">
-                                        Pilih skema industri siap pakai dengan kolom, validasi, dan starter document yang terstruktur.
-                                    </p>
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setShowTemplateModal(false)}
-                                className="text-ink-faint hover:text-ink-soft p-1.5 hover:bg-wash cursor-pointer"
-                            >
-                                <X className="w-5 h-5" />
-                            </button>
-                        </div>
-
-                        {/* Filters Bar: Search & Category Pills */}
-                        <div className="p-4 border-b border-rule bg-paper/50 flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-                                {['All', 'Commerce', 'Tech & Docs', 'Marketing', 'Company', 'Support'].map((cat) => (
-                                    <button
-                                        key={cat}
-                                        type="button"
-                                        onClick={() => setTemplateCategory(cat)}
-                                        className={`text-xs font-semibold px-3 py-1.5 transition-colors cursor-pointer shrink-0 ${templateCategory === cat
-                                                ? 'bg-ink text-paper '
-                                                : 'bg-paper text-ink-soft border border-rule hover:bg-wash'
-                                            }`}
-                                    >
-                                        {cat === 'All' ? 'Semua Kategori' : cat}
-                                    </button>
-                                ))}
-                            </div>
-
-                            <div className="relative w-full sm:w-64">
-                                <Search className="w-4 h-4 text-ink-faint absolute left-3 top-2.5" />
-                                <input
-                                    type="text"
-                                    value={templateSearch}
-                                    onChange={(e) => setTemplateSearch(e.target.value)}
-                                    placeholder="Cari template atau kolom..."
-                                    className="w-full text-xs pl-9 pr-3 py-2 bg-paper border border-rule focus:outline-hidden focus:border-accent focus:border-accent"
-                                />
-                            </div>
-                        </div>
-
-                        {/* Template Grid */}
-                        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-                            {filteredTemplates.length === 0 ? (
-                                <div className="text-center py-16">
-                                    <Database className="w-10 h-10 text-ink-faint mx-auto mb-2" />
-                                    <p className="text-sm font-semibold text-ink">Tidak ada template yang cocok</p>
-                                    <p className="text-xs text-ink-soft mt-1">Coba kata kunci pencarian atau kategori lain</p>
-                                </div>
-                            ) : (
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    {filteredTemplates.map((tpl) => (
-                                        <div
-                                            key={tpl.id}
-                                            className="bg-paper border border-rule hover:border-ink transition-all p-5 flex flex-col justify-between group space-y-4"
-                                        >
-                                            <div className="space-y-3">
-                                                {/* Top row */}
-                                                <div className="flex items-center justify-between">
-                                                    <div className="flex items-center gap-2.5">
-                                                        <div className="w-9 h-9 bg-wash group-hover:bg-paper flex items-center justify-center transition-colors">
-                                                            {getTemplateIcon(tpl.icon)}
-                                                        </div>
-                                                        <div>
-                                                            <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
-                                                                {tpl.category}
-                                                            </span>
-                                                            <div className="text-xs font-mono text-ink-soft">/{tpl.slug}</div>
-                                                        </div>
-                                                    </div>
-                                                    <span className="text-[10px] font-semibold bg-ink text-paper border border-ink px-2 py-0.5 flex items-center gap-1">
-                                                        <span>✓ Starter Item</span>
-                                                    </span>
-                                                </div>
-
-                                                {/* Title & Desc */}
-                                                <div>
-                                                    <h4 className="text-sm font-bold text-ink group-hover:text-accent transition-colors">
-                                                        {tpl.name}
-                                                    </h4>
-                                                    <p className="text-xs text-ink-soft mt-1 leading-relaxed">
-                                                        {tpl.description}
-                                                    </p>
-                                                </div>
-
-                                                {/* Field tags */}
-                                                <div className="space-y-1.5 pt-1">
-                                                    <div className="flex items-center justify-between text-[11px] text-ink-faint font-medium">
-                                                        <span>Struktur Kolom ({tpl.fields.length}):</span>
-                                                    </div>
-                                                    <div className="flex flex-wrap gap-1">
-                                                        {tpl.fields.slice(0, 5).map((f) => (
-                                                            <span
-                                                                key={f.id}
-                                                                className="text-[10px] font-mono bg-paper text-ink-soft border border-rule px-2 py-0.5 rounded"
-                                                            >
-                                                                {f.name}
-                                                            </span>
-                                                        ))}
-                                                        {tpl.fields.length > 5 && (
-                                                            <span className="text-[10px] font-mono text-ink-faint px-1 py-0.5">
-                                                                +{tpl.fields.length - 5} lainnya
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            {/* Card actions */}
-                                            <div className="pt-3 border-t border-rule flex items-center justify-between gap-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setPreviewTemplate(tpl)}
-                                                    className="flex items-center gap-1 text-xs text-ink-soft hover:text-ink font-medium px-2.5 py-1.5 hover:bg-wash transition-colors cursor-pointer"
-                                                >
-                                                    <Eye className="w-3.5 h-3.5" />
-                                                    <span>Lihat Kolom</span>
-                                                </button>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedTemplateForUse(tpl);
-                                                        setTplCustomName(tpl.name);
-                                                        setTplCustomSlug(tpl.slug);
-                                                        setTplIncludeSeed(true);
-                                                    }}
-                                                    className="flex items-center gap-1 bg-ink hover:bg-accent text-paper text-xs font-semibold px-3 py-1.5 transition-colors cursor-pointer"
-                                                >
-                                                    <Sparkles className="w-3.5 h-3.5" />
-                                                    <span>Gunakan Template</span>
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-
-                        {/* Modal Footer */}
-                        <div className="p-4 border-t border-rule bg-paper flex items-center justify-between text-xs text-ink-soft">
-                            <span>Semua skema template siap diedit dan diexpose ke REST API publik secara otomatis.</span>
-                            <button
-                                type="button"
-                                onClick={() => setShowTemplateModal(false)}
-                                className="px-3.5 py-1.5 bg-paper border border-rule hover:bg-wash font-medium text-ink cursor-pointer"
-                            >
-                                Tutup
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Template Schema Preview Modal */}
-            {previewTemplate && (
-                <div className="fixed inset-0 z-60 bg-ink/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150">
-                    <div className="bg-paper max-w-2xl w-full max-h-[88vh] flex flex-col border border-rule overflow-hidden">
-                        <div className="p-4 sm:p-5 border-b border-rule flex items-center justify-between bg-paper">
-                            <div className="flex items-center gap-3">
-                                <div className="w-9 h-9 bg-paper flex items-center justify-center">
-                                    {getTemplateIcon(previewTemplate.icon)}
-                                </div>
-                                <div>
-                                    <h3 className="text-sm font-bold text-ink">{previewTemplate.name}</h3>
-                                    <p className="text-xs text-ink-soft">/{previewTemplate.slug} • {previewTemplate.fields.length} Fields</p>
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setPreviewTemplate(null)}
-                                className="text-ink-faint hover:text-ink-soft p-1.5 hover:bg-wash/60 cursor-pointer"
-                            >
-                                ✕
-                            </button>
-                        </div>
-
-                        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-                            <p className="text-xs text-ink-soft">{previewTemplate.description}</p>
-
-                            <div>
-                                <h4 className="text-xs font-bold uppercase tracking-wider text-ink-faint mb-2">
-                                    Daftar Kolom Skema
-                                </h4>
-                                <div className="divide-y divide-rule border border-rule overflow-hidden text-xs">
-                                    {previewTemplate.fields.map((f) => (
-                                        <div key={f.id} className="p-3 bg-paper flex items-center justify-between">
-                                            <div>
-                                                <div className="font-semibold text-ink flex items-center gap-2">
-                                                    <span>{f.name}</span>
-                                                    {f.required && <span className="text-[10px] text-accent font-bold">Wajib</span>}
-                                                </div>
-                                                <div className="font-mono text-[11px] text-ink-faint">key: {f.key}</div>
-                                                {f.helpText && <div className="text-[11px] text-ink-soft mt-0.5">{f.helpText}</div>}
-                                            </div>
-                                            <div>{getFieldTypeBadge(f.type)}</div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {previewTemplate.seedItems && previewTemplate.seedItems.length > 0 && (
-                                <div>
-                                    <h4 className="text-xs font-bold uppercase tracking-wider text-ink-faint mb-2">
-                                        Contoh Dokumen Starter
-                                    </h4>
-                                    <div className="bg-ink text-paper p-3.5 font-mono text-[11px] overflow-x-auto max-h-48 leading-relaxed">
-                                        <pre>{JSON.stringify(previewTemplate.seedItems[0].data, null, 2)}</pre>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="p-4 border-t border-rule bg-paper flex items-center justify-end gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setPreviewTemplate(null)}
-                                className="px-3.5 py-1.5 text-xs text-ink-soft hover:bg-wash/60 font-medium cursor-pointer"
-                            >
-                                Kembali
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    const tpl = previewTemplate;
-                                    setPreviewTemplate(null);
-                                    setSelectedTemplateForUse(tpl);
-                                    setTplCustomName(tpl.name);
-                                    setTplCustomSlug(tpl.slug);
-                                    setTplIncludeSeed(true);
-                                }}
-                                className="px-4 py-1.5 bg-ink hover:bg-accent text-paper text-xs font-semibold cursor-pointer"
-                            >
-                                Gunakan Template Ini
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Selected Template Customizer / Confirmation Modal */}
-            {selectedTemplateForUse && (
-                <div className="fixed inset-0 z-70 bg-ink/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150">
-                    <div className="bg-paper max-w-md w-full p-6 border border-rule space-y-4">
-                        <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 bg-paper flex items-center justify-center">
-                                {getTemplateIcon(selectedTemplateForUse.icon)}
-                            </div>
-                            <div>
-                                <h3 className="text-base font-bold text-ink">Aktifkan Template</h3>
-                                <p className="text-xs text-ink-soft">Sesuaikan nama & slug sebelum membuat koleksi</p>
-                            </div>
-                        </div>
-
-                        <div className="space-y-3.5 pt-1">
-                            <div>
-                                <label className="text-xs font-bold text-ink block mb-1">Nama Koleksi</label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={tplCustomName}
-                                    onChange={(e) => setTplCustomName(e.target.value)}
-                                    className="w-full text-xs bg-paper border border-rule p-2.5 text-ink focus:outline-hidden focus:border-accent"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="text-xs font-bold text-ink block mb-1">Slug Endpoint API</label>
-                                <div className="flex items-center text-xs bg-paper border border-rule p-2 text-ink-soft font-mono">
-                                    <span>/api/content/</span>
-                                    <input
-                                        type="text"
-                                        required
-                                        value={tplCustomSlug}
-                                        onChange={(e) => setTplCustomSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '-'))}
-                                        className="flex-1 bg-transparent text-ink focus:outline-hidden font-bold"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="bg-paper border border-rule p-3">
-                                <label className="flex items-start gap-2 text-xs font-medium text-ink cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={tplIncludeSeed}
-                                        onChange={(e) => setTplIncludeSeed(e.target.checked)}
-                                        className="w-4 h-4 text-accent rounded border-rule focus:border-accent mt-0.5 shrink-0"
-                                    />
-                                    <span>
-                                        <strong>Sertakan dokumen starter contoh</strong> (1 item siap diedit dengan data lengkap untuk preview langsung).
-                                    </span>
-                                </label>
-                            </div>
-                        </div>
-
-                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-rule">
-                            <button
-                                type="button"
-                                onClick={() => setSelectedTemplateForUse(null)}
-                                className="px-3.5 py-1.5 text-xs text-ink-soft hover:bg-wash font-medium cursor-pointer"
-                            >
-                                Batal
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleApplyTemplate(selectedTemplateForUse)}
-                                className="px-4 py-2 bg-ink hover:bg-accent text-paper text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                            >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Buat Koleksi & Terapkan</span>
-                            </button>
-                        </div>
                     </div>
                 </div>
             )}

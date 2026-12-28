@@ -22,6 +22,11 @@ type Claims struct {
 	Email       string `json:"email"`
 	Role        string `json:"role"`
 	WorkspaceID string `json:"wid,omitempty"`
+	// SessionVersion is the user's session generation at issue time. A
+	// password change/reset or role change bumps the stored generation,
+	// which revokes every token issued before it — a JWT alone cannot be
+	// un-issued, so the version is what makes revocation possible.
+	SessionVersion int `json:"sv,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -116,20 +121,22 @@ func DevSecretAllowed() bool {
 
 // SignToken issues an HS256 session token valid for 24 hours.
 func SignToken(userID, name, email, role string) (string, error) {
-	return SignTokenWithWorkspace(userID, name, email, role, DefaultWorkspaceID)
+	return SignTokenWithWorkspace(userID, name, email, role, DefaultWorkspaceID, 0)
 }
 
-// SignTokenWithWorkspace menerbitkan JWT session yang terikat ke workspace tertentu.
-func SignTokenWithWorkspace(userID, name, email, role, workspaceID string) (string, error) {
+// SignTokenWithWorkspace menerbitkan JWT session yang terikat ke workspace
+// tertentu dan generasi sesi user saat ini.
+func SignTokenWithWorkspace(userID, name, email, role, workspaceID string, sessionVersion int) (string, error) {
 	if strings.TrimSpace(workspaceID) == "" {
 		workspaceID = DefaultWorkspaceID
 	}
 	claims := Claims{
-		UserID:      userID,
-		Name:        name,
-		Email:       email,
-		Role:        role,
-		WorkspaceID: workspaceID,
+		UserID:         userID,
+		Name:           name,
+		Email:          email,
+		Role:           role,
+		WorkspaceID:    workspaceID,
+		SessionVersion: sessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

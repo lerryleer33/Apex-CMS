@@ -298,63 +298,59 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
         }
     };
 
-    // Convert to WebP
+    // Convert to WebP: the browser canvas does the conversion, the result
+    // is uploaded as a real file, and only then recorded on the asset. If
+    // the canvas cannot read the image (CORS, format), that is reported —
+    // the asset is never marked converted without a converted file.
     const handleConvertToWebp = async (asset: MediaAsset) => {
         if (!permissions.canWriteContent) {
             setShowRoleModal(true);
             return;
         }
-
+        setConvertingWebp(true);
         try {
-            setConvertingWebp(true);
-            // Attempt browser canvas image conversion to generate real WebP data URL
-            let webpDataUrl: string | undefined = undefined;
-            let webpBytes: number | undefined = undefined;
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            await new Promise<void>((resolve, reject) => {
+                img.onload = () => resolve();
+                img.onerror = () => reject(new Error('the browser could not load this image (CORS or format)'));
+                img.src = asset.url;
+            });
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) throw new Error('canvas is unavailable in this browser');
+            ctx.drawImage(img, 0, 0);
+            const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82));
+            if (!blob) throw new Error('this browser cannot encode WebP');
 
-            try {
-                const img = new Image();
-                img.crossOrigin = 'anonymous';
-                await new Promise((resolve, reject) => {
-                    img.onload = resolve;
-                    img.onerror = () => resolve(null); // graceful fallback to server simulation
-                    img.src = asset.url;
-                });
-
-                if (img.width && img.height) {
-                    const canvas = document.createElement('canvas');
-                    canvas.width = img.width;
-                    canvas.height = img.height;
-                    const ctx = canvas.getContext('2d');
-                    if (ctx) {
-                        ctx.drawImage(img, 0, 0);
-                        webpDataUrl = canvas.toDataURL('image/webp', 0.82);
-                        // approximate byte length from base64
-                        webpBytes = Math.round((webpDataUrl.length * 3) / 4);
-                    }
-                }
-            } catch (clientErr) {
-                console.warn('Browser canvas conversion fallback to simulated WebP:', clientErr);
+            const form = new FormData();
+            form.append('file', blob, asset.filename.replace(/\.[^.]+$/, '') + '.webp');
+            form.append('folder', asset.folder || 'general');
+            form.append('register', '0');
+            const upRes = await authFetch('/api/media/upload', { method: 'POST', body: form });
+            const upJson = await readJsonResponse<any>(upRes);
+            if (!upRes.ok || !upJson.success || !upJson.data?.url) {
+                throw new Error(upJson.error || 'WebP upload failed');
             }
 
             const res = await authFetch(`/api/media/${asset.id}/convert-webp`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    webpUrl: webpDataUrl,
-                    webpSize: webpBytes
-                })
+                body: JSON.stringify({ webpUrl: upJson.data.url, webpSize: blob.size })
             });
-
             const json = await readJsonResponse<any>(res);
-            if (json.success && json.data) {
-                setAssets((prev) => prev.map((a) => (a.id === asset.id ? json.data : a)));
-                if (activeAsset?.id === asset.id) {
-                    setActiveAsset(json.data);
-                }
-                showToast(json.message || 'Asset converted to WebP!');
+            if (!res.ok || !json.success || !json.data) {
+                throw new Error(json.error || 'Recording the conversion failed');
             }
+            setAssets((prev) => prev.map((a) => (a.id === asset.id ? json.data : a)));
+            if (activeAsset?.id === asset.id) {
+                setActiveAsset(json.data);
+            }
+            showToast(json.message || 'Asset converted to WebP!');
         } catch (err) {
-            console.error('WebP conversion error:', err);
+            showToast(`WebP conversion failed: ${readFailure(err)}`);
         } finally {
             setConvertingWebp(false);
         }

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -22,34 +23,53 @@ func publicBaseURL(c *gin.Context) string {
 		return v
 	}
 	scheme := "http"
-	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+	// X-Forwarded-Proto is only believable from a configured proxy; a
+	// direct client can set it to anything. Same rule as ClientIP.
+	if c.Request.TLS != nil ||
+		(strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")) != "" && strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")) {
 		scheme = "https"
 	}
-	return scheme + "://" + c.Request.Host
+	host := c.Request.Host
+	if !validHost(host) {
+		// A malformed Host must not flow into emailed links or sitemaps.
+		host = "localhost"
+	}
+	return scheme + "://" + host
 }
 
-// slugify normalizes a collection slug: lowercase, [^a-z0-9_-] -> '-'.
-func slugify(s string) string {
-	s = strings.ToLower(s)
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('-')
+// validHost reports whether a Host header value is a plain host[:port].
+func validHost(host string) bool {
+	if host == "" || strings.ContainsAny(host, " \t/\\@#?<>\"") {
+		return false
+	}
+	h, port, err := net.SplitHostPort(host)
+	if err != nil {
+		h = host // no port
+	} else if port == "" {
+		return false
+	}
+	if h == "" {
+		return false
+	}
+	if ip := net.ParseIP(strings.Trim(h, "[]")); ip != nil {
+		return true
+	}
+	for _, r := range h {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_') {
+			return false
 		}
 	}
-	return b.String()
+	return true
 }
 
-// contentSlugify normalizes an item slug from a title.
-func contentSlugify(s string) string {
+// slugify normalizes a slug from a title or a typed value: lowercase,
+// [a-z0-9_] kept, everything else collapses to single dashes, trimmed.
+func slugify(s string) string {
 	s = strings.ToLower(s)
 	var b strings.Builder
 	lastDash := false
 	for _, r := range s {
-		valid := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+		valid := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_'
 		if valid {
 			b.WriteRune(r)
 			lastDash = false

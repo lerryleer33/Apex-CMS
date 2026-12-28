@@ -7,7 +7,6 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -33,50 +32,36 @@ func (d *Deps) ListContent(c *gin.Context) {
 	if !middleware.CanReadUnpublished(c) {
 		status = string(store.StatusPublished)
 	}
-	search := strings.ToLower(c.Query("search"))
-	sortExpr := c.Query("sort")
+	search := strings.TrimSpace(c.Query("search"))
+	sortField, sortDesc := "", false
+	if expr := c.Query("sort"); expr != "" {
+		parts := strings.Split(expr, ":")
+		sortField = parts[0]
+		sortDesc = len(parts) > 1 && parts[1] == "desc"
+	}
+	// Page bounds are clamped, not trusted: limit used to be uncapped
+	// (and negative values sliced into a panic-shaped corner).
 	limit := atoiDefault(c.Query("limit"), 50)
+	if limit < 1 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
 	page := atoiDefault(c.Query("page"), 1)
+	if page < 1 {
+		page = 1
+	}
 	fieldsParam := c.Query("fields")
 
-	results, err := d.Queries.ListContentByCollection(c.Request.Context(), collection)
+	paginated, total, err := d.Queries.ListContentPage(c.Request.Context(), collection, status, search, sortField, sortDesc, limit, (page-1)*limit)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if results == nil {
-		results = []store.ContentItem{}
+	if paginated == nil {
+		paginated = []store.ContentItem{}
 	}
-
-	filtered := make([]store.ContentItem, 0, len(results))
-	for _, item := range results {
-		if status != "" && string(item.Status) != status {
-			continue
-		}
-		if search != "" && !matchesSearch(item, search) {
-			continue
-		}
-		filtered = append(filtered, item)
-	}
-
-	if sortExpr != "" {
-		sortItems(filtered, sortExpr)
-	} else {
-		sort.Slice(filtered, func(i, j int) bool {
-			return filtered[i].CreatedAt.After(filtered[j].CreatedAt)
-		})
-	}
-
-	total := len(filtered)
-	start := (page - 1) * limit
-	if start > total {
-		start = total
-	}
-	end := start + limit
-	if end > total {
-		end = total
-	}
-	paginated := filtered[start:end]
 
 	var data interface{} = paginated
 	if fieldsParam != "" {
@@ -93,58 +78,6 @@ func (d *Deps) ListContent(c *gin.Context) {
 		"collection": collection, "total": total,
 		"page": page, "limit": limit, "pageCount": pageCount,
 	}})
-}
-
-func matchesSearch(item store.ContentItem, q string) bool {
-	title := strings.ToLower(rawFieldText(item.Data["title"]) + rawFieldText(item.Data["name"]))
-	excerpt := strings.ToLower(rawFieldText(item.Data["excerpt"]) + rawFieldText(item.Data["summary"]))
-	keyword := strings.ToLower(item.SEO.FocusKeyword)
-	slug := strings.ToLower(item.Slug)
-	return strings.Contains(title, q) || strings.Contains(excerpt, q) ||
-		strings.Contains(slug, q) || strings.Contains(keyword, q)
-}
-
-func sortItems(items []store.ContentItem, expr string) {
-	parts := strings.Split(expr, ":")
-	field := parts[0]
-	desc := len(parts) > 1 && parts[1] == "desc"
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := sortValue(items[i], field), sortValue(items[j], field)
-		less, greater := false, false
-		if as, aok := a.(string); aok {
-			if bs, bok := b.(string); bok {
-				less, greater = as < bs, as > bs
-			}
-		} else if af, aok := a.(float64); aok {
-			if bf, bok := b.(float64); bok {
-				less, greater = af < bf, af > bf
-			}
-		}
-		if desc {
-			return greater
-		}
-		return less
-	})
-}
-
-func sortValue(item store.ContentItem, field string) interface{} {
-	switch field {
-	case "createdAt":
-		return item.CreatedAt.Format(time.RFC3339Nano)
-	case "updatedAt":
-		return item.UpdatedAt.Format(time.RFC3339Nano)
-	case "status":
-		return string(item.Status)
-	case "slug":
-		return item.Slug
-	}
-	if raw, ok := item.Data[field]; ok {
-		var v interface{}
-		if err := json.Unmarshal(raw, &v); err == nil {
-			return v
-		}
-	}
-	return ""
 }
 
 // GetContent mirrors GET /api/content/:collection/:idOrSlug.
@@ -183,9 +116,21 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		return
 	}
 
+	if !validStatus(body.Status) {
+		fail(c, http.StatusBadRequest, "status must be draft, published, or archived")
+		return
+	}
 	ctx := c.Request.Context()
-	if _, err := d.Queries.GetCollectionBySlugOrID(ctx, collection); err != nil {
+	col, err := d.Queries.GetCollectionBySlugOrID(ctx, collection)
+	if err != nil {
 		fail(c, http.StatusNotFound, "Collection does not exist")
+		return
+	}
+	// The route accepts a collection id or slug; items always store the
+	// slug. Storing the id orphaned the item from its collection.
+	collection = col.Slug
+	if err := validateContentData(col, body.Data, body.Status == store.StatusPublished); err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -198,7 +143,7 @@ func (d *Deps) CreateContent(c *gin.Context) {
 	}
 	computedSlug := body.Slug
 	if computedSlug == "" {
-		computedSlug = contentSlugify(titleVal)
+		computedSlug = slugify(titleVal)
 		if computedSlug == "" {
 			computedSlug = "item-" + itoa(time.Now().UnixMilli())
 		}
@@ -283,11 +228,35 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 	_ = json.Unmarshal(rawBody, &rawFields)
 	_, publishAtProvided := rawFields["publishAt"]
 
+	if patch.Status != "" && !validStatus(patch.Status) {
+		fail(c, http.StatusBadRequest, "status must be draft, published, or archived")
+		return
+	}
 	// Verify the item exists in this collection.
 	cur, err := d.Queries.GetContent(c.Request.Context(), collection, id)
 	if err != nil {
 		fail(c, http.StatusNotFound, "Item not found")
 		return
+	}
+	// Validate the merged result, not just the patch: publishing an item
+	// whose stored data violates the schema must fail here, and a patch
+	// cannot smuggle a wrong-typed value past a partial check.
+	if col, cerr := d.Queries.GetCollectionBySlugOrID(c.Request.Context(), cur.CollectionSlug); cerr == nil {
+		merged := make(map[string]json.RawMessage, len(cur.Data))
+		for k, v := range cur.Data {
+			merged[k] = v
+		}
+		for k, v := range patch.Data {
+			merged[k] = v
+		}
+		effectiveStatus := cur.Status
+		if patch.Status != "" {
+			effectiveStatus = patch.Status
+		}
+		if err := validateContentData(col, merged, effectiveStatus == store.StatusPublished); err != nil {
+			fail(c, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
 	var statusPtr, slugPtr *string
@@ -471,10 +440,23 @@ func (d *Deps) BatchStatus(c *gin.Context) {
 
 	updatedItems := make([]store.ContentItem, 0)
 	statusStr := string(body.Status)
+	collections := map[string]*store.CollectionSchema{}
 	for _, id := range body.IDs {
 		cur, err := d.Queries.GetContentByID(c.Request.Context(), id)
 		if err != nil {
 			continue
+		}
+		// Batch-publishing obeys the same schema rules as publishing one
+		// item; items that fail stay in their current state.
+		if body.Status == store.StatusPublished {
+			col, cached := collections[cur.CollectionSlug]
+			if !cached {
+				col, _ = d.Queries.GetCollectionBySlugOrID(c.Request.Context(), cur.CollectionSlug)
+				collections[cur.CollectionSlug] = col
+			}
+			if col != nil && validateContentData(col, cur.Data, true) != nil {
+				continue
+			}
 		}
 		var publishedAt *time.Time
 		if body.Status == store.StatusPublished && cur.Status != store.StatusPublished {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -79,16 +80,34 @@ func (q *Queries) InsertCollection(ctx context.Context, c CollectionSchema) erro
 }
 
 // UpsertCollection overwrites all mutable columns for an existing collection.
-func (q *Queries) UpsertCollection(ctx context.Context, c CollectionSchema) error {
+// UpsertCollection updates a collection. When the slug changes, every
+// content item moves with it in the same transaction: items reference
+// their collection by slug, so renaming only the collection row used to
+// orphan the whole collection's content.
+func (q *Queries) UpsertCollection(ctx context.Context, c CollectionSchema, oldSlug string) error {
 	ws := auth.WorkspaceFromContext(ctx)
 	fields, err := json.Marshal(c.Fields)
 	if err != nil {
 		return err
 	}
-	_, err = q.Pool.Exec(ctx,
+	tx, err := q.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx,
 		`UPDATE collections SET name=$3, slug=$4, description=$5, icon=$6, fields=$7, updated_at=$8 WHERE workspace_id=$1 AND id=$2`,
-		ws, c.ID, c.Name, c.Slug, c.Description, c.Icon, fields, c.UpdatedAt)
-	return err
+		ws, c.ID, c.Name, c.Slug, c.Description, c.Icon, fields, c.UpdatedAt); err != nil {
+		return err
+	}
+	if oldSlug != "" && oldSlug != c.Slug {
+		if _, err := tx.Exec(ctx,
+			`UPDATE content_items SET collection_slug=$3 WHERE workspace_id=$1 AND collection_slug=$2`,
+			ws, oldSlug, c.Slug); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // DeleteCollection menghapus koleksi dan seluruh kontennya pada workspace aktif.
@@ -111,16 +130,80 @@ func (q *Queries) DeleteCollection(ctx context.Context, id string) error {
 
 // ---------- Content items ----------
 
-func (q *Queries) ListContentByCollection(ctx context.Context, collection string) ([]ContentItem, error) {
+// ListContentPage returns one page of a collection plus the total match
+// count, with filtering, search, sorting, and the page window all in SQL.
+// The handler used to load the whole collection into memory and slice it,
+// so a large collection cost its full size on every list request — and
+// limit was uncapped, so one request could ask for all of it anyway.
+func (q *Queries) ListContentPage(ctx context.Context, collection, status, search, sortField string, sortDesc bool, limit, offset int) ([]ContentItem, int, error) {
 	ws := auth.WorkspaceFromContext(ctx)
+	where := `workspace_id = $1 AND collection_slug = $2 AND deleted_at IS NULL`
+	args := []interface{}{ws, collection}
+	if status != "" {
+		args = append(args, status)
+		where += fmt.Sprintf(` AND status = $%d`, len(args))
+	}
+	if search != "" {
+		args = append(args, "%"+search+"%")
+		where += fmt.Sprintf(` AND (data->>'title' ILIKE $%d OR data->>'name' ILIKE $%d
+			OR data->>'excerpt' ILIKE $%d OR data->>'summary' ILIKE $%d
+			OR slug ILIKE $%d OR seo->>'focusKeyword' ILIKE $%d)`,
+			len(args), len(args), len(args), len(args), len(args), len(args))
+	}
+	var total int
+	if err := q.Pool.QueryRow(ctx, `SELECT count(*) FROM content_items WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	order := "created_at DESC"
+	switch sortField {
+	case "createdAt", "updatedAt":
+		col := "created_at"
+		if sortField == "updatedAt" {
+			col = "updated_at"
+		}
+		order = col + " ASC"
+		if sortDesc {
+			order = col + " DESC"
+		}
+	case "status", "slug":
+		order = sortField + " ASC"
+		if sortDesc {
+			order = sortField + " DESC"
+		}
+	case "":
+		// default above
+	default:
+		// A data field: sort by its text form. The field name is bound as
+		// a parameter, never interpolated.
+		args = append(args, sortField)
+		order = fmt.Sprintf(`data->>$%d ASC NULLS LAST`, len(args))
+		if sortDesc {
+			order = fmt.Sprintf(`data->>$%d DESC NULLS LAST`, len(args))
+		}
+	}
+	args = append(args, limit, offset)
 	rows, err := q.Pool.Query(ctx,
 		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
-		 FROM content_items WHERE workspace_id = $1 AND collection_slug = $2 AND deleted_at IS NULL`, ws, collection)
+		 FROM content_items WHERE `+where+` ORDER BY `+order+fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)-1, len(args)),
+		args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
-	return scanContentItems(rows)
+	items, err := scanContentItems(rows)
+	return items, total, err
+}
+
+// WorkspaceExists reports whether a workspace id belongs to anyone: a
+// registered tenant's user row or any collection. The public sitemap
+// uses it so ?workspace=typo answers 404 instead of an empty sitemap
+// that looks like a site with no pages.
+func (q *Queries) WorkspaceExists(ctx context.Context, id string) (bool, error) {
+	var exists bool
+	err := q.Pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM users WHERE workspace_id=$1)
+		     OR EXISTS(SELECT 1 FROM collections WHERE workspace_id=$1)`, id).Scan(&exists)
+	return exists, err
 }
 
 func (q *Queries) ListAllContent(ctx context.Context) ([]ContentItem, error) {
@@ -550,7 +633,7 @@ func (q *Queries) ListMedia(ctx context.Context) ([]MediaAsset, error) {
 		`SELECT id, filename, title, alt_text, caption, url, thumbnail_url, mime_type,
 		        size, width, height, aspect_ratio, format, folder, tags,
 		        is_webp_converted, uploaded_at, uploaded_by, used_in_count
-		 FROM media_assets WHERE workspace_id=$1 ORDER BY uploaded_at DESC`, ws)
+		 FROM media_assets WHERE workspace_id=$1 ORDER BY uploaded_at DESC LIMIT 1000`, ws)
 	if err != nil {
 		return nil, err
 	}
@@ -631,8 +714,8 @@ func (q *Queries) UpdateMedia(ctx context.Context, id string, patch map[string]i
 	}
 	tags, _ := json.Marshal(updated.Tags)
 	_, err = q.Pool.Exec(ctx,
-		`UPDATE media_assets SET title=$2, alt_text=$3, caption=$4, folder=$5, tags=$6 WHERE id=$1`,
-		id, updated.Title, updated.AltText, updated.Caption, updated.Folder, tags)
+		`UPDATE media_assets SET title=$2, alt_text=$3, caption=$4, folder=$5, tags=$6 WHERE workspace_id=$7 AND id=$1`,
+		id, updated.Title, updated.AltText, updated.Caption, updated.Folder, tags, auth.WorkspaceFromContext(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -654,8 +737,8 @@ func (q *Queries) UpdateMediaWebP(ctx context.Context, id string, size int64, ur
 		_, err := q.Pool.Exec(ctx,
 			`UPDATE media_assets SET format='webp', mime_type='image/webp',
 			        filename = regexp_replace(filename, '\.[^.]+$', '') || '.webp',
-			        size=$2, url=$3, thumbnail_url=$3, is_webp_converted=true WHERE id=$1`,
-			id, size, url)
+			        size=$2, url=$3, thumbnail_url=$3, is_webp_converted=true WHERE workspace_id=$4 AND id=$1`,
+			id, size, url, auth.WorkspaceFromContext(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -663,8 +746,8 @@ func (q *Queries) UpdateMediaWebP(ctx context.Context, id string, size int64, ur
 		_, err := q.Pool.Exec(ctx,
 			`UPDATE media_assets SET format='webp', mime_type='image/webp',
 			        filename = regexp_replace(filename, '\.[^.]+$', '') || '.webp',
-			        size=$2, is_webp_converted=true WHERE id=$1`,
-			id, size)
+			        size=$2, is_webp_converted=true WHERE workspace_id=$3 AND id=$1`,
+			id, size, auth.WorkspaceFromContext(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -775,7 +858,7 @@ func (q *Queries) getAPIKey(ctx context.Context, id string) (*APIKey, error) {
 func scanUser(row rowScanner) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Name, &u.Email, &u.PasswordHash, &u.Role,
-		&u.WorkspaceID, &u.EmailVerified, &u.Avatar, &u.Title, &u.CreatedAt, &u.UpdatedAt)
+		&u.WorkspaceID, &u.EmailVerified, &u.Avatar, &u.Title, &u.SessionVersion, &u.CreatedAt, &u.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -784,20 +867,20 @@ func scanUser(row rowScanner) (*User, error) {
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (*User, error) {
 	return scanUser(q.Pool.QueryRow(ctx,
-		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, created_at, updated_at
+		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at
 		 FROM users WHERE email = $1`, strings.ToLower(email)))
 }
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (*User, error) {
 	return scanUser(q.Pool.QueryRow(ctx,
-		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, created_at, updated_at
+		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at
 		 FROM users WHERE id = $1`, id))
 }
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, created_at, updated_at
+		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at
 		 FROM users WHERE workspace_id = $1 ORDER BY created_at`, ws)
 	if err != nil {
 		return nil, err
@@ -848,6 +931,7 @@ func (q *Queries) RegisterUser(ctx context.Context, u User) (User, error) {
 	}
 	u.Role = "Admin"
 	u.EmailVerified = false
+	u.SessionVersion = 1
 
 	_, err = tx.Exec(ctx,
 		`INSERT INTO users (id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, created_at, updated_at)
@@ -903,7 +987,7 @@ func (q *Queries) ConsumeEmailVerification(ctx context.Context, tokenHash string
 	u, err := scanUser(tx.QueryRow(ctx,
 		`UPDATE users SET email_verified = true, updated_at = now()
 		 WHERE id = $1
-		 RETURNING id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, created_at, updated_at`,
+		 RETURNING id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at`,
 		userID))
 	if err != nil {
 		return nil, err
@@ -914,15 +998,21 @@ func (q *Queries) ConsumeEmailVerification(ctx context.Context, tokenHash string
 	return u, nil
 }
 
+// UpdateUserRole also bumps the session generation: a demoted (or
+// promoted) user's existing tokens carry the old role in their claims, so
+// they must stop working rather than keep the old privileges for 24h.
 func (q *Queries) UpdateUserRole(ctx context.Context, id, role string) error {
 	_, err := q.Pool.Exec(ctx,
-		`UPDATE users SET role=$2, updated_at=now() WHERE id=$1`, id, role)
+		`UPDATE users SET role=$2, session_version=session_version+1, updated_at=now() WHERE id=$1`, id, role)
 	return err
 }
 
+// UpdateUserPassword bumps the session generation for the same reason: a
+// password change is how a user evicts a stolen session, and it only works
+// if the stolen token dies with it.
 func (q *Queries) UpdateUserPassword(ctx context.Context, id, passwordHash string) error {
 	_, err := q.Pool.Exec(ctx,
-		`UPDATE users SET password_hash=$2, updated_at=now() WHERE id=$1`, id, passwordHash)
+		`UPDATE users SET password_hash=$2, session_version=session_version+1, updated_at=now() WHERE id=$1`, id, passwordHash)
 	return err
 }
 
@@ -1002,7 +1092,7 @@ func (q *Queries) ListTrash(ctx context.Context) ([]ContentItem, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	rows, err := q.Pool.Query(ctx,
 		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
-		 FROM content_items WHERE workspace_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC`, ws)
+		 FROM content_items WHERE workspace_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500`, ws)
 	if err != nil {
 		return nil, err
 	}

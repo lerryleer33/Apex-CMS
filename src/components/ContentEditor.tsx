@@ -72,9 +72,22 @@ const fallbackHeadline = (reason?: string, provider?: string): string => {
   }
 };
 
+// datetime-local inputs speak local wall-clock time; the API speaks UTC
+// ISO. Slicing the ISO string (the old code) showed the UTC time as if it
+// were local, so every save shifted the schedule by the timezone offset.
+const toLocalInputValue = (iso?: string): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 interface ContentEditorProps {
   item: ContentItem;
   collection: CollectionSchema;
+  /** True when the item exists only in the browser and has no server row yet. */
+  isNew?: boolean;
   onSave: (updatedItem: ContentItem) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onClose: () => void;
@@ -88,6 +101,7 @@ interface ContentEditorProps {
 
 export const ContentEditor: React.FC<ContentEditorProps> = ({
   item,
+  isNew = false,
   collection,
   onSave,
   onDelete,
@@ -99,9 +113,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   const [formData, setFormData] = useState<Record<string, FieldValue>>(item.data || {});
   const [status, setStatus] = useState<ContentStatus>(item.status || 'draft');
   const [slug, setSlug] = useState<string>(item.slug || '');
-  const [publishAt, setPublishAt] = useState<string>(
-    item.publishAt ? item.publishAt.slice(0, 16) : ''
-  );
+  const [publishAt, setPublishAt] = useState<string>(toLocalInputValue(item.publishAt));
   const [seo, setSeo] = useState<SeoMetadata>({
     metaTitle: item.seo?.metaTitle || '',
     metaDescription: item.seo?.metaDescription || '',
@@ -163,18 +175,21 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     applySlug: boolean;
   } | null>(null);
 
-  // Sync title to slug if new
+  // Slug and meta title follow the title while the editor has not touched
+  // them by hand. The old checks (!slug, !seo.metaTitle) followed only the
+  // first keystroke, leaving a one-letter slug behind.
+  const slugTouchedRef = React.useRef(!isNew);
+  const metaTitleTouchedRef = React.useRef(!isNew && !!item.seo?.metaTitle);
   const handleFieldChange = (key: string, value: FieldValue) => {
     setFormData(prev => ({ ...prev, [key]: value }));
     if (key === 'title' || key === 'name') {
-      if (!slug || slug === 'untitled') {
-        const autoSlug = String(value)
+      if (!slugTouchedRef.current) {
+        setSlug(String(value)
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
-          .replace(/(^-|-$)+/g, '');
-        setSlug(autoSlug);
+          .replace(/(^-|-$)+/g, ''));
       }
-      if (!seo.metaTitle) {
+      if (!metaTitleTouchedRef.current) {
         setSeo(prev => ({ ...prev, metaTitle: String(value).slice(0, 60) }));
       }
     }
@@ -442,12 +457,16 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   // Draft autosave: debounced PUT of the current draft 2s after the last edit,
   // but only when the draft actually differs from the last saved baseline.
   // Scoped to drafts — published/archived items only change via explicit Save.
+  // Latest autosave payload, for flushing when the editor closes inside
+  // the debounce window — the last edits used to die with the timer.
+  const pendingAutosaveRef = React.useRef<{ snapshot: string; payload: unknown } | null>(null);
   React.useEffect(() => {
-    if (status !== 'draft' || !permissions.canWriteContent) return;
+    if (isNew || status !== 'draft' || !permissions.canWriteContent) return;
     const snapshot = JSON.stringify({ data: formData, seo, slug });
     if (snapshot === baselineRef.current) return;
 
     setAutosaveState('dirty');
+    pendingAutosaveRef.current = { snapshot, payload: buildAutosavePayload() };
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     autosaveTimer.current = setTimeout(async () => {
       setAutosaveState('saving');
@@ -455,11 +474,12 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         const res = await authFetch(`/api/content/${item.collectionSlug}/${item.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildAutosavePayload())
+          body: JSON.stringify(pendingAutosaveRef.current?.payload ?? buildAutosavePayload())
         });
         const json = await readJsonResponse<any>(res);
         if (!json.success) throw new Error(json.error || 'Autosave failed');
         baselineRef.current = snapshot;
+        pendingAutosaveRef.current = null;
         setLastSavedAt(new Date());
         setAutosaveState('saved');
       } catch (e) {
@@ -470,11 +490,36 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     return () => {
       if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     };
-  }, [formData, seo, slug, status, permissions.canWriteContent]);
+  }, [formData, seo, slug, status, permissions.canWriteContent, isNew]);
+
+  // Flush a pending autosave when the editor unmounts (SPA navigation),
+  // and warn before a tab close that would drop unsaved edits.
+  React.useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (pendingAutosaveRef.current || (isNew && JSON.stringify({ data: formData, seo, slug }) !== baselineRef.current)) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isNew, formData, seo, slug]);
+  React.useEffect(() => () => {
+    const pending = pendingAutosaveRef.current;
+    if (pending && !isNew) {
+      pendingAutosaveRef.current = null;
+      authFetch(`/api/content/${item.collectionSlug}/${item.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(pending.payload),
+        keepalive: true
+      }).catch(() => { /* the tab is going away; beforeunload already warned */ });
+    }
+  }, []);
 
   // Autosave indicator label
-  const autosaveLabel =
-    autosaveState === 'dirty' ? 'Unsaved changes…'
+  const autosaveLabel = isNew
+    ? 'New item — Save to create it'
+    : autosaveState === 'dirty' ? 'Unsaved changes…'
       : autosaveState === 'saving' ? 'Autosaving…'
         : autosaveState === 'saved' ? (lastSavedAt ? `Draft saved ${lastSavedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Draft saved')
           : autosaveState === 'error' ? 'Autosave failed — use Save'
@@ -969,6 +1014,54 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                   );
                 }
 
+                if (field.type === 'json') {
+                  const text = typeof val === 'string' ? val : JSON.stringify(val ?? {}, null, 2);
+                  let jsonError = '';
+                  try { JSON.parse(text || '{}'); } catch { jsonError = 'Invalid JSON — fix it before saving, or the raw text is stored as-is.'; }
+                  return (
+                    <div key={field.id} className="bg-paper p-5 border border-rule">
+                      <label className="text-xs font-bold text-ink flex items-center gap-1.5 mb-2">
+                        <span>{field.name}</span>
+                        {field.required && <span className="text-accent">*</span>}
+                      </label>
+                      <textarea
+                        rows={6}
+                        value={text}
+                        onChange={(e) => {
+                          try {
+                            handleFieldChange(field.key, JSON.parse(e.target.value));
+                          } catch {
+                            handleFieldChange(field.key, e.target.value);
+                          }
+                        }}
+                        placeholder={field.placeholder || '{ }'}
+                        className="w-full font-mono text-xs bg-paper/50 border border-rule p-3 text-ink focus:outline-hidden focus:border-accent"
+                      />
+                      {jsonError
+                        ? <p className="text-[11px] text-accent mt-1">{jsonError}</p>
+                        : field.helpText && <p className="text-[11px] text-ink-faint mt-1">{field.helpText}</p>}
+                    </div>
+                  );
+                }
+
+                if (field.type === 'date') {
+                  return (
+                    <div key={field.id} className="bg-paper p-5 border border-rule">
+                      <label className="text-xs font-bold text-ink flex items-center gap-1.5 mb-2">
+                        <span>{field.name}</span>
+                        {field.required && <span className="text-accent">*</span>}
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={toLocalInputValue(fieldText(val))}
+                        onChange={(e) => handleFieldChange(field.key, e.target.value ? new Date(e.target.value).toISOString() : '')}
+                        className="w-full text-xs bg-paper/50 border border-rule p-2.5 text-ink focus:outline-hidden focus:border-accent"
+                      />
+                      {field.helpText && <p className="text-[11px] text-ink-faint mt-1">{field.helpText}</p>}
+                    </div>
+                  );
+                }
+
                 if (field.type === 'select') {
                   return (
                     <div key={field.id} className="bg-paper p-5 border border-rule">
@@ -981,12 +1074,19 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                         onChange={(e) => handleFieldChange(field.key, e.target.value)}
                         className="w-full text-xs bg-paper/50 border border-rule p-2.5 text-ink focus:outline-hidden focus:border-accent focus:border-accent"
                       >
+                        <option value="">— Select —</option>
                         {(field.options || []).map((opt) => (
                           <option key={opt} value={opt}>
                             {opt}
                           </option>
                         ))}
+                        {fieldText(val) && !(field.options || []).includes(fieldText(val)) && (
+                          <option value={fieldText(val)}>{fieldText(val)} (current)</option>
+                        )}
                       </select>
+                      {(!field.options || field.options.length === 0) && (
+                        <p className="text-[11px] text-accent mt-1">No options defined for this field — add them in Data Studio.</p>
+                      )}
                     </div>
                   );
                 }
@@ -1059,7 +1159,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                     <input
                       type="text"
                       value={slug}
-                      onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '-'))}
+                      onChange={(e) => { slugTouchedRef.current = true; setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '-')); }}
                       className="flex-1 bg-transparent font-mono text-xs text-ink focus:outline-hidden"
                     />
                   </div>
@@ -1313,7 +1413,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                   <input
                     type="text"
                     value={seo.metaTitle}
-                    onChange={(e) => setSeo({ ...seo, metaTitle: e.target.value })}
+                    onChange={(e) => { metaTitleTouchedRef.current = true; setSeo({ ...seo, metaTitle: e.target.value }); }}
                     placeholder="Engaging, clickable headline for search results"
                     className="w-full text-xs bg-paper border border-rule p-2.5 text-ink focus:outline-hidden focus:border-accent focus:border-accent font-medium"
                   />

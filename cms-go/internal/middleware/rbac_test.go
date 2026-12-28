@@ -26,7 +26,7 @@ func resetAuthEnv(t *testing.T) {
 func router() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(AuthRequired())
+	r.Use(AuthRequired(nil))
 	r.GET("/api/public", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"role":          string(GetRequestRole(c)),

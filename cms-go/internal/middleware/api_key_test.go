@@ -39,7 +39,7 @@ func editorOnlyRouter(checker KeyChecker) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(APIKeyAuth(checker))
-	r.Use(AuthRequired())
+	r.Use(AuthRequired(nil))
 	requireEditor := RequireRole(RoleAdmin, RoleEditor)
 	r.GET("/api/content/:collection", requireEditor, func(c *gin.Context) {
 		role := GetRequestRole(c)

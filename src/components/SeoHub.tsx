@@ -17,6 +17,7 @@ import { ContentItem } from '../types';
 import { fieldText } from '../utils/fieldValue';
 import { runSeoAudit } from '../utils/seoAuditor';
 import { SeoScoreBadge } from './SeoScoreBadge';
+import { useAuth } from '../context/AuthContext';
 
 interface SeoHubProps {
     items: ContentItem[];
@@ -24,6 +25,7 @@ interface SeoHubProps {
 }
 
 export const SeoHub: React.FC<SeoHubProps> = ({ items, onSelectItem }) => {
+    const { currentUser } = useAuth();
     const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sitemap' | 'robots' | 'simulator'>('overview');
     const [copied, setCopied] = useState(false);
     const [searchSimQuery, setSearchSimQuery] = useState('');
@@ -42,8 +44,12 @@ export const SeoHub: React.FC<SeoHubProps> = ({ items, onSelectItem }) => {
     const topScoring = [...auditedItems].sort((a, b) => b.audit.score - a.audit.score);
     const needsImprovement = auditedItems.filter(i => i.audit.score < 75);
 
-    const sitemapUrl = `${window.location.origin}/api/seo/sitemap.xml`;
-    const robotsUrl = `${window.location.origin}/api/seo/robots.txt`;
+    // A tenant's sitemap names its workspace; crawlers have no token to
+    // scope by. The operator workspace keeps the bare URL.
+    const wsParam = currentUser?.workspaceId && currentUser.workspaceId !== 'default'
+        ? `?workspace=${currentUser.workspaceId}` : '';
+    const sitemapUrl = `${window.location.origin}/api/seo/sitemap.xml${wsParam}`;
+    const robotsUrl = `${window.location.origin}/api/seo/robots.txt${wsParam}`;
 
     const handleCopy = (text: string) => {
         navigator.clipboard.writeText(text);
@@ -216,7 +222,7 @@ export const SeoHub: React.FC<SeoHubProps> = ({ items, onSelectItem }) => {
 
                             <div className="flex items-center gap-2">
                                 <a
-                                    href="/api/seo/sitemap.xml"
+                                    href={sitemapUrl}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="flex items-center gap-1.5 text-xs text-accent hover:text-ink bg-paper px-3 py-1.5 font-medium transition-colors"
@@ -267,7 +273,7 @@ ${publishedItems.map(({ item }) => ` <url>
                             </p>
                         </div>
                         <a
-                            href="/api/seo/robots.txt"
+                            href={robotsUrl}
                             target="_blank"
                             rel="noreferrer"
                             className="flex items-center gap-1.5 text-xs text-accent bg-paper px-3 py-1.5 font-medium"

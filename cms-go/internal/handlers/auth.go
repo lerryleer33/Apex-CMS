@@ -38,7 +38,7 @@ func publicUser(u *store.User) gin.H {
 
 // sessionPayload is the response body for register/login/me.
 func sessionPayload(u *store.User) (gin.H, error) {
-	token, err := auth.SignTokenWithWorkspace(u.ID, u.Name, u.Email, u.Role, u.WorkspaceID)
+	token, err := auth.SignTokenWithWorkspace(u.ID, u.Name, u.Email, u.Role, u.WorkspaceID, u.SessionVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +317,21 @@ func (d *Deps) ChangePassword(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	ok(c, gin.H{"message": "Password updated"}, nil)
+	// The password change revoked every existing session, including this
+	// one. Hand back a fresh token so the device that proved the old
+	// password stays signed in while every other session dies.
+	fresh, err := d.Queries.GetUserByID(ctx, u.ID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	payload, err := sessionPayload(fresh)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	payload["message"] = "Password updated. Other sessions have been signed out."
+	ok(c, payload, nil)
 }
 
 // passwordResetCooldown throttles minting reset links: a request inside this

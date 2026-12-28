@@ -156,14 +156,17 @@ func Connect(ctx context.Context, cfg PGConfig) (*pgxpool.Pool, error) {
 func DemoSeedingEnabled() bool { return demoSeedingEnabled() }
 
 // demoSeedingEnabled reports whether the built-in demo personas should be
-// seeded. Enabled by default for local development; set SEED_DEMO_USERS=0
-// (or false/no/off) on any publicly reachable deployment.
+// seeded. Off by default: the demo Admin password is printed in this
+// repository, so seeding must be an explicit local-development choice
+// (SEED_DEMO_USERS=1), never something a deployment gets by forgetting a
+// variable. Existing demo accounts in a database are not removed by this;
+// delete them in the studio if a deployment ever ran with seeding on.
 func demoSeedingEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("SEED_DEMO_USERS"))) {
-	case "0", "false", "no", "off":
-		return false
+	case "1", "true", "yes", "on":
+		return true
 	}
-	return true
+	return false
 }
 
 // BootstrapAdminFromEnv resolves ADMIN_EMAIL/ADMIN_PASSWORD and reports whether
@@ -247,10 +250,9 @@ func InitialsOf(name, fallback string) string {
 func seedIfEmpty(ctx context.Context, pool *pgxpool.Pool) error {
 	var n int
 
-	// Demo personas: ensured on every boot (idempotent) so local login
-	// credentials always work, even on existing databases. Disable in
-	// production with SEED_DEMO_USERS=0 — otherwise a publicly reachable
-	// deployment ships a known Admin password.
+	// Demo personas: only when explicitly enabled for local development
+	// (SEED_DEMO_USERS=1). Ensured on every boot (idempotent) so local
+	// login credentials always work, even on existing databases.
 	if demoSeedingEnabled() {
 		demoPassword := envOr("DEMO_PASSWORD", "demo1234")
 		demoUsers := []User{

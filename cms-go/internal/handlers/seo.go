@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/ai"
+	"moderncms/internal/auth"
 	"moderncms/internal/store"
 )
 
@@ -41,12 +43,36 @@ func withNotice(payload gin.H, source, reason, provider, detail string) gin.H {
 	return payload
 }
 
+// sitemapWorkspace resolves which tenant a public SEO request is for.
+// Crawlers carry no token, so a tenant names its workspace explicitly:
+// /api/seo/sitemap.xml?workspace=ws_<id>. Without the parameter the
+// request keeps its ambient workspace — the signed-in user's own, or
+// "default" for anonymous traffic, as before. Only published,
+// indexable URLs are listed either way, so naming a workspace reveals
+// nothing that tenant's public content API does not already serve.
+func (d *Deps) sitemapWorkspace(c *gin.Context) (string, bool) {
+	ws := strings.TrimSpace(c.Query("workspace"))
+	if ws == "" {
+		return auth.WorkspaceFromContext(c.Request.Context()), true
+	}
+	exists, err := d.Queries.WorkspaceExists(c.Request.Context(), ws)
+	if err != nil || !exists {
+		fail(c, http.StatusNotFound, "Workspace not found")
+		return "", false
+	}
+	return ws, true
+}
+
 // Sitemap mirrors GET /api/seo/sitemap.xml.
 func (d *Deps) Sitemap(c *gin.Context) {
 	baseURL := publicBaseURL(c)
+	ws, okWs := d.sitemapWorkspace(c)
+	if !okWs {
+		return
+	}
 
 	var urls strings.Builder
-	items, err := d.Queries.ListAllContent(c.Request.Context())
+	items, err := d.Queries.ListAllContent(auth.WithWorkspace(c.Request.Context(), ws))
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
@@ -58,10 +84,17 @@ func (d *Deps) Sitemap(c *gin.Context) {
 		if strings.Contains(item.SEO.Robots, "noindex") {
 			continue
 		}
-		loc := item.SEO.CanonicalURL
+		loc := strings.TrimSpace(item.SEO.CanonicalURL)
+		if loc != "" && !strings.HasPrefix(loc, "http://") && !strings.HasPrefix(loc, "https://") {
+			loc = "" // a canonical is an absolute URL or it is not one
+		}
 		if loc == "" {
 			loc = fmt.Sprintf("%s/%s/%s", baseURL, item.CollectionSlug, item.Slug)
 		}
+		// Everything interpolated into the XML is escaped: a canonical
+		// URL containing </loc><url>… used to inject arbitrary sitemap
+		// entries (or break the document for every crawler).
+		loc = xmlEscape(loc)
 		lastMod := item.UpdatedAt.Format("2006-01-02")
 		priority := "0.7"
 		if isTruthy(item.Data["featured"]) {
@@ -79,23 +112,40 @@ func (d *Deps) Sitemap(c *gin.Context) {
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
-%s</urlset>`, baseURL, time.Now().UTC().Format("2006-01-02"), urls.String())
+%s</urlset>`, xmlEscape(baseURL), time.Now().UTC().Format("2006-01-02"), urls.String())
 
 	c.Header("Content-Type", "application/xml")
 	c.String(http.StatusOK, sitemap)
 }
 
-// Robots mirrors GET /api/seo/robots.txt.
+// xmlEscape escapes a string for XML text content.
+func xmlEscape(s string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(s))
+	return b.String()
+}
+
+// Robots mirrors GET /api/seo/robots.txt. A tenant's robots.txt points
+// at its own sitemap: /api/seo/robots.txt?workspace=ws_<id>.
 func (d *Deps) Robots(c *gin.Context) {
 	baseURL := publicBaseURL(c)
+	ws, okWs := d.sitemapWorkspace(c)
+	if !okWs {
+		return
+	}
+	sitemapURL := baseURL + "/api/seo/sitemap.xml"
+	if ws != auth.DefaultWorkspaceID {
+		sitemapURL += "?workspace=" + ws
+	}
 	c.Header("Content-Type", "text/plain")
 	c.String(http.StatusOK, fmt.Sprintf(`User-agent: *
 Allow: /
+Allow: /api/seo/
 Disallow: /admin
 Disallow: /api/
 
-Sitemap: %s/api/seo/sitemap.xml
-`, baseURL))
+Sitemap: %s
+`, sitemapURL))
 }
 
 type seoOptimizeBody struct {
