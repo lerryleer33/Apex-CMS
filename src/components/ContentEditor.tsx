@@ -32,6 +32,7 @@ import { GoogleSerpPreview } from './GoogleSerpPreview';
 import { SeoScoreBadge } from './SeoScoreBadge';
 import { MediaLibrary } from './MediaLibrary';
 import { Markdown } from './Markdown';
+import { TagPicker, tagList } from './TagPicker';
 import { useAuth } from '../context/AuthContext';
 
 /**
@@ -190,9 +191,12 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     reason?: string;
     provider?: string;
     detail?: string;
+    /** Values for the collection's own text fields, keyed by field key. */
+    fields?: Record<string, string>;
     applyDraft: boolean;
     applySummary: boolean;
     applySeo: boolean;
+    applyFields: boolean;
     applySlug: boolean;
   } | null>(null);
 
@@ -307,7 +311,21 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
           type: target,
           tone: aiTone,
           focusKeyword: seo.focusKeyword,
-          category: formData.category || collection.name
+          category: formData.category || collection.name,
+          // The collection's own text fields (challenge/approach/result and
+          // friends) ride along so AI All fills them too, not only the
+          // standard content/excerpt pair. Title, slug, media and typed
+          // fields stay the editor's.
+          fields: collection.fields
+            .filter(f => (['text', 'textarea', 'markdown', 'select'].includes(f.type)
+              || (f.type === 'json' && (/tag/i.test(f.key) || /tag/i.test(f.name) || /json array/i.test(f.helpText || ''))))
+              && !f.isTitleField
+              && !['title', 'name', 'slug', 'content', 'description', 'excerpt', 'summary', 'shortSummary', 'shortDescription', 'category'].includes(f.key))
+            .map(f => ({
+              key: f.key, name: f.name,
+              type: f.type === 'json' ? 'json array of tag strings' : f.type,
+              helpText: f.helpText, options: f.options
+            }))
         })
       });
 
@@ -326,6 +344,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         seo: aiData?.seo,
         readTime: aiData?.readTime,
         keyTakeaways: aiData?.keyTakeaways,
+        fields: aiData?.fields,
         source: json.source,
         reason: json.reason,
         provider: json.provider,
@@ -333,6 +352,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         applyDraft: target === 'all' || target === 'draft',
         applySummary: target === 'all' || target === 'summary',
         applySeo: target === 'all' || target === 'seo',
+        applyFields: target === 'all',
         applySlug: !slug || slug === 'untitled' || slug.startsWith('new-')
       });
     } catch (err) {
@@ -376,6 +396,23 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
       updates[summaryKey] = generatedResultModal.excerpt;
     }
 
+    // 2b. The collection's own fields (challenge/approach/result, ...)
+    if (generatedResultModal.applyFields && generatedResultModal.fields) {
+      for (const [key, value] of Object.entries(generatedResultModal.fields)) {
+        if (!value || !collection.fields.some(f => f.key === key)) continue;
+        const field = collection.fields.find(f => f.key === key);
+        if (field?.type === 'json') {
+          // Tag fields arrive as a JSON array string; store the array itself.
+          updates[key] = tagList(value);
+          continue;
+        }
+        const existingText = formData[key];
+        updates[key] = mode === 'append' && typeof existingText === 'string' && existingText
+          ? `${existingText}\n\n${value}`
+          : value;
+      }
+    }
+
     if (Object.keys(updates).length > 0) {
       setFormData(prev => ({ ...prev, ...updates }));
     }
@@ -402,6 +439,10 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     if (generatedResultModal.applyDraft) appliedSummary.push('Article Draft');
     if (generatedResultModal.applySummary) appliedSummary.push('Summary');
     if (generatedResultModal.applySeo) appliedSummary.push('SEO Description');
+    if (generatedResultModal.applyFields && generatedResultModal.fields
+      && Object.keys(generatedResultModal.fields).length > 0) {
+      appliedSummary.push(`${Object.keys(generatedResultModal.fields).length} Field Koleksi`);
+    }
 
     setAiFeedbackToast({
       text: `Successfully applied ${appliedSummary.join(', ')} to your document!`,
@@ -1042,6 +1083,27 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                 }
 
                 if (field.type === 'json') {
+                  // A JSON-array tag field gets a picker, not a raw textarea
+                  // editors must hand-write brackets into.
+                  const isTagField = /tag/i.test(field.key) || /tag/i.test(field.name)
+                    || /json array/i.test(field.helpText || '');
+                  if (isTagField) {
+                    return (
+                      <div key={field.id} className="bg-paper p-5 border border-rule">
+                        <label className="text-xs font-bold text-ink flex items-center gap-1.5 mb-2">
+                          <span>{field.name}</span>
+                          {field.required && <span className="text-accent">*</span>}
+                        </label>
+                        <TagPicker
+                          value={tagList(val)}
+                          onChange={(tags) => handleFieldChange(field.key, tags)}
+                        />
+                        <p className="text-[11px] text-ink-faint mt-1">
+                          Klik untuk memilih dari saran, atau ketik lalu Enter untuk tag sendiri.
+                        </p>
+                      </div>
+                    );
+                  }
                   const text = typeof val === 'string' ? val : JSON.stringify(val ?? {}, null, 2);
                   let jsonError = '';
                   try { JSON.parse(text || '{}'); } catch { jsonError = 'Invalid JSON — fix it before saving, or the raw text is stored as-is.'; }
@@ -1797,6 +1859,44 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                         className="w-full bg-paper border border-rule text-xs text-ink-soft p-2.5 focus:outline-none focus:border-accent leading-relaxed resize-y"
                       />
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Collection fields preview / editable */}
+              {generatedResultModal.fields && Object.keys(generatedResultModal.fields).length > 0 && (
+                <div className="border border-rule overflow-hidden bg-paper">
+                  <div className="bg-wash/60 p-3 border-b border-rule flex items-center justify-between">
+                    <label className="flex items-center gap-2 text-xs font-bold text-ink cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={generatedResultModal.applyFields}
+                        onChange={(e) => setGeneratedResultModal({ ...generatedResultModal, applyFields: e.target.checked })}
+                        className="w-4 h-4 text-accent rounded border-rule focus:border-accent"
+                      />
+                      <span>Field Koleksi</span>
+                    </label>
+                    <span className="text-[11px] text-ink-soft font-mono">
+                      {Object.keys(generatedResultModal.fields).length} field
+                    </span>
+                  </div>
+                  <div className="p-3.5 space-y-3 bg-paper">
+                    {Object.entries(generatedResultModal.fields).map(([key, value]) => (
+                      <div key={key}>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
+                          {collection.fields.find(f => f.key === key)?.name || key}
+                        </span>
+                        <textarea
+                          value={value}
+                          onChange={(e) => setGeneratedResultModal({
+                            ...generatedResultModal,
+                            fields: { ...generatedResultModal.fields, [key]: e.target.value }
+                          })}
+                          rows={3}
+                          className="w-full bg-paper border border-rule text-xs text-ink p-2.5 mt-1 focus:outline-none focus:border-accent leading-relaxed resize-y"
+                        />
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

@@ -264,6 +264,46 @@ type generateContentBody struct {
 	Tone           string `json:"tone"`
 	FocusKeyword   string `json:"focusKeyword"`
 	Category       string `json:"category"`
+	// Fields are the collection's own text-like fields beyond the standard
+	// content/excerpt pair (a case study's challenge/approach/result). AI All
+	// used to leave them empty because the model was never told they exist.
+	Fields []struct {
+		Key     string   `json:"key"`
+		Name    string   `json:"name"`
+		Type    string   `json:"type"`
+		Help    string   `json:"helpText"`
+		Options []string `json:"options"`
+	} `json:"fields"`
+}
+
+// fieldsBrief renders the extra-fields instruction and the JSON keys the
+// model must answer with, or empty strings when the collection has none.
+func fieldsBrief(body generateContentBody) (instruction, schemaKeys string) {
+	var lines []string
+	var keys []string
+	for _, f := range body.Fields {
+		key := strings.TrimSpace(f.Key)
+		if key == "" || len(keys) >= 20 {
+			continue
+		}
+		label := orDefault(strings.TrimSpace(f.Name), key)
+		detail := f.Type
+		if len(f.Options) > 0 {
+			detail += ", one of: " + strings.Join(f.Options, " | ")
+		}
+		if strings.TrimSpace(f.Help) != "" {
+			detail += "; " + strings.TrimSpace(f.Help)
+		}
+		lines = append(lines, fmt.Sprintf("   - %q (%s, %s)", key, label, detail))
+		keys = append(keys, fmt.Sprintf("%q:\"...\"", key))
+	}
+	if len(keys) == 0 {
+		return "", ""
+	}
+	instruction = "\n7. COLLECTION FIELDS: Also write a value for each of these fields of this collection, in the same language, specific to the title — a short paragraph for textarea/markdown fields, one line for text fields, exactly one of the listed options for select fields, and a JSON array of 3-8 short strings for json array fields:\n" +
+		strings.Join(lines, "\n")
+	schemaKeys = `,"fields":{` + strings.Join(keys, ",") + "}"
+	return instruction, schemaKeys
 }
 
 // GenerateContent mirrors POST /api/ai/generate-content.
@@ -301,6 +341,7 @@ func (d *Deps) generateContentResult(c *gin.Context, body generateContentBody) (
 			withNotice(gin.H{}, "smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy()))
 	}
 	cfg := state.Config
+	fieldsInstruction, fieldsSchema := fieldsBrief(body)
 
 	prompt := fmt.Sprintf(`You are a world-class digital editor, senior tech journalist, and SEO strategist.
 Create an in-depth, high-value editorial publication based on this brief:
@@ -321,12 +362,12 @@ EDITORIAL REQUIREMENTS:
    - metaDescription: 120-155 characters highlighting clear benefits for the searcher.
    - focusKeyword: The single most impactful target search query.
 5. ESTIMATED READ TIME: Realistic reading time in minutes (integer, typically 4-6).
-6. KEY TAKEAWAYS: Array of 3-4 concise, high-value bullet points.
+6. KEY TAKEAWAYS: Array of 3-4 concise, high-value bullet points.%s
 
 Return ONLY a valid JSON object matching this structure:
-{"content":"# ... (full markdown article)","excerpt":"...","metaTitle":"...","metaDescription":"...","focusKeyword":"...","estimatedReadTime":4,"keyTakeaways":["...","...","..."]}`,
+{"content":"# ... (full markdown article)","excerpt":"...","metaTitle":"...","metaDescription":"...","focusKeyword":"...","estimatedReadTime":4,"keyTakeaways":["...","...","..."]%s}`,
 		cleanTitle, orDefault(body.CollectionSlug, "articles"), orDefault(body.Tone, "engaging"),
-		orDefault(body.Category, "General"), keywordLine(body.FocusKeyword))
+		orDefault(body.Category, "General"), keywordLine(body.FocusKeyword), fieldsInstruction, fieldsSchema)
 
 	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
@@ -374,11 +415,33 @@ Return ONLY a valid JSON object matching this structure:
 		},
 		"readTime":     readTimeVal,
 		"keyTakeaways": parsed["keyTakeaways"],
+		"fields":       parsedFields(parsed, body),
 	}, gin.H{
 		"source": cfg.Provider,
 		"title":  cleanTitle,
 		"type":   orDefault(body.Type, "all"),
 	})
+}
+
+// parsedFields keeps only the field keys the brief asked for, as strings, so
+// a model inventing extra keys cannot write into fields nobody requested.
+func parsedFields(parsed map[string]interface{}, body generateContentBody) gin.H {
+	out := gin.H{}
+	raw, _ := parsed["fields"].(map[string]interface{})
+	for _, f := range body.Fields {
+		if v := strings.TrimSpace(str(raw[f.Key])); v != "" {
+			out[f.Key] = v
+			continue
+		}
+		// Tag fields answer with a real JSON array; carry it as its JSON
+		// text so the field map stays string-valued end to end.
+		if arr, ok := raw[f.Key].([]interface{}); ok && len(arr) > 0 {
+			if encoded, err := json.Marshal(arr); err == nil {
+				out[f.Key] = string(encoded)
+			}
+		}
+	}
+	return out
 }
 
 func defaultSchemaJsonLd(title, description, keyword string) string {
