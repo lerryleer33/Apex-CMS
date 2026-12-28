@@ -88,6 +88,11 @@ services:
       OPENROUTER_API_BASE: ${OPENROUTER_API_BASE:-}
       GEMINI_API_BASE: ${GEMINI_API_BASE:-}
       QWEN_API_BASE: ${QWEN_API_BASE:-}
+      # Cloudflare Workers AI: token plus the account id its endpoint is scoped to.
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      CLOUDFLARE_API_KEY: ${CLOUDFLARE_API_KEY:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_API_BASE: ${CLOUDFLARE_API_BASE:-}
       # Only raises the packaged budget for one generation.
       AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-}
       # How often a slow generation keeps the connection visibly alive, so a CDN

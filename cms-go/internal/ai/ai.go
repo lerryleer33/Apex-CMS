@@ -1,10 +1,11 @@
-// Package ai talks to a text-generation provider. Three are wired today:
+// Package ai talks to a text-generation provider. Four are wired today:
 //
 //	gemini      – Google's generateContent API
 //	openrouter  – an OpenAI-compatible /chat/completions endpoint that fronts
 //	              many models behind one key
 //	qwen        – Alibaba Model Studio, whose OpenAI-compatible endpoint serves
 //	              the Qwen family
+//	cloudflare  – Cloudflare Workers AI, OpenAI-compatible, account-scoped
 //
 // The two that speak /chat/completions also share its JSON-object requirement:
 // the request is rejected unless the messages mention JSON, so prompts are
@@ -44,6 +45,7 @@ const (
 	ProviderGemini     = "gemini"
 	ProviderOpenRouter = "openrouter"
 	ProviderQwen       = "qwen"
+	ProviderCloudflare = "cloudflare"
 	ProviderNone       = "none"
 )
 
@@ -61,6 +63,11 @@ const (
 	// DefaultQwenBaseChina is named in the studio's note so an operator whose key
 	// came from the Beijing console has the alternative to hand.
 	DefaultQwenBaseChina = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+	// DefaultCloudflareBase is Workers AI's OpenAI-compatible endpoint. It is
+	// account-scoped, so {account_id} must be replaced with the operator's
+	// Cloudflare account id — in the studio's base URL field, or through
+	// CLOUDFLARE_ACCOUNT_ID in the environment.
+	DefaultCloudflareBase = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
 )
 
 // Defaults used when an operator picks a provider without naming a model.
@@ -68,6 +75,7 @@ const (
 	DefaultGeminiModel     = "gemini-2.0-flash"
 	DefaultOpenRouterModel = "openai/gpt-4o-mini"
 	DefaultQwenModel       = "qwen-plus"
+	DefaultCloudflareModel = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 )
 
 // maxErrorBody caps how much of a provider's error body is repeated back. It is
@@ -196,6 +204,22 @@ func Providers() []Provider {
 				"qwen-long",
 			},
 		},
+		{
+			ID:           ProviderCloudflare,
+			Label:        "Cloudflare Workers AI",
+			DefaultModel: DefaultCloudflareModel,
+			KeyURL:       "https://dash.cloudflare.com/profile/api-tokens",
+			DefaultBase:  DefaultCloudflareBase,
+			BaseNote: "Workers AI is account-scoped: replace {account_id} in the base URL " +
+				"with your Cloudflare account id (dashboard → Workers & Pages), and use an " +
+				"API token with Workers AI permission as the key.",
+			CuratedModels: []string{
+				DefaultCloudflareModel,
+				"@cf/meta/llama-3.1-8b-instruct",
+				"@cf/openai/gpt-oss-120b",
+				"@cf/openai/gpt-oss-20b",
+			},
+		},
 	}
 }
 
@@ -239,11 +263,13 @@ func (c Config) Ready() bool { return c.Provider != ProviderNone && c.APIKey != 
 // FromEnv builds a Config from the deployment environment: the deploy-time
 // default that the studio's stored setting overrides.
 //
-//	AI_PROVIDER         – "gemini", "openrouter" or "qwen"
+//	AI_PROVIDER         – "gemini", "openrouter", "qwen" or "cloudflare"
 //	AI_MODEL            – model id; defaults per provider
 //	GEMINI_API_KEY      – key for gemini
 //	OPENROUTER_API_KEY  – key for openrouter
 //	QWEN_API_KEY        – key for qwen (DASHSCOPE_API_KEY is accepted too)
+//	CLOUDFLARE_API_TOKEN – Workers AI token (CLOUDFLARE_API_KEY accepted too)
+//	CLOUDFLARE_ACCOUNT_ID – builds the account-scoped Workers AI base URL
 //	<PROVIDER>_API_BASE – endpoint override, e.g. QWEN_API_BASE for a region
 //
 // A key without AI_PROVIDER names the provider, so each variable keeps working
@@ -253,7 +279,7 @@ func FromEnv() Config {
 	keys := providerKeys()
 
 	if provider == "" {
-		for _, candidate := range []string{ProviderOpenRouter, ProviderGemini, ProviderQwen} {
+		for _, candidate := range []string{ProviderOpenRouter, ProviderGemini, ProviderQwen, ProviderCloudflare} {
 			if keys[candidate] != "" {
 				provider = candidate
 				break
@@ -261,11 +287,17 @@ func FromEnv() Config {
 		}
 	}
 
+	base := envBase(provider)
+	if base == "" && strings.EqualFold(strings.TrimSpace(provider), ProviderCloudflare) {
+		if account := strings.TrimSpace(os.Getenv("CLOUDFLARE_ACCOUNT_ID")); account != "" {
+			base = strings.Replace(DefaultCloudflareBase, "{account_id}", account, 1)
+		}
+	}
 	cfg := Normalize(Config{
 		Provider: provider,
 		Model:    os.Getenv("AI_MODEL"),
 		APIKey:   keys[strings.ToLower(strings.TrimSpace(provider))],
-		Base:     envBase(provider),
+		Base:     base,
 	})
 	if !cfg.Ready() {
 		return Config{Provider: ProviderNone}
@@ -289,6 +321,7 @@ func providerKeys() map[string]string {
 		ProviderOpenRouter: envKey("OPENROUTER_API_KEY"),
 		ProviderGemini:     envKey("GEMINI_API_KEY"),
 		ProviderQwen:       qwenKey(),
+		ProviderCloudflare: cloudflareKey(),
 	}
 }
 
@@ -301,6 +334,16 @@ func qwenKey() string {
 		return k
 	}
 	return envKey("DASHSCOPE_API_KEY")
+}
+
+// cloudflareKey reads the Workers AI credential under either name Cloudflare
+// uses for it: API tokens are CLOUDFLARE_API_TOKEN, older tooling says
+// CLOUDFLARE_API_KEY.
+func cloudflareKey() string {
+	if k := envKey("CLOUDFLARE_API_TOKEN"); k != "" {
+		return k
+	}
+	return envKey("CLOUDFLARE_API_KEY")
 }
 
 // envKey reads a provider credential from the environment, treating a documented
@@ -420,7 +463,7 @@ func Generate(ctx context.Context, cfg Config, prompt string) (string, error) {
 	switch cfg.Provider {
 	case ProviderGemini:
 		res, err = generateGemini(ctx, cfg, prompt)
-	case ProviderOpenRouter, ProviderQwen:
+	case ProviderOpenRouter, ProviderQwen, ProviderCloudflare:
 		res, err = generateChatCompletions(ctx, cfg, prompt)
 	default:
 		return "", fmt.Errorf("ai: unsupported provider %q", cfg.Provider)
@@ -477,16 +520,23 @@ func generateGemini(ctx context.Context, cfg Config, prompt string) (string, err
 // JSON-object mode. Two providers on one code path means a fix for one is a fix
 // for both, and the request shape is proven once.
 func generateChatCompletions(ctx context.Context, cfg Config, prompt string) (string, error) {
+	if strings.Contains(endpoint(cfg, cfg.Provider), "{account_id}") {
+		return "", fmt.Errorf("ai: %s base URL still contains {account_id} — replace it with your Cloudflare account id in Settings → AI", cfg.Provider)
+	}
 	body := map[string]any{
 		"model": cfg.Model,
 		"messages": []map[string]any{
 			{"role": "user", "content": ensureJSONKeyword(prompt)},
 		},
-		// Both providers pass this through to the model, so models that support
-		// structured output answer with a JSON object rather than prose wrapped
-		// in a code fence.
-		"response_format": map[string]any{"type": "json_object"},
-		"temperature":     0.2,
+		"temperature": 0.2,
+	}
+	if cfg.Provider != ProviderCloudflare {
+		// OpenRouter and Model Studio pass this through to the model, so models
+		// that support structured output answer with a JSON object rather than
+		// prose wrapped in a code fence. Workers AI models vary in JSON-mode
+		// support and some reject the field, so Cloudflare relies on the prompt
+		// plus CleanJSON instead.
+		body["response_format"] = map[string]any{"type": "json_object"}
 	}
 	url := endpoint(cfg, cfg.Provider) + "/chat/completions"
 	headers := map[string]string{"Authorization": "Bearer " + cfg.APIKey}
@@ -548,7 +598,7 @@ func ListModels(ctx context.Context, cfg Config) ([]Model, bool) {
 		err    error
 	)
 	switch cfg.Provider {
-	case ProviderOpenRouter, ProviderQwen:
+	case ProviderOpenRouter, ProviderQwen, ProviderCloudflare:
 		models, err = listCompatibleModels(ctx, cfg)
 	case ProviderGemini:
 		models, err = listGeminiModels(ctx, cfg)

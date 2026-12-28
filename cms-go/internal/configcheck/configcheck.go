@@ -162,6 +162,7 @@ func Env() []Problem {
 		{[]string{"OPENROUTER_API_KEY"}, ai.ProviderOpenRouter},
 		{[]string{"GEMINI_API_KEY"}, ai.ProviderGemini},
 		{[]string{"QWEN_API_KEY", "DASHSCOPE_API_KEY"}, ai.ProviderQwen},
+		{[]string{"CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY"}, ai.ProviderCloudflare},
 	} {
 		name := strings.Join(c.envs, " or ")
 		raw := ""

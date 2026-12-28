@@ -85,7 +85,7 @@ All data lives in **PostgreSQL** (`cms-go/internal/store`): the schema is create
 | Frontend | React 19, TypeScript (zero `any`), Vite 6, Tailwind CSS 4 |
 | Animation | Motion (Framer Motion) |
 | Icons | lucide-react |
-| AI | Google Gemini, OpenRouter or Alibaba Qwen — chosen in Settings → AI & Models, with `AI_PROVIDER`/`GEMINI_API_KEY`/`OPENROUTER_API_KEY`/`QWEN_API_KEY` as deploy-time defaults (all optional). An Alibaba key is bound to the region that issued it, so the screen also takes an endpoint |
+| AI | Google Gemini, OpenRouter, Alibaba Qwen or Cloudflare Workers AI — chosen in Settings → AI & Models, with `AI_PROVIDER`/`GEMINI_API_KEY`/`OPENROUTER_API_KEY`/`QWEN_API_KEY`/`CLOUDFLARE_API_TOKEN` as deploy-time defaults (all optional). An Alibaba key is bound to the region that issued it and Workers AI is account-scoped, so the screen also takes an endpoint |
 
 ---
 
@@ -573,13 +573,15 @@ Not there yet: resources and prompts (only tools), no per-tool audit trail beyon
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `AI_PROVIDER` | No | Deploy-time default provider: `gemini`, `openrouter` or `qwen`. Empty infers it from whichever key is set |
+| `AI_PROVIDER` | No | Deploy-time default provider: `gemini`, `openrouter`, `qwen` or `cloudflare`. Empty infers it from whichever key is set |
 | `AI_MODEL` | No | Deploy-time default model id |
 | `QWEN_API_KEY` | No | Alibaba Model Studio (Qwen) key; `DASHSCOPE_API_KEY` is accepted as well, and the value stored in the studio wins over both |
 | `QWEN_API_BASE` | No | Model Studio endpoint for the region the key was created in. Alibaba keys do not work across regions, and the studio's **Base URL** field overrides this without a redeploy |
 | `GEMINI_API_KEY` | No | Gemini key; the value stored in the studio wins over it |
 | `OPENROUTER_API_KEY` | No | OpenRouter key; the value stored in the studio wins over it |
-| `OPENROUTER_API_BASE`, `GEMINI_API_BASE` | No | Override the provider API hosts (proxies, the e2e suite's stand-ins) |
+| `CLOUDFLARE_API_TOKEN` | No | Cloudflare Workers AI token (`CLOUDFLARE_API_KEY` accepted too); the value stored in the studio wins over it |
+| `CLOUDFLARE_ACCOUNT_ID` | No | Cloudflare account id; builds the account-scoped Workers AI endpoint when no base URL is stored |
+| `OPENROUTER_API_BASE`, `GEMINI_API_BASE`, `CLOUDFLARE_API_BASE` | No | Override the provider API hosts (proxies, the e2e suite's stand-ins) |
 | `APP_URL` | With email | Public base URL used in `sitemap.xml` / `robots.txt` and emailed reset/verification links. Required when `RESEND_API_KEY` is set — emailed links are never built from the request Host header. Derived from the request host if unset and email is off |
 | `TRUSTED_PROXIES` | No | Comma-separated proxy IPs/CIDRs whose `X-Forwarded-*` headers may be believed (client IP for auth throttling, forwarded proto). Unset = forwarded headers are ignored |
 | `PGHOST` | No | PostgreSQL host (default `localhost`) |

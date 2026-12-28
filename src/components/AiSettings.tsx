@@ -109,6 +109,10 @@ export const AiSettings: React.FC = () => {
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
   const [base, setBase] = useState('');
+  // Cloudflare Workers AI is account-scoped: the account id is part of the
+  // endpoint, so it gets its own field instead of asking the operator to
+  // hand-edit a template URL.
+  const [accountId, setAccountId] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [models, setModels] = useState<ModelsPayload | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -151,6 +155,8 @@ export const AiSettings: React.FC = () => {
       // "the provider's own endpoint", and writing the resolved default here
       // would freeze today's default into the database.
       setBase(payload.stored?.base || '');
+      const account = payload.stored?.base?.match(/\/accounts\/([^/]+)\//);
+      setAccountId(account && account[1] !== '{account_id}' ? account[1] : '');
     } catch (e) {
       // The reader names why the call failed — an edge timeout, a gateway, a
       // reply that was HTML — instead of collapsing every case into "no server".
@@ -169,6 +175,13 @@ export const AiSettings: React.FC = () => {
     () => state?.providers.find((p) => p.id === provider) ?? null,
     [state, provider]
   );
+
+  // What actually gets saved/tested: for Cloudflare the account id field
+  // builds the endpoint, unless the operator overrode the base URL by hand.
+  const effectiveBase =
+    provider === 'cloudflare' && accountId.trim()
+      ? `https://api.cloudflare.com/client/v4/accounts/${accountId.trim()}/ai/v1`
+      : base;
 
   const suggestions = useMemo(() => {
     const live = models?.provider === provider ? models.models.map((m) => m.id) : [];
@@ -204,7 +217,7 @@ export const AiSettings: React.FC = () => {
       const res = await authFetch('/api/settings/ai', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, model, apiKey, baseUrl: base })
+        body: JSON.stringify({ provider, model, apiKey, baseUrl: effectiveBase })
       });
       const body = await readJsonResponse<any>(res);
       if (!res.ok || !body.success) {
@@ -231,7 +244,7 @@ export const AiSettings: React.FC = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // Sending the draft lets an operator check a key before storing it.
-        body: JSON.stringify({ provider, model, apiKey, baseUrl: base })
+        body: JSON.stringify({ provider, model, apiKey, baseUrl: effectiveBase })
       });
       const body = await readJsonResponse<any>(res);
       if (!res.ok || !body.success) {
@@ -292,7 +305,7 @@ export const AiSettings: React.FC = () => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
       <header className="mb-8">
         <p className="label-editorial">Settings</p>
         <h1 className="font-serif text-3xl text-ink mt-2">AI &amp; Models</h1>
@@ -443,6 +456,13 @@ export const AiSettings: React.FC = () => {
                     onChange={(e) => {
                       setProvider(e.target.value);
                       setModel('');
+                      // A base URL belongs to the provider it was typed for;
+                      // carrying Qwen's endpoint into Cloudflare (or back)
+                      // would save a credential against the wrong host.
+                      if (e.target.value !== state.stored?.provider) {
+                        setBase('');
+                        setAccountId('');
+                      }
                       setModels(null);
                       setTestResult(null);
                     }}
@@ -511,6 +531,30 @@ export const AiSettings: React.FC = () => {
                 </p>
               </div>
 
+              {provider === 'cloudflare' && (
+                <div>
+                  <span className="label-editorial block mb-2">Cloudflare Account ID</span>
+                  <input
+                    type="text"
+                    value={accountId}
+                    onChange={(e) => setAccountId(e.target.value)}
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder="mis. 0123456789abcdef0123456789abcdef"
+                    className="input-editorial w-full font-mono"
+                  />
+                  <p className="text-ink-faint text-xs mt-2 leading-relaxed">
+                    Workers AI terikat ke akun: endpoint-nya dibangun dari Account ID ini
+                    (dashboard Cloudflare → Workers &amp; Pages). API token di atas harus punya izin Workers AI.
+                    {accountId.trim() && (
+                      <>
+                        {' '}Endpoint: <code className="font-mono">{effectiveBase}</code>
+                      </>
+                    )}
+                  </p>
+                </div>
+              )}
+
               <div>
                 <span className="label-editorial block mb-2">Base URL</span>
                 <input
@@ -523,9 +567,10 @@ export const AiSettings: React.FC = () => {
                   className="input-editorial w-full font-mono"
                 />
                 <p className="text-ink-faint text-xs mt-2 leading-relaxed">
-                  Kosongkan untuk memakai endpoint bawaan provider. Isi hanya kalau key Anda dari wilayah atau
-                  workspace lain, atau Anda melewatkan trafik lewat proksi.
-                  {selected?.baseNote && <> {selected.baseNote}</>}
+                  {provider === 'cloudflare'
+                    ? 'Kosongkan — endpoint dibangun dari Account ID di atas. Isi hanya untuk proksi/gateway sendiri.'
+                    : 'Kosongkan untuk memakai endpoint bawaan provider. Isi hanya kalau key Anda dari wilayah atau workspace lain, atau Anda melewatkan trafik lewat proksi.'}
+                  {selected?.baseNote && provider !== 'cloudflare' && <> {selected.baseNote}</>}
                 </p>
               </div>
 

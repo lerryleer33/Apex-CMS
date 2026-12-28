@@ -703,3 +703,76 @@ func TestCleanJSON(t *testing.T) {
 		})
 	}
 }
+
+// Workers AI speaks the same chat-completions shape, with two differences that
+// matter: the endpoint is account-scoped, and JSON mode is not sent because
+// model support for it varies.
+func TestGenerateCloudflare_AccountScopedWithoutJSONMode(t *testing.T) {
+	var seen struct {
+		Auth   string
+		Path   string
+		Model  string
+		Format map[string]any
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Auth = r.Header.Get("Authorization")
+		seen.Path = r.URL.Path
+		body, _ := io.ReadAll(r.Body)
+		var payload struct {
+			Model       string         `json:"model"`
+			ResponseFmt map[string]any `json:"response_format"`
+		}
+		_ = json.Unmarshal(body, &payload)
+		seen.Model, seen.Format = payload.Model, payload.ResponseFmt
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"metaTitle\":\"From Cloudflare\"}"}}]}`))
+	}))
+	defer srv.Close()
+
+	cfg := Config{Provider: ProviderCloudflare, APIKey: "cf-token", Base: srv.URL + "/client/v4/accounts/abc123/ai/v1"}
+	out, err := Generate(context.Background(), cfg, "write me metadata as JSON")
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if !strings.Contains(out, "From Cloudflare") {
+		t.Errorf("Generate returned %q, want the provider's content", out)
+	}
+	if seen.Auth != "Bearer cf-token" {
+		t.Errorf("Authorization = %q, want a bearer token", seen.Auth)
+	}
+	if seen.Path != "/client/v4/accounts/abc123/ai/v1/chat/completions" {
+		t.Errorf("path = %q, want the account-scoped chat completions path", seen.Path)
+	}
+	if seen.Model != DefaultCloudflareModel {
+		t.Errorf("model = %q, want the Cloudflare default", seen.Model)
+	}
+	if seen.Format != nil {
+		t.Errorf("response_format = %v, want none for Workers AI", seen.Format)
+	}
+
+	// The untouched template base must fail with instructions, not a request
+	// to a literal {account_id} URL.
+	_, err = Generate(context.Background(), Config{Provider: ProviderCloudflare, APIKey: "cf-token"}, "JSON please")
+	if err == nil || !strings.Contains(err.Error(), "{account_id}") {
+		t.Errorf("template base error = %v, want an account id instruction", err)
+	}
+}
+
+func TestFromEnv_CloudflareTokenAndAccountBuildTheBase(t *testing.T) {
+	t.Setenv("AI_PROVIDER", "")
+	t.Setenv("OPENROUTER_API_KEY", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("QWEN_API_KEY", "")
+	t.Setenv("DASHSCOPE_API_KEY", "")
+	t.Setenv("CLOUDFLARE_API_TOKEN", "cf-token")
+	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "abc123")
+	t.Setenv("CLOUDFLARE_API_BASE", "")
+
+	cfg := FromEnv()
+	if cfg.Provider != ProviderCloudflare || !cfg.Ready() {
+		t.Fatalf("FromEnv = %+v, want a ready Cloudflare config", cfg)
+	}
+	if !strings.Contains(cfg.Base, "/accounts/abc123/ai/v1") {
+		t.Errorf("base = %q, want the account-scoped Workers AI endpoint", cfg.Base)
+	}
+}
