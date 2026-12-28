@@ -31,6 +31,7 @@ import { readJsonResponse, readFailure } from '../utils/apiResponse';
 import { GoogleSerpPreview } from './GoogleSerpPreview';
 import { SeoScoreBadge } from './SeoScoreBadge';
 import { MediaLibrary } from './MediaLibrary';
+import { Markdown } from './Markdown';
 import { useAuth } from '../context/AuthContext';
 
 /**
@@ -939,8 +940,10 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                       </div>
 
                       {markdownPreview ? (
-                        <div className="min-h-56 p-4 bg-paper border border-rule prose prose-sm max-w-none text-ink whitespace-pre-wrap font-sans">
-                          {fieldText(val) || <span className="text-ink-faint italic">No content yet...</span>}
+                        <div className="min-h-56 p-4 bg-paper border border-rule text-sm text-ink font-sans">
+                          {fieldText(val)
+                            ? <Markdown text={fieldText(val)} />
+                            : <span className="text-ink-faint italic">No content yet...</span>}
                         </div>
                       ) : (
                         <textarea

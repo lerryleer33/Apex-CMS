@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ContentItem } from '../types';
 import { fieldText, fieldUrl } from '../utils/fieldValue';
+import { Markdown } from './Markdown';
 
 interface WebsiteSimulatorProps {
     items: ContentItem[];
@@ -148,9 +149,10 @@ export const WebsiteSimulator: React.FC<WebsiteSimulatorProps> = ({ items }) => 
                             )}
 
                             {/* Body */}
-                            <div className="prose prose-slate max-w-none text-ink text-sm sm:text-base leading-relaxed whitespace-pre-wrap">
-                                {fieldText(selectedArticle.data?.content) || fieldText(selectedArticle.data?.excerpt)}
-                            </div>
+                            <Markdown
+                                text={fieldText(selectedArticle.data?.content) || fieldText(selectedArticle.data?.excerpt)}
+                                className="text-ink text-sm sm:text-base"
+                            />
                         </div>
                     ) : (
                         // Articles Grid
