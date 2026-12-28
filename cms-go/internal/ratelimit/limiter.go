@@ -97,20 +97,23 @@ func (l *Limiter) check(ctx context.Context, lookupColumn, lookupValue, requeste
 			WHERE id IN (SELECT id FROM k)
 			RETURNING *
 		)
-		SELECT r.id, r.name, r.role, r.requests_per_minute, r.enabled, r.allowed_collections,
-		       r.minute_count, r.hour_count, r.day_count, r.reset_minute_at, r.breach_count, r.workspace_id
+		SELECT r.id, r.name, r.role, r.requests_per_minute, r.requests_per_hour, r.requests_per_day,
+		       r.enabled, r.allowed_collections,
+		       r.minute_count, r.hour_count, r.day_count,
+		       r.reset_minute_at, r.reset_hour_at, r.reset_day_at, r.breach_count, r.workspace_id
 		FROM refreshed r`,
 		lookupValue)
 
 	var (
-		id, name, role, workspaceID        string
-		limit, minute, hour, day, breaches int
-		enabled                            bool
-		allowedCollections                 []byte
-		resetMinute                        time.Time
+		id, name, role, workspaceID      string
+		limit, limitHour, limitDay       int
+		minute, hour, day, breaches      int
+		enabled                          bool
+		allowedCollections               []byte
+		resetMinute, resetHour, resetDay time.Time
 	)
-	if err := row.Scan(&id, &name, &role, &limit, &enabled, &allowedCollections,
-		&minute, &hour, &day, &resetMinute, &breaches, &workspaceID); err != nil {
+	if err := row.Scan(&id, &name, &role, &limit, &limitHour, &limitDay, &enabled, &allowedCollections,
+		&minute, &hour, &day, &resetMinute, &resetHour, &resetDay, &breaches, &workspaceID); err != nil {
 		return Result{Allowed: false, Status: 401, Error: "Invalid API Key provided."}
 	}
 	role = NormalizeRole(role)
@@ -130,19 +133,33 @@ func (l *Limiter) check(ctx context.Context, lookupColumn, lookupValue, requeste
 			KeyID: id, KeyName: name}
 	}
 
-	if minute >= limit {
-		// Record the breach.
-		_, _ = l.Pool.Exec(ctx, `UPDATE api_keys SET breach_count = breach_count + 1 WHERE id = $1`, id)
-		retry := int(time.Until(resetMinute).Seconds())
-		if retry < 1 {
-			retry = 1
-		}
-		return Result{
-			Allowed: false, Status: 429, Role: role, AllowedCollections: collections,
-			Error: fmt.Sprintf("Rate limit threshold exceeded: Maximum %d requests/minute reached for key '%s'.", limit, name),
-			Limit: limit, Remaining: 0,
-			Reset: resetMinute, RetryAfter: retry,
-			KeyID: id, KeyName: name,
+	// All three windows are enforced, tightest breach first. The hour
+	// and day limits were stored and displayed for a long time without
+	// ever rejecting a request — a quota that only exists in the UI is
+	// worse than none, because operators rely on it.
+	windows := []struct {
+		count, limit int
+		reset        time.Time
+		unit         string
+	}{
+		{minute, limit, resetMinute, "minute"},
+		{hour, limitHour, resetHour, "hour"},
+		{day, limitDay, resetDay, "day"},
+	}
+	for _, w := range windows {
+		if w.limit > 0 && w.count >= w.limit {
+			_, _ = l.Pool.Exec(ctx, `UPDATE api_keys SET breach_count = breach_count + 1 WHERE id = $1`, id)
+			retry := int(time.Until(w.reset).Seconds())
+			if retry < 1 {
+				retry = 1
+			}
+			return Result{
+				Allowed: false, Status: 429, Role: role, AllowedCollections: collections,
+				Error: fmt.Sprintf("Rate limit threshold exceeded: Maximum %d requests/%s reached for key '%s'.", w.limit, w.unit, name),
+				Limit: w.limit, Remaining: 0,
+				Reset: w.reset, RetryAfter: retry,
+				KeyID: id, KeyName: name,
+			}
 		}
 	}
 

@@ -258,3 +258,30 @@ UPDATE api_keys
  WHERE full_key LIKE 'cms\_%';
 CREATE INDEX IF NOT EXISTS idx_media_ws ON media_assets(workspace_id, folder);
 CREATE INDEX IF NOT EXISTS idx_users_ws ON users(workspace_id);
+
+-- ---------- Workspace invites, MFA, webhook retry ----------
+
+CREATE TABLE IF NOT EXISTS workspace_invites (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    email        TEXT NOT NULL,
+    role         TEXT NOT NULL DEFAULT 'Editor',
+    token_hash   TEXT NOT NULL UNIQUE,
+    invited_by   TEXT NOT NULL DEFAULT '',
+    expires_at   TIMESTAMPTZ NOT NULL,
+    accepted_at  TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_invites_ws ON workspace_invites(workspace_id, created_at DESC);
+
+-- TOTP secret, sealed with the server secret like AI keys; enabled only
+-- after the user proves a code from their authenticator.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN NOT NULL DEFAULT false;
+
+-- Failed deliveries retry with backoff: attempts counts tries so far,
+-- next_attempt_at is when the scheduler may try again (NULL = done).
+ALTER TABLE webhook_deliveries ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 1;
+ALTER TABLE webhook_deliveries ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_deliveries_retry ON webhook_deliveries(next_attempt_at)
+    WHERE next_attempt_at IS NOT NULL;

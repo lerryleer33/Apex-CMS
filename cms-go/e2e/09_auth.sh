@@ -222,4 +222,44 @@ assert_json "admin deletes test user"      "$DELUSER" '.success' "true"
 DEADTOKEN=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/auth/me" -H "Authorization: Bearer $EDITOR_TOKEN")
 assert_ne "deleted user's token is stale"  "$DEADTOKEN" "200"
 
+
+# 17. Invite joins the inviter's workspace with the invited role.
+INV_EMAIL="invited-$(uid)@example.org"
+INV=$(curl -s -X POST "$BASE/auth/invites" -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' -d "{\"email\":\"$INV_EMAIL\",\"role\":\"Editor\"}")
+assert_json "invite created" "$INV" '.success' "true"
+ITOKEN=$(echo "$INV" | jq -r '.data.inviteLink' | sed 's/.*invite=//')
+JOIN=$(curl -s -X POST "$BASE/auth/register" -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Invited\",\"email\":\"$INV_EMAIL\",\"password\":\"invited-secret!\",\"inviteToken\":\"$ITOKEN\"}")
+assert_json "invite register joins" "$JOIN" '.success' "true"
+assert_json "invited role applied" "$JOIN" '.data.user.role' "Editor"
+REUSE=$(curl -s -X POST "$BASE/auth/register" -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Reuse\",\"email\":\"reuse-$(uid)@example.org\",\"password\":\"reuse-secret!\",\"inviteToken\":\"$ITOKEN\"}")
+assert_json "invite cannot be reused" "$REUSE" '.success' "false"
+
+# 18. MFA: setup, enable, login requires the code, disable.
+JOIN_TOKEN=$(echo "$JOIN" | jq -r '.data.token')
+SETUP=$(curl -s -X POST "$BASE/auth/mfa/setup" -H "Authorization: Bearer $JOIN_TOKEN")
+MSECRET=$(echo "$SETUP" | jq -r '.data.secret // empty')
+assert_ne "mfa setup returns secret" "$MSECRET" ""
+totp() { python3 -c "
+import base64,hmac,hashlib,struct,time,sys
+key=base64.b32decode(sys.argv[1]); counter=int(time.time())//30
+digest=hmac.new(key,struct.pack('>Q',counter),hashlib.sha1).digest()
+offset=digest[-1]&0x0f
+print('%06d'%((struct.unpack('>I',digest[offset:offset+4])[0]&0x7fffffff)%1000000))" "$1"; }
+EN=$(curl -s -X POST "$BASE/auth/mfa/enable" -H "Authorization: Bearer $JOIN_TOKEN" \
+  -H 'Content-Type: application/json' -d "{\"code\":\"$(totp "$MSECRET")\"}")
+assert_json "mfa enable" "$EN" '.success' "true"
+JOIN_TOKEN=$(echo "$EN" | jq -r '.data.token')
+NOCODE=$(curl -s -X POST "$BASE/auth/login" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$INV_EMAIL\",\"password\":\"invited-secret!\"}")
+assert_json "login asks for mfa" "$NOCODE" '.code' "mfa_required"
+WITHCODE=$(curl -s -X POST "$BASE/auth/login" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$INV_EMAIL\",\"password\":\"invited-secret!\",\"totpCode\":\"$(totp "$MSECRET")\"}")
+assert_json "login with mfa code" "$WITHCODE" '.success' "true"
+DIS=$(curl -s -X POST "$BASE/auth/mfa/disable" -H "Authorization: Bearer $JOIN_TOKEN" \
+  -H 'Content-Type: application/json' -d "{\"password\":\"invited-secret!\",\"code\":\"$(totp "$MSECRET")\"}")
+assert_json "mfa disable" "$DIS" '.success' "true"
+
 summary

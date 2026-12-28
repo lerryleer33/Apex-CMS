@@ -157,6 +157,11 @@ type WebhookDeliveryLog struct {
 	Error        string         `json:"error,omitempty"`
 	Signature    string         `json:"signature,omitempty"`
 	Timestamp    time.Time      `json:"timestamp"`
+	// Attempts counts delivery tries; NextAttemptAt is the scheduled
+	// retry for a failed delivery (nil when done or succeeded).
+	Attempts      int        `json:"attempts"`
+	NextAttemptAt *time.Time `json:"nextAttemptAt,omitempty"`
+	WorkspaceID   string     `json:"-"`
 }
 
 // MediaAsset is a DAM entry.
@@ -232,9 +237,12 @@ type User struct {
 	Avatar        string `json:"avatar,omitempty"`
 	Title         string `json:"title,omitempty"`
 	// SessionVersion is the revocation generation; never serialized.
-	SessionVersion int       `json:"-"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	SessionVersion int `json:"-"`
+	// MFASecret is the sealed TOTP secret; never serialized.
+	MFASecret  string    `json:"-"`
+	MFAEnabled bool      `json:"mfaEnabled"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 // Store is the concurrency-safe in-memory database.

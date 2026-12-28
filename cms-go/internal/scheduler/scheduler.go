@@ -49,6 +49,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 func (s *Scheduler) tick(ctx context.Context) {
 	s.pruneRevisions(ctx)
 	s.purgeTrash(ctx)
+	s.Dispatcher.RetryDue(ctx)
 
 	due, err := s.Queries.DueScheduledContent(ctx, time.Now().UTC())
 	if err != nil {

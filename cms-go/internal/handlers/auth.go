@@ -25,6 +25,7 @@ func publicUser(u *store.User) gin.H {
 		"role":          u.Role,
 		"workspaceId":   u.WorkspaceID,
 		"emailVerified": u.EmailVerified,
+		"mfaEnabled":    u.MFAEnabled,
 		"avatar": func() string {
 			if u.Avatar != "" {
 				return u.Avatar
@@ -53,9 +54,10 @@ func sessionPayload(u *store.User) (gin.H, error) {
 // becomes Admin; everyone else starts as Viewer.
 func (d *Deps) Register(c *gin.Context) {
 	var body struct {
-		Name     string `json:"name"`
-		Email    string `json:"email"`
-		Password string `json:"password"`
+		Name        string `json:"name"`
+		Email       string `json:"email"`
+		Password    string `json:"password"`
+		InviteToken string `json:"inviteToken"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, "Invalid JSON body")
@@ -86,6 +88,27 @@ func (d *Deps) Register(c *gin.Context) {
 		Avatar:       store.InitialsOf(name, "U"),
 		CreatedAt:    time.Now().UTC(),
 		UpdatedAt:    time.Now().UTC(),
+	}
+	// An invite joins the inviter's workspace with the invited role.
+	// The single-use link bound to this email is the verification, so
+	// the account starts verified and signed in.
+	if strings.TrimSpace(body.InviteToken) != "" {
+		joined, err := d.Queries.RegisterWithInvite(ctx, u, auth.HashResetToken(strings.TrimSpace(body.InviteToken)))
+		if errors.Is(err, store.ErrUserExists) {
+			fail(c, http.StatusConflict, "An account with this email already exists. Please sign in.")
+			return
+		}
+		if err != nil {
+			fail(c, http.StatusBadRequest, "This invite link is invalid, already used, or expired.")
+			return
+		}
+		payload, err := sessionPayload(&joined)
+		if err != nil {
+			fail(c, http.StatusInternalServerError, err.Error())
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{"success": true, "data": payload})
+		return
 	}
 	created, err := d.Queries.RegisterUser(ctx, u)
 	if errors.Is(err, store.ErrUserExists) {
@@ -220,6 +243,7 @@ func (d *Deps) Login(c *gin.Context) {
 	var body struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		TOTPCode string `json:"totpCode"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, "Invalid JSON body")
@@ -240,6 +264,25 @@ func (d *Deps) Login(c *gin.Context) {
 			"code":    "email_not_verified",
 		})
 		return
+	}
+	if u.MFAEnabled {
+		if strings.TrimSpace(body.TOTPCode) == "" {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"success": false,
+				"error":   "Enter the 6-digit code from your authenticator app.",
+				"code":    "mfa_required",
+			})
+			return
+		}
+		secretValue, err := d.openMFASecret(u)
+		if err != nil || !auth.VerifyTOTP(secretValue, body.TOTPCode, time.Now()) {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"success": false,
+				"error":   "That code does not match.",
+				"code":    "mfa_invalid",
+			})
+			return
+		}
 	}
 
 	payload, err := sessionPayload(u)

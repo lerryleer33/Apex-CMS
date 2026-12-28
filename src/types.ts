@@ -163,6 +163,7 @@ export interface UserProfile {
   title: string;
   bio?: string;
   workspaceId?: string;
+  mfaEnabled?: boolean;
 }
 
 export interface RolePermissions {

@@ -125,6 +125,8 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [needsVerification, setNeedsVerification] = useState(false);
+  const [needsMfa, setNeedsMfa] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -134,11 +136,12 @@ export const LoginPage: React.FC = () => {
     setSuccess('');
     setNeedsVerification(false);
     setLoading(true);
-    const result = await login(email, password);
+    const result = await login(email, password, totpCode || undefined);
     setLoading(false);
     if (!result.success) {
       setError(result.message);
       setNeedsVerification(result.code === 'email_not_verified');
+      setNeedsMfa(result.code === 'mfa_required' || result.code === 'mfa_invalid');
     } else {
       setSuccess(result.message + ' Redirecting…');
       setAuthScreen('studio');
@@ -256,6 +259,23 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
+        {needsMfa && (
+          <div>
+            <label className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft block mb-1">Authenticator code</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              required
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="123456"
+              className={inputClasses}
+              autoFocus
+            />
+          </div>
+        )}
+
         <button
           type="submit"
           disabled={loading}
@@ -306,6 +326,7 @@ export const LoginPage: React.FC = () => {
 
 export const RegisterPage: React.FC = () => {
   const { register, setAuthScreen } = useAuth();
+  const inviteToken = new URLSearchParams(window.location.search).get('invite') || '';
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -332,7 +353,7 @@ export const RegisterPage: React.FC = () => {
     }
 
     setLoading(true);
-    const result = await register(name, email, password);
+    const result = await register(name, email, password, inviteToken || undefined);
     setLoading(false);
     if (!result.success) {
       setError(result.message);
@@ -348,7 +369,7 @@ export const RegisterPage: React.FC = () => {
     <AuthShell
       kicker="Registration"
       title="Create your account."
-      subtitle="Sixty seconds, no credit card, no setup wizard."
+      subtitle={inviteToken ? 'You were invited to join a workspace. Create your account with the invited email.' : 'Sixty seconds, no credit card, no setup wizard.'}
       footer={
         <>
           Already registered?{' '}

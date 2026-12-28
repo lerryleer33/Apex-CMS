@@ -149,8 +149,9 @@ interface AuthContextType {
   authScreen: AuthScreen;
   /** Navigate the SPA to the given screen (updates the URL, no page reload). */
   setAuthScreen: (screen: AuthScreen) => void;
-  login: (email: string, password: string) => Promise<{ success: boolean; message: string; code?: string }>;
-  register: (name: string, email: string, password: string) => Promise<{ success: boolean; message: string; requiresVerification?: boolean }>;
+  login: (email: string, password: string, totpCode?: string) => Promise<{ success: boolean; message: string; code?: string }>;
+  applySessionToken: (token: string, user: UserProfile) => void;
+  register: (name: string, email: string, password: string, inviteToken?: string) => Promise<{ success: boolean; message: string; requiresVerification?: boolean }>;
   verifyEmail: (token: string) => Promise<{ success: boolean; message: string }>;
   resendVerification: (email: string) => Promise<{ success: boolean; message: string }>;
   /**
@@ -328,7 +329,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   /** Real auth: POST /api/auth/login with bcrypt-verified credentials. */
-  const login = async (email: string, password: string): Promise<{ success: boolean; message: string; code?: string }> => {
+  const login = async (email: string, password: string, totpCode?: string): Promise<{ success: boolean; message: string; code?: string }> => {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !password) {
       return { success: false, message: 'Please enter both email and password.' };
@@ -337,7 +338,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: normalizedEmail, password })
+        body: JSON.stringify({ email: normalizedEmail, password, totpCode: totpCode || undefined })
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -357,13 +358,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const register = async (
     name: string,
     email: string,
-    password: string
+    password: string,
+    inviteToken?: string
   ): Promise<{ success: boolean; message: string; requiresVerification?: boolean }> => {
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), email: email.trim().toLowerCase(), password })
+        body: JSON.stringify({ name: name.trim(), email: email.trim().toLowerCase(), password, inviteToken: inviteToken || undefined })
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -551,6 +553,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         authScreen,
         setAuthScreen,
         login,
+        applySessionToken: (token: string, user: UserProfile) => applySession({ token, user }),
         register,
         verifyEmail,
         resendVerification,

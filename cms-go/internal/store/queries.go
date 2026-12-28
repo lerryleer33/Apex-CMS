@@ -539,7 +539,7 @@ func (q *Queries) ListDeliveries(ctx context.Context, limit int) ([]WebhookDeliv
 	ws := auth.WorkspaceFromContext(ctx)
 	rows, err := q.Pool.Query(ctx,
 		`SELECT id, webhook_id, webhook_name, event, url, collection, status, status_code, duration_ms,
-		        payload, response_body, error, signature, timestamp
+		        payload, response_body, error, signature, timestamp, attempts, next_attempt_at
 		 FROM webhook_deliveries WHERE workspace_id=$1 ORDER BY timestamp DESC LIMIT $2`, ws, limit)
 	if err != nil {
 		return nil, err
@@ -551,7 +551,8 @@ func (q *Queries) ListDeliveries(ctx context.Context, limit int) ([]WebhookDeliv
 		var l WebhookDeliveryLog
 		var payload []byte
 		if err := rows.Scan(&l.ID, &l.WebhookID, &l.WebhookName, &l.Event, &l.URL, &l.Collection, &l.Status,
-			&l.StatusCode, &l.DurationMs, &payload, &l.ResponseBody, &l.Error, &l.Signature, &l.Timestamp); err != nil {
+			&l.StatusCode, &l.DurationMs, &payload, &l.ResponseBody, &l.Error, &l.Signature, &l.Timestamp,
+			&l.Attempts, &l.NextAttemptAt); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(payload, &l.Payload); err != nil {
@@ -616,13 +617,74 @@ func (q *Queries) InsertDelivery(ctx context.Context, log WebhookDeliveryLog) er
 	if err != nil {
 		return err
 	}
+	if log.Attempts < 1 {
+		log.Attempts = 1
+	}
 	_, err = q.Pool.Exec(ctx,
 		`INSERT INTO webhook_deliveries (id, workspace_id, webhook_id, webhook_name, event, url, collection, status,
-		                                 status_code, duration_ms, payload, response_body, error, signature, timestamp)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		                                 status_code, duration_ms, payload, response_body, error, signature, timestamp,
+		                                 attempts, next_attempt_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
 		log.ID, ws, log.WebhookID, log.WebhookName, log.Event, log.URL, log.Collection, log.Status,
-		log.StatusCode, log.DurationMs, payload, log.ResponseBody, log.Error, log.Signature, log.Timestamp)
+		log.StatusCode, log.DurationMs, payload, log.ResponseBody, log.Error, log.Signature, log.Timestamp,
+		log.Attempts, log.NextAttemptAt)
 	return err
+}
+
+// ClaimDueDeliveries atomically takes failed deliveries whose retry time
+// has come, clearing next_attempt_at so two scheduler ticks (or two
+// instances) cannot retry the same delivery twice.
+func (q *Queries) ClaimDueDeliveries(ctx context.Context, limit int) ([]WebhookDeliveryLog, error) {
+	rows, err := q.Pool.Query(ctx,
+		`UPDATE webhook_deliveries SET next_attempt_at=NULL
+		 WHERE id IN (SELECT id FROM webhook_deliveries
+		              WHERE status='failed' AND next_attempt_at IS NOT NULL AND next_attempt_at<=now()
+		              ORDER BY next_attempt_at LIMIT $1)
+		 RETURNING id, workspace_id, webhook_id, webhook_name, event, url, collection, status,
+		           status_code, duration_ms, payload, response_body, error, signature, timestamp, attempts`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WebhookDeliveryLog{}
+	for rows.Next() {
+		var l WebhookDeliveryLog
+		var payload []byte
+		if err := rows.Scan(&l.ID, &l.WorkspaceID, &l.WebhookID, &l.WebhookName, &l.Event, &l.URL,
+			&l.Collection, &l.Status, &l.StatusCode, &l.DurationMs, &payload, &l.ResponseBody,
+			&l.Error, &l.Signature, &l.Timestamp, &l.Attempts); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(payload, &l.Payload)
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// UpdateDeliveryAttempt records a retry's outcome on the same row.
+func (q *Queries) UpdateDeliveryAttempt(ctx context.Context, log WebhookDeliveryLog) error {
+	_, err := q.Pool.Exec(ctx,
+		`UPDATE webhook_deliveries
+		 SET status=$2, status_code=$3, duration_ms=$4, response_body=$5, error=$6,
+		     signature=$7, attempts=$8, next_attempt_at=$9, timestamp=now()
+		 WHERE id=$1`,
+		log.ID, log.Status, log.StatusCode, log.DurationMs, log.ResponseBody, log.Error,
+		log.Signature, log.Attempts, log.NextAttemptAt)
+	return err
+}
+
+// GetWebhookByID fetches one subscription in the context workspace.
+func (q *Queries) GetWebhookByID(ctx context.Context, id string) (*WebhookSubscription, error) {
+	hooks, err := q.ListWebhooks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range hooks {
+		if hooks[i].ID == id {
+			return &hooks[i], nil
+		}
+	}
+	return nil, errors.New("webhook not found")
 }
 
 // ---------- Media ----------
@@ -858,7 +920,8 @@ func (q *Queries) getAPIKey(ctx context.Context, id string) (*APIKey, error) {
 func scanUser(row rowScanner) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Name, &u.Email, &u.PasswordHash, &u.Role,
-		&u.WorkspaceID, &u.EmailVerified, &u.Avatar, &u.Title, &u.SessionVersion, &u.CreatedAt, &u.UpdatedAt)
+		&u.WorkspaceID, &u.EmailVerified, &u.Avatar, &u.Title, &u.SessionVersion, &u.CreatedAt, &u.UpdatedAt,
+		&u.MFASecret, &u.MFAEnabled)
 	if err != nil {
 		return nil, err
 	}
@@ -867,20 +930,20 @@ func scanUser(row rowScanner) (*User, error) {
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (*User, error) {
 	return scanUser(q.Pool.QueryRow(ctx,
-		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at
+		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at, mfa_secret, mfa_enabled
 		 FROM users WHERE email = $1`, strings.ToLower(email)))
 }
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (*User, error) {
 	return scanUser(q.Pool.QueryRow(ctx,
-		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at
+		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at, mfa_secret, mfa_enabled
 		 FROM users WHERE id = $1`, id))
 }
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at
+		`SELECT id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at, mfa_secret, mfa_enabled
 		 FROM users WHERE workspace_id = $1 ORDER BY created_at`, ws)
 	if err != nil {
 		return nil, err
@@ -987,7 +1050,7 @@ func (q *Queries) ConsumeEmailVerification(ctx context.Context, tokenHash string
 	u, err := scanUser(tx.QueryRow(ctx,
 		`UPDATE users SET email_verified = true, updated_at = now()
 		 WHERE id = $1
-		 RETURNING id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at`,
+		 RETURNING id, name, email, password_hash, role, workspace_id, email_verified, avatar, title, session_version, created_at, updated_at, mfa_secret, mfa_enabled`,
 		userID))
 	if err != nil {
 		return nil, err

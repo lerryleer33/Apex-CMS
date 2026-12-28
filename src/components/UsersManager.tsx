@@ -52,7 +52,7 @@ const formatDate = (iso: string): string => {
  * of failing after it.
  */
 export const UsersManager: React.FC = () => {
-  const { authFetch, currentUser, permissions, setShowRoleModal } = useAuth();
+  const { authFetch, currentUser, permissions, setShowRoleModal, applySessionToken } = useAuth();
 
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,6 +62,14 @@ export const UsersManager: React.FC = () => {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<UserRole | 'All'>('All');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<UserRole>('Editor');
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [invites, setInvites] = useState<Array<{ id: string; email: string; role: string; expiresAt: string; acceptedAt?: string }>>([]);
+  const [mfaSecret, setMfaSecret] = useState<string | null>(null);
+  const [mfaUrl, setMfaUrl] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaPassword, setMfaPassword] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,9 +91,74 @@ export const UsersManager: React.FC = () => {
     }
   }, [authFetch]);
 
+  const loadInvites = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/auth/invites');
+      const body = await res.json();
+      if (res.ok && body.success) setInvites(body.data);
+    } catch { /* invites panel is secondary */ }
+  }, [authFetch]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadInvites();
+  }, [load, loadInvites]);
+
+  const createInvite = async () => {
+    setError(null); setNotice(null); setInviteLink(null);
+    try {
+      const res = await authFetch('/api/auth/invites', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
+      });
+      const body = await res.json();
+      if (!res.ok || !body.success) { setError(body?.error || 'Gagal membuat invite.'); return; }
+      setInviteLink(body.data.inviteLink);
+      setInviteEmail('');
+      setNotice(body.data.delivery === 'email'
+        ? `Invite terkirim ke ${body.data.email}. Link juga bisa disalin di bawah.`
+        : `Invite untuk ${body.data.email} dibuat. Salin link di bawah dan kirimkan ke orangnya.`);
+      void loadInvites();
+    } catch { setError('Gagal membuat invite: tidak bisa menghubungi server.'); }
+  };
+
+  const revokeInvite = async (id: string) => {
+    await authFetch(`/api/auth/invites/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null);
+    void loadInvites();
+  };
+
+  const mfaSetup = async () => {
+    setError(null); setNotice(null);
+    const res = await authFetch('/api/auth/mfa/setup', { method: 'POST' });
+    const body = await res.json();
+    if (!res.ok || !body.success) { setError(body?.error || 'Gagal memulai setup MFA.'); return; }
+    setMfaSecret(body.data.secret);
+    setMfaUrl(body.data.otpauthUrl);
+  };
+
+  const mfaEnable = async () => {
+    const res = await authFetch('/api/auth/mfa/enable', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: mfaCode })
+    });
+    const body = await res.json();
+    if (!res.ok || !body.success) { setError(body?.error || 'Kode tidak cocok.'); return; }
+    applySessionToken(body.data.token, body.data.user);
+    setMfaSecret(null); setMfaUrl(null); setMfaCode('');
+    setNotice('MFA aktif. Sesi lain sudah dikeluarkan; login berikutnya meminta kode authenticator.');
+  };
+
+  const mfaDisable = async () => {
+    const res = await authFetch('/api/auth/mfa/disable', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: mfaPassword, code: mfaCode })
+    });
+    const body = await res.json();
+    if (!res.ok || !body.success) { setError(body?.error || 'Gagal menonaktifkan MFA.'); return; }
+    applySessionToken(body.data.token, body.data.user);
+    setMfaCode(''); setMfaPassword('');
+    setNotice('MFA nonaktif.');
+  };
 
   const counts = useMemo(() => {
     const base: Record<UserRole, number> = { Admin: 0, Editor: 0, Viewer: 0 };
@@ -141,7 +214,7 @@ export const UsersManager: React.FC = () => {
         prev.map((u) => (u.id === user.id ? { ...u, role: (body.data?.role as UserRole) ?? next } : u))
       );
       setNotice(
-        `${user.name} sekarang ${next}. Role baru berlaku saat orang itu login ulang — token sesi yang sedang aktif masih membawa role lama.`
+        `${user.name} sekarang ${next}. Sesi aktifnya langsung dicabut; login berikutnya memakai role baru.`
       );
     } catch (e) {
       setError('Gagal mengubah role: tidak bisa menghubungi server.');
@@ -222,9 +295,8 @@ export const UsersManager: React.FC = () => {
           </h1>
           <p className="text-paper/70 text-xs sm:text-sm leading-relaxed">
             Role ditentukan per akun dan ditegakkan di server: Admin ({counts.Admin}), Editor (
-            {counts.Editor}), Viewer ({counts.Viewer}). Perubahan role dan penghapusan akun langsung
-            berlaku di database — tetapi <strong className="text-paper">baru terasa saat user itu login ulang</strong>,
-            karena role ikut tersimpan di dalam token sesinya.
+            {counts.Editor}), Viewer ({counts.Viewer}). Perubahan role langsung mencabut sesi aktif
+            user tersebut.
           </p>
         </div>
       </div>
@@ -464,21 +536,79 @@ export const UsersManager: React.FC = () => {
         </div>
 
         <div className="border border-rule p-4 space-y-3">
-          <h4 className="label-editorial">Menambah user</h4>
-          <div className="flex items-start gap-2.5">
-            <UserPlus className="w-4 h-4 text-accent mt-0.5 shrink-0" />
-            <div className="space-y-1.5">
-              <p className="text-[11px] text-ink-soft">
-                Akun dibuat lewat halaman <span className="font-mono">/register</span>; pendaftar baru
-                selalu masuk sebagai <strong className="text-ink">Viewer</strong> (kecuali database masih
-                benar-benar kosong, yang menjadikannya Admin). Setelah itu naikkan rolenya di sini.
-              </p>
-              <p className="text-[11px] text-ink-soft">
-                Untuk menghentikan akses seseorang, cukup turunkan ke Viewer — hapus akun hanya bila Anda
-                ingin namanya hilang dari daftar.
-              </p>
-            </div>
+          <h4 className="label-editorial">Invite ke workspace ini</h4>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)}
+              placeholder="email@tim.com" className="border border-rule px-3 py-2 text-xs flex-1 min-w-48 bg-paper text-ink"
+            />
+            <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as UserRole)}
+              className="border border-rule px-2 py-2 text-xs bg-paper text-ink">
+              {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+            <button type="button" onClick={createInvite} disabled={!inviteEmail.includes('@')}
+              className="px-3 py-2 bg-ink hover:bg-accent text-paper text-xs font-semibold cursor-pointer disabled:opacity-50">
+              Buat invite
+            </button>
           </div>
+          <p className="text-[11px] text-ink-soft">
+            Link sekali pakai, terikat ke email itu, berlaku 7 hari. Penerima langsung masuk workspace ini
+            dengan role pilihan — tanpa verifikasi email terpisah.
+          </p>
+          {inviteLink && (
+            <div className="flex items-center gap-2">
+              <input readOnly value={inviteLink} className="border border-rule px-3 py-2 text-[11px] font-mono flex-1 bg-wash text-ink" />
+              <button type="button" onClick={() => navigator.clipboard.writeText(inviteLink)}
+                className="px-3 py-2 border border-rule text-xs font-semibold cursor-pointer">Salin</button>
+            </div>
+          )}
+          {invites.filter((i) => !i.acceptedAt).length > 0 && (
+            <ul className="space-y-1">
+              {invites.filter((i) => !i.acceptedAt).map((i) => (
+                <li key={i.id} className="flex items-center justify-between text-[11px] text-ink-soft">
+                  <span>{i.email} · {i.role} · sampai {formatDate(i.expiresAt)}</span>
+                  <button type="button" onClick={() => revokeInvite(i.id)} className="text-accent hover:underline cursor-pointer">Cabut</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="border border-rule p-4 space-y-3">
+          <h4 className="label-editorial">MFA akun saya (TOTP)</h4>
+          {currentUser.mfaEnabled ? (
+            <div className="space-y-2">
+              <p className="text-[11px] text-ink-soft">MFA <strong className="text-ink">aktif</strong> untuk {currentUser.email}. Untuk menonaktifkan, masukkan password dan kode authenticator.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input type="password" value={mfaPassword} onChange={(e) => setMfaPassword(e.target.value)}
+                  placeholder="Password" className="border border-rule px-3 py-2 text-xs bg-paper text-ink" />
+                <input type="text" inputMode="numeric" value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456" className="border border-rule px-3 py-2 text-xs w-28 bg-paper text-ink" />
+                <button type="button" onClick={mfaDisable} disabled={!mfaPassword || mfaCode.length !== 6}
+                  className="px-3 py-2 border border-rule text-xs font-semibold cursor-pointer disabled:opacity-50">Nonaktifkan MFA</button>
+              </div>
+            </div>
+          ) : mfaSecret ? (
+            <div className="space-y-2">
+              <p className="text-[11px] text-ink-soft">Tambahkan secret ini ke aplikasi authenticator (Google Authenticator, 1Password, dll), lalu masukkan kode 6 digit untuk mengaktifkan.</p>
+              <p className="font-mono text-xs break-all bg-wash border border-rule px-3 py-2 text-ink">{mfaSecret}</p>
+              {mfaUrl && <p className="font-mono text-[10px] break-all text-ink-faint">{mfaUrl}</p>}
+              <div className="flex items-center gap-2">
+                <input type="text" inputMode="numeric" value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456" className="border border-rule px-3 py-2 text-xs w-28 bg-paper text-ink" />
+                <button type="button" onClick={mfaEnable} disabled={mfaCode.length !== 6}
+                  className="px-3 py-2 bg-ink hover:bg-accent text-paper text-xs font-semibold cursor-pointer disabled:opacity-50">Aktifkan MFA</button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <p className="text-[11px] text-ink-soft flex-1">MFA belum aktif untuk {currentUser.email}. Aktifkan agar login meminta kode dari aplikasi authenticator.</p>
+              <button type="button" onClick={mfaSetup}
+                className="px-3 py-2 bg-ink hover:bg-accent text-paper text-xs font-semibold cursor-pointer">Setup MFA</button>
+            </div>
+          )}
         </div>
       </div>
     </div>

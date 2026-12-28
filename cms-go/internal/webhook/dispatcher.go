@@ -132,6 +132,8 @@ func (d *Dispatcher) Deliver(ctx context.Context, wh *store.WebhookSubscription,
 		log.Error = err.Error()
 	}
 	log.DurationMs = time.Since(start).Milliseconds()
+	log.Attempts = 1
+	log.NextAttemptAt = nextRetry(log.Status, log.Attempts)
 
 	// Persist the subscription's last-delivery status for every dispatch
 	// (previously only test pings updated it).
@@ -196,6 +198,54 @@ func (d *Dispatcher) record(ctx context.Context, log store.WebhookDeliveryLog) {
 			SELECT id FROM webhook_deliveries WHERE workspace_id = $1
 			ORDER BY timestamp DESC OFFSET $2
 		)`, auth.WorkspaceFromContext(ctx), logLimit)
+}
+
+// maxAttempts bounds webhook retries: the first try plus four retries
+// at 1m, 5m, 15m, and 1h. A receiver down longer than that is down;
+// the delivery log keeps the failure for a human to replay from.
+const maxAttempts = 5
+
+var retryBackoff = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
+
+func nextRetry(status string, attempts int) *time.Time {
+	if status != "failed" || attempts >= maxAttempts {
+		return nil
+	}
+	next := time.Now().UTC().Add(retryBackoff[attempts-1])
+	return &next
+}
+
+// RetryDue claims failed deliveries whose backoff has elapsed and tries
+// them again with the original payload. Called by the scheduler; the
+// claim is atomic, so overlapping ticks cannot double-deliver.
+func (d *Dispatcher) RetryDue(ctx context.Context) {
+	due, err := d.Queries.ClaimDueDeliveries(ctx, 20)
+	if err != nil {
+		return
+	}
+	for _, prev := range due {
+		wsCtx := auth.WithWorkspace(context.WithoutCancel(ctx), prev.WorkspaceID)
+		wh, err := d.Queries.GetWebhookByID(wsCtx, prev.WebhookID)
+		if err != nil || !wh.Enabled {
+			// Subscription gone or disabled: stop retrying, keep the log.
+			prev.NextAttemptAt = nil
+			_ = d.Queries.UpdateDeliveryAttempt(wsCtx, prev)
+			continue
+		}
+		log := d.Deliver(wsCtx, wh, prev.Event, prev.Collection, prev.Payload.Data, "retry_")
+		// Deliver recorded a fresh row; fold its outcome back into the
+		// original delivery and drop the duplicate.
+		_, _ = d.Queries.Pool.Exec(wsCtx, `DELETE FROM webhook_deliveries WHERE id=$1`, log.ID)
+		prev.Status = log.Status
+		prev.StatusCode = log.StatusCode
+		prev.DurationMs = log.DurationMs
+		prev.ResponseBody = log.ResponseBody
+		prev.Error = log.Error
+		prev.Signature = log.Signature
+		prev.Attempts++
+		prev.NextAttemptAt = nextRetry(prev.Status, prev.Attempts)
+		_ = d.Queries.UpdateDeliveryAttempt(wsCtx, prev)
+	}
 }
 
 func statusOf(code int) string {
