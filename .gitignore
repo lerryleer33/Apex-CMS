@@ -1,5 +1,7 @@
 # Binaries
 cms-go/cms-server
+# Local MCP binary; rebuild with: cd cms-go && go build -o cms-mcp ./cmd/cms-mcp
+cms-go/cms-mcp
 # Built by cms-go/e2e/run.sh on every suite run (40+ MB). Rebuild with:
 #   cd cms-go && go build -o e2e/cms-server .
 cms-go/e2e/cms-server

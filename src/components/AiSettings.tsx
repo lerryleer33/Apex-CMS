@@ -9,7 +9,10 @@ import {
   RefreshCw,
   Save,
   ShieldAlert,
-  Trash2
+  Trash2,
+  Copy,
+  Check,
+  Bot
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { readJsonResponse, readFailure } from '../utils/apiResponse';
@@ -650,8 +653,126 @@ export const AiSettings: React.FC = () => {
             Prioritas: konfigurasi tersimpan di sini mengalahkan environment. Kalau key tersimpan tidak bisa dibuka,
             deployment kembali memakai environment dan masalahnya dilaporkan di atas — bukan gagal diam-diam.
           </p>
+
+          <McpSection />
         </div>
       )}
     </div>
+  );
+};
+
+/**
+ * MCP server: this CMS already speaks the Model Context Protocol, but until
+ * now nothing in the studio said so. The endpoint is derived from the
+ * address the studio itself was reached at, so the snippets below are
+ * copy-paste correct for this deployment; only the API key is the
+ * operator's to fill in, from API & Keys.
+ */
+const MCP_TOOLS = [
+  'cms_status', 'list_collections', 'list_content', 'get_content', 'list_media',
+  'create_content', 'update_content', 'publish_content', 'delete_content', 'optimize_seo'
+];
+
+const McpSection: React.FC = () => {
+  const [copied, setCopied] = useState<string | null>(null);
+  const origin = window.location.origin;
+  const endpoint = `${origin}/api/mcp`;
+
+  const snippets: { id: string; title: string; body: string }[] = [
+    {
+      id: 'http',
+      title: 'HTTP — agent remote (header x-api-key)',
+      body: endpoint
+    },
+    {
+      id: 'claude-code',
+      title: 'Claude Code — stdio, satu perintah',
+      body: `claude mcp add apex-cms -e CMS_URL=${origin} -e CMS_API_KEY=cms_live_… -- /path/ke/cms-mcp`
+    },
+    {
+      id: 'antigravity',
+      title: 'Google Antigravity — ~/.gemini/config/mcp_config.json',
+      body: JSON.stringify({
+        mcpServers: {
+          'apex-cms': {
+            serverUrl: endpoint,
+            headers: { 'x-api-key': 'cms_live_…' }
+          }
+        }
+      }, null, 2)
+    },
+    {
+      id: 'stdio',
+      title: 'Cursor / Claude Desktop — stdio (mcpServers)',
+      body: JSON.stringify({
+        mcpServers: {
+          'apex-cms': {
+            command: '/path/ke/cms-mcp',
+            env: { CMS_URL: origin, CMS_API_KEY: 'cms_live_…' }
+          }
+        }
+      }, null, 2)
+    }
+  ];
+
+  const copy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(id);
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      setCopied(null);
+    }
+  };
+
+  return (
+    <section className="card-editorial">
+      <div className="border-b border-rule px-5 py-3 flex items-center gap-2">
+        <Bot className="w-4 h-4 text-ink-soft" />
+        <p className="label-editorial">MCP Server — sambungkan agent AI</p>
+      </div>
+      <div className="px-5 py-4 space-y-4">
+        <p className="text-ink-soft text-sm leading-relaxed max-w-2xl">
+          CMS ini adalah MCP server: agent seperti Claude Code, Cursor, Claude Desktop, atau Google Antigravity bisa membaca dan
+          mengubah konten langsung. Buat API key dulu di <strong className="text-ink">API &amp; Keys</strong> (role
+          Editor bila agent boleh menulis, batasi koleksinya seperlunya), lalu pakai salah satu jalur di bawah.
+          Endpoint HTTP hanya menerima API key — token login ditolak — dan setiap panggilan tool tunduk pada
+          role, scope koleksi, dan rate limit key tersebut.
+        </p>
+
+        <div className="flex flex-wrap gap-1.5">
+          {MCP_TOOLS.map(tool => (
+            <span key={tool} className="font-mono text-[10px] px-2 py-0.5 border border-rule text-ink-soft">
+              {tool}
+            </span>
+          ))}
+        </div>
+
+        {snippets.map(snippet => (
+          <div key={snippet.id}>
+            <div className="flex items-center justify-between gap-3 mb-1.5">
+              <p className="label-editorial">{snippet.title}</p>
+              <button
+                type="button"
+                onClick={() => void copy(snippet.id, snippet.body)}
+                className="btn-editorial inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {copied === snippet.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em]">
+                  {copied === snippet.id ? 'Tersalin' : 'Salin'}
+                </span>
+              </button>
+            </div>
+            <pre className="bg-wash border border-rule p-3 font-mono text-[11px] text-ink overflow-x-auto whitespace-pre-wrap break-all">{snippet.body}</pre>
+          </div>
+        ))}
+
+        <p className="text-ink-faint text-xs leading-relaxed">
+          Binary stdio dibangun dari repo: <code className="font-mono">cd cms-go &amp;&amp; go build -o cms-mcp ./cmd/cms-mcp</code>,
+          lalu ganti <code className="font-mono">/path/ke/cms-mcp</code> dan <code className="font-mono">cms_live_…</code> di
+          snippet dengan path dan key-mu. Uji dengan meminta agent menjalankan <code className="font-mono">cms_status</code>.
+        </p>
+      </div>
+    </section>
   );
 };

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "apex-cms": {
+      "command": "/Users/mac/Documents/Modern-headless-CMS/cms-go/cms-mcp",
+      "env": {
+        "CMS_API_KEY": "cms_live_ganti_dengan_api_key_dari_studio",
+        "CMS_URL": "https://domain-cms-kamu"
+      }
+    }
+  }
+}
