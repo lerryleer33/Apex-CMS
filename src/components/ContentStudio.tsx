@@ -23,7 +23,8 @@ import {
     RefreshCw,
     CheckCircle2,
     AlertTriangle,
-    Lock
+    Lock,
+    GripVertical
 } from 'lucide-react';
 import { CollectionSchema, ContentItem, ContentStatus } from '../types';
 import { fieldText } from '../utils/fieldValue';
@@ -31,6 +32,7 @@ import { runSeoAudit } from '../utils/seoAuditor';
 import { SeoScoreBadge } from './SeoScoreBadge';
 import { useAuth } from '../context/AuthContext';
 import { BatchOperationsPanel } from './BatchOperationsPanel';
+import { findOrderField, orderValue } from '../utils/orderField';
 
 interface ContentStudioProps {
     collections: CollectionSchema[];
@@ -42,6 +44,8 @@ interface ContentStudioProps {
     onDeleteItem: (id: string) => void;
     onBatchStatusUpdate: (ids: string[], newStatus: ContentStatus) => Promise<{ success: boolean; count: number; message?: string }>;
     onBatchDelete: (ids: string[]) => Promise<{ success: boolean; count: number; message?: string }>;
+    /** Persist a drag-reordered list; App renumbers the order field. */
+    onReorderItems: (ordered: ContentItem[]) => Promise<void>;
     globalSearch: string;
 }
 
@@ -55,6 +59,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
     onDeleteItem,
     onBatchStatusUpdate,
     onBatchDelete,
+    onReorderItems,
     globalSearch
 }) => {
     const { role, permissions, setShowRoleModal } = useAuth();
@@ -67,10 +72,15 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
     const [quickFeedback, setQuickFeedback] = useState<string | null>(null);
 
     const currentCollection = collections.find(c => c.slug === selectedCollectionSlug) || collections[0];
+    const orderField = findOrderField(currentCollection);
+    const [dragId, setDragId] = useState<string | null>(null);
+    const [overId, setOverId] = useState<string | null>(null);
+    const [armedId, setArmedId] = useState<string | null>(null);
 
     const searchKeyword = globalSearch.toLowerCase().trim();
 
-    // Filter items for active collection
+    // Filter items for active collection; a collection with an order field
+    // lists in that order, which is the order the site displays.
     const filteredItems = items.filter(item => {
         if (item.collectionSlug !== currentCollection?.slug) return false;
         if (statusFilter !== 'all' && item.status !== statusFilter) return false;
@@ -81,7 +91,24 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
             return title.includes(searchKeyword) || slug.includes(searchKeyword) || keyword.includes(searchKeyword);
         }
         return true;
-    });
+    }).sort((a, b) => orderField
+        ? orderValue(a.data?.[orderField.key]) - orderValue(b.data?.[orderField.key])
+        : 0);
+
+    // Dragging only makes sense over the whole unfiltered list: renumbering
+    // a searched/filtered subset would silently reorder items off-screen.
+    const canReorder = Boolean(orderField) && permissions.canWriteContent
+        && statusFilter === 'all' && !searchKeyword;
+    const handleDrop = (targetId: string) => {
+        if (!dragId || dragId === targetId) return;
+        const from = filteredItems.findIndex(i => i.id === dragId);
+        const to = filteredItems.findIndex(i => i.id === targetId);
+        if (from < 0 || to < 0) return;
+        const next = [...filteredItems];
+        const [moved] = next.splice(from, 1);
+        next.splice(to, 0, moved);
+        void onReorderItems(next);
+    };
 
     // Calculate SEO average for this collection
     const collectionItems = items.filter(i => i.collectionSlug === currentCollection?.slug);
@@ -448,7 +475,9 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                         </button>
                                     ) : (
                                         <span className="font-mono text-[9px] uppercase tracking-[0.15em] text-ink-faint hidden sm:inline">
-                                            Click checkboxes to enable bulk actions
+                                            {canReorder
+                                                ? `Drag to reorder — ${orderField?.name} renumbers automatically`
+                                                : 'Click checkboxes to enable bulk actions'}
                                         </span>
                                     )}
                                 </div>
@@ -486,12 +515,47 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                         <div
                                             key={item.id}
                                             onClick={() => onEditItem(item)}
+                                            draggable={canReorder && armedId === item.id}
+                                            onDragStart={(e) => {
+                                                setDragId(item.id);
+                                                e.dataTransfer.effectAllowed = 'move';
+                                                e.dataTransfer.setData('text/plain', item.id);
+                                            }}
+                                            onDragOver={(e) => {
+                                                if (!canReorder || !dragId) return;
+                                                e.preventDefault();
+                                                e.dataTransfer.dropEffect = 'move';
+                                                setOverId(item.id);
+                                            }}
+                                            onDrop={(e) => {
+                                                e.preventDefault();
+                                                handleDrop(item.id);
+                                                setDragId(null);
+                                                setOverId(null);
+                                                setArmedId(null);
+                                            }}
+                                            onDragEnd={() => { setDragId(null); setOverId(null); setArmedId(null); }}
                                             className={`p-4 sm:p-5 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 group ${isSelected
                                                     ? 'bg-paper border-l-4 border-l-accent'
                                                     : 'hover:bg-wash border-l-4 border-l-transparent'
-                                                }`}
+                                                } ${dragId === item.id ? 'opacity-40' : ''} ${overId === item.id && dragId !== item.id ? 'border-t-2 border-t-accent' : ''}`}
                                         >
                                             <div className="flex items-start gap-3 min-w-0 max-w-xl">
+                                                {canReorder && (
+                                                    <span
+                                                        title="Drag to reorder"
+                                                        onMouseDown={() => setArmedId(item.id)}
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        className="mt-0.5 p-0.5 text-ink-faint hover:text-ink cursor-grab active:cursor-grabbing shrink-0"
+                                                    >
+                                                        <GripVertical className="w-4 h-4" />
+                                                    </span>
+                                                )}
+                                                {orderField && (
+                                                    <span className="mt-0.5 font-mono text-xs font-bold text-ink-faint shrink-0 w-7">
+                                                        {String(item.data?.[orderField.key] ?? '—')}
+                                                    </span>
+                                                )}
                                                 {/* Checkbox */}
                                                 <button
                                                     type="button"

@@ -28,6 +28,7 @@ import { useAuth } from './context/AuthContext';
 const AiSettings = lazy(() => import('./components/AiSettings').then(m => ({ default: m.AiSettings })));
 const TrashView = lazy(() => import('./components/TrashView').then(m => ({ default: m.TrashView })));
 import { readJsonResponse, readFailure } from './utils/apiResponse';
+import { findOrderField, formatOrder, orderValue } from './utils/orderField';
 
 /**
  * Router map:
@@ -256,6 +257,39 @@ export default function App() {
     refreshItems();
   };
 
+  // Drag-reorder: renumber the collection's order field to match the new
+  // list order (01, 02, …) and persist only the items whose number changed.
+  const handleReorderItems = async (ordered: ContentItem[]) => {
+    if (ordered.length === 0) return;
+    const collection = collections.find(c => c.slug === ordered[0].collectionSlug);
+    const orderField = findOrderField(collection);
+    if (!orderField) return;
+    const renumbered = ordered.map((item, i) => ({
+      ...item,
+      data: { ...item.data, [orderField.key]: formatOrder(orderField, i + 1, ordered.length) }
+    }));
+    const changed = renumbered.filter((item, i) =>
+      String(item.data[orderField.key]) !== String(ordered[i].data?.[orderField.key] ?? ''));
+    if (changed.length === 0) return;
+    // Optimistic: the list the editor just arranged is what they see while
+    // the saves land; a refusal reloads the server's order and says so.
+    setItems(prev => prev.map(item => renumbered.find(r => r.id === item.id) ?? item));
+    try {
+      for (const item of changed) {
+        const res = await authFetch(`/api/content/${item.collectionSlug}/${item.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(item)
+        });
+        await apiOrThrow(res);
+      }
+      setActionError(null);
+    } catch (err) {
+      reportActionError('Reordering', err);
+      refreshItems();
+    }
+  };
+
   // Batch status update across items
   const handleBatchStatusUpdate = async (ids: string[], newStatus: ContentStatus) => {
     try {
@@ -339,6 +373,15 @@ export default function App() {
         initialData[f.key] = f.defaultValue;
       }
     });
+    // Display order continues from the last item instead of starting blank.
+    const orderField = findOrderField(currentCollection);
+    if (orderField) {
+      const siblings = items.filter(i => i.collectionSlug === currentCollection.slug);
+      const highest = siblings.reduce(
+        (max, i) => Math.max(max, orderValue(i.data?.[orderField.key]) === Number.MAX_SAFE_INTEGER
+          ? 0 : orderValue(i.data?.[orderField.key])), 0);
+      initialData[orderField.key] = formatOrder(orderField, highest + 1, siblings.length + 1);
+    }
 
     const newItem: ContentItem = {
       id: `item_${Date.now()}`,
@@ -492,6 +535,7 @@ export default function App() {
               onDeleteItem={handleDeleteItem}
               onBatchStatusUpdate={handleBatchStatusUpdate}
               onBatchDelete={handleBatchDelete}
+              onReorderItems={handleReorderItems}
               globalSearch={searchQuery}
             />
           )}
