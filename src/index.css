@@ -251,7 +251,7 @@ select option {
 /* Apply to a route's root element. Re-mounting the route (React key change)
    replays the animation. */
 .page-enter {
-  animation: page-enter 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: page-enter 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
 }
 
 /* Hairline rules draw outward on page entry — a signature editorial beat. */
@@ -264,7 +264,7 @@ select option {
 /* Staggered children: add .stagger to a container and it staggers
    direct children automatically. */
 .stagger > * {
-  animation: page-enter 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: page-enter 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
 }
 .stagger > *:nth-child(1) { animation-delay: 0.05s; }
 .stagger > *:nth-child(2) { animation-delay: 0.1s; }

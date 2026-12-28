@@ -422,7 +422,7 @@ export default function App() {
     ? collections.find(c => c.slug === editingItem.collectionSlug) || activeCollection
     : undefined;
 
-  return (<div className="min-h-screen bg-paper text-ink font-sans antialiased selection:bg-accent selection:text-paper page-enter">
+  return (<div className="min-h-screen bg-paper text-ink font-sans antialiased selection:bg-accent selection:text-paper">
     {/* Sidebar navigation; content takes the full remaining width */}
     <Sidebar
       activeTab={activeTab}
