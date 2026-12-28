@@ -94,14 +94,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const body = (
     <div className="flex flex-col h-full min-h-0">
       {/* Brand */}
-      <button
-        type="button"
-        onClick={() => go('content')}
-        className="flex items-baseline gap-2.5 px-5 h-16 shrink-0 text-left cursor-pointer border-b border-rule"
-      >
-        <span className="font-serif text-2xl tracking-tight text-ink">Apex</span>
-        <span className="label-editorial">CMS Studio</span>
-      </button>
+      <div className="flex items-center gap-2.5 px-5 h-16 shrink-0 border-b border-rule">
+        <button
+          type="button"
+          onClick={() => go('content')}
+          className="flex items-baseline gap-2.5 text-left cursor-pointer flex-1 min-w-0"
+        >
+          <span className="font-serif text-2xl tracking-tight text-ink">Apex</span>
+          <span className="label-editorial">CMS Studio</span>
+        </button>
+        <ThemeToggle />
+      </div>
 
       {/* Search + primary action */}
       <div className="px-4 pt-4 space-y-2.5 shrink-0">
@@ -194,19 +197,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {role}
           </span>
         </div>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => setShowRoleModal(true)}
-            className="flex-1 font-mono text-[10px] uppercase tracking-[0.15em] text-ink-soft hover:text-accent border border-rule px-2 py-2 transition-colors cursor-pointer"
+            className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-soft hover:text-accent border border-rule px-1 py-2 transition-colors cursor-pointer"
           >
             Permissions
           </button>
           <button
             type="button"
             onClick={logout}
-            className="flex items-center gap-1.5 whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.15em] text-accent hover:bg-accent hover:text-paper border border-rule px-2.5 py-2 transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.12em] text-accent hover:bg-accent hover:text-paper border border-rule px-1 py-2 transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             Sign out
