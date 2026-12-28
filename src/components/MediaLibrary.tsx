@@ -590,7 +590,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                 </span>
                                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-ink text-paper border border-ink flex items-center gap-1">
                                     <Sparkles className="w-3 h-3 text-ink" />
-                                    Gemini Vision SEO
+                                    AI Vision SEO
                                 </span>
                             </div>
                             <p className="text-xs text-ink-soft mt-0.5">
@@ -906,7 +906,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                         ) : (
                                             <span
                                                 className="w-6 h-6 bg-accent text-paper flex items-center justify-center animate-bounce"
-                                                title="Missing SEO Alt-Text! Click to generate with Gemini AI"
+                                                title="Missing SEO Alt-Text! Click to generate with AI"
                                             >
                                                 <AlertTriangle className="w-3.5 h-3.5" />
                                             </span>
@@ -1303,12 +1303,12 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                                 {generatingAiAlt ? (
                                                     <>
                                                         <RefreshCw className="w-3.5 h-3.5 animate-spin text-accent" />
-                                                        <span>Gemini Analyzing...</span>
+                                                        <span>AI Analyzing...</span>
                                                     </>
                                                 ) : (
                                                     <>
                                                         <Sparkles className="w-3.5 h-3.5 text-accent" />
-                                                        <span>Au with Gemini</span>
+                                                        <span>Generate with AI</span>
                                                     </>
                                                 )}
                                             </button>

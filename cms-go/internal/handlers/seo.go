@@ -22,6 +22,17 @@ import (
 // problems, and only one of them is fixed in Settings. Collapsing them into a
 // single "fallback" leaves an operator staring at text they think is a bad
 // answer when the model was never asked.
+// keywordLine renders the focus-keyword brief line. An empty keyword used to
+// be sent as the literal words "Auto-detect", which models read as the topic
+// itself — every generated article was about auto-detection. Empty now means
+// the line is absent and the model derives the keyword from the title.
+func keywordLine(keyword string) string {
+	if strings.TrimSpace(keyword) == "" {
+		return ""
+	}
+	return "- Focus Keyword: " + strings.TrimSpace(keyword) + "\n"
+}
+
 const (
 	reasonNotConfigured   = "not_configured"
 	reasonProviderError   = "provider_error"
@@ -186,8 +197,7 @@ Analyze the following article draft:
 - Title: %s
 - Excerpt: %s
 - Category: %s
-- Keyword focus: %s
-- Content preview: %s
+%s- Content preview: %s
 
 INSTRUCTIONS:
 1. Language: Detect the language of the title/content. You MUST generate all text fields (metaTitle, metaDescription, focusKeyword, recommendations) in that EXACT SAME language (e.g. Indonesian for Indonesian input, English for English).
@@ -201,7 +211,7 @@ INSTRUCTIONS:
 Return ONLY valid JSON matching this schema:
 {"metaTitle":"...","metaDescription":"...","focusKeyword":"...","schemaType":"Article","schemaJsonLd":{},"recommendations":["..."]}`,
 		body.Title, orDefault(body.Excerpt, "None"), orDefault(body.Category, "General"),
-		orDefault(body.FocusKeyword, "Auto-detect"), truncateStr(body.Content, 2000))
+		keywordLine(body.FocusKeyword), truncateStr(body.Content, 2000))
 
 	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
@@ -298,8 +308,7 @@ Create an in-depth, high-value editorial publication based on this brief:
 - Collection / Context: %s
 - Target Tone: %s
 - Category: %s
-- Focus Keyword: %s
-
+%s
 EDITORIAL REQUIREMENTS:
 1. LANGUAGE CONSISTENCY: Detect the primary language of the title. If the title is in Indonesian (Bahasa Indonesia), write the ENTIRE article content, excerpt, metaTitle, metaDescription, and keyTakeaways in natural, polished, articulate Indonesian. If in English, write in English.
 2. SUBSTANTIAL CONTENT (Markdown):
@@ -317,7 +326,7 @@ EDITORIAL REQUIREMENTS:
 Return ONLY a valid JSON object matching this structure:
 {"content":"# ... (full markdown article)","excerpt":"...","metaTitle":"...","metaDescription":"...","focusKeyword":"...","estimatedReadTime":4,"keyTakeaways":["...","...","..."]}`,
 		cleanTitle, orDefault(body.CollectionSlug, "articles"), orDefault(body.Tone, "engaging"),
-		orDefault(body.Category, "General"), orDefault(body.FocusKeyword, "Auto-detect"))
+		orDefault(body.Category, "General"), keywordLine(body.FocusKeyword))
 
 	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {

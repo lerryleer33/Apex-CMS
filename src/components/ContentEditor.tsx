@@ -45,7 +45,9 @@ const providerName = (provider?: string): string =>
       ? 'OpenRouter'
       : provider === 'qwen'
         ? 'Alibaba Qwen'
-        : provider && provider !== 'none'
+        : provider === 'cloudflare'
+          ? 'Cloudflare Workers AI'
+          : provider && provider !== 'none'
           ? provider
           : '';
 
@@ -126,6 +128,24 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   });
 
   const [saving, setSaving] = useState(false);
+  // The AI card names whoever Settings actually configured. The settings
+  // endpoint is Admin-only, so other roles keep the generic label rather
+  // than a hardcoded model that may not be the one answering.
+  const [aiEngine, setAiEngine] = useState<{ provider: string; model: string } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    authFetch('/api/settings/ai')
+      .then(async (res) => {
+        if (!res.ok) return;
+        const body = await res.json().catch(() => null);
+        const active = body?.data?.active;
+        if (!cancelled && active?.provider && active.provider !== 'none') {
+          setAiEngine({ provider: active.provider, model: active.model || '' });
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [authFetch]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiMessage, setAiMessage] = useState<string | null>(null);
   const [markdownPreview, setMarkdownPreview] = useState(false);
@@ -791,10 +811,14 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-xs font-bold text-ink">Gemini AI Editorial Assistant</h3>
-                        <span className="px-2 py-0.5 bg-wash text-ink font-mono text-[10px] font-semibold">
-                          gemini-3.8-flash
-                        </span>
+                        <h3 className="text-xs font-bold text-ink">
+                          {aiEngine ? `${providerName(aiEngine.provider)} Editorial Assistant` : 'AI Editorial Assistant'}
+                        </h3>
+                        {aiEngine?.model && (
+                          <span className="px-2 py-0.5 bg-wash text-ink font-mono text-[10px] font-semibold">
+                            {aiEngine.model}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-ink-soft">
                         Generate comprehensive article drafts, summaries, or SEO metadata based on your content title.
@@ -1347,7 +1371,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                 <div>
                   <div className="flex items-center gap-2 text-ink font-bold text-sm mb-1">
                     <Sparkles className="w-4 h-4 text-accent" />
-                    <span>AI SEO Assistant (Gemini 3.8 Flash)</span>
+                    <span>AI SEO Assistant{aiEngine?.model ? ` (${aiEngine.model})` : ''}</span>
                   </div>
                   <p className="text-xs text-ink">
                     Automatically craft high-CTR meta titles, Google descriptions, focus keywords, and Schema.org JSON-LD from your content.
