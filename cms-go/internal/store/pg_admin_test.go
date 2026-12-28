@@ -98,3 +98,20 @@ func TestBootstrapAdminAcceptsRealValuesAndEmpty(t *testing.T) {
 		t.Errorf("half a pair should pass through as a no-op, got email=%q password=%q why=%q", email, password, why)
 	}
 }
+
+func TestInitialsOf(t *testing.T) {
+	cases := []struct {
+		name, fallback, want string
+	}{
+		{"Alex Rivera", "U", "AR"},
+		{"  Élodie   Åberg ", "U", "ÉÅ"},
+		{"日本語 テスト", "U", "日テ"},
+		{"", "SA", "SA"},
+		{"   ", "U", "U"},
+	}
+	for _, tc := range cases {
+		if got := InitialsOf(tc.name, tc.fallback); got != tc.want {
+			t.Errorf("InitialsOf(%q, %q) = %q, want %q", tc.name, tc.fallback, got, tc.want)
+		}
+	}
+}

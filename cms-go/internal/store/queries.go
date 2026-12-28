@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -758,13 +759,55 @@ func (q *Queries) CountUsers(ctx context.Context) (int, error) {
 	return n, err
 }
 
-func (q *Queries) InsertUser(ctx context.Context, u User) error {
-	_, err := q.Pool.Exec(ctx,
+// ErrUserExists menandakan email sudah terdaftar pada tabel users.
+var ErrUserExists = errors.New("user already exists")
+
+// RegisterUser mendaftarkan pengguna secara atomik agar pengecekan duplikasi email
+// dan penetapan Admin pertama bebas dari race condition.
+func (q *Queries) RegisterUser(ctx context.Context, u User) (User, error) {
+	tx, err := q.Pool.Begin(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	// Kunci transaksi registrasi supaya dua request paralel tidak sama-sama menjadi Admin.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(731928374)`); err != nil {
+		return User{}, err
+	}
+
+	email := strings.ToLower(u.Email)
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE email = $1)`, email).Scan(&exists); err != nil {
+		return User{}, err
+	}
+	if exists {
+		return User{}, ErrUserExists
+	}
+
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&count); err != nil {
+		return User{}, err
+	}
+	if count == 0 {
+		u.Role = "Admin"
+	} else {
+		u.Role = "Viewer"
+	}
+	u.Email = email
+
+	_, err = tx.Exec(ctx,
 		`INSERT INTO users (id, name, email, password_hash, role, avatar, title, created_at, updated_at)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		u.ID, u.Name, strings.ToLower(u.Email), u.PasswordHash, u.Role,
+		u.ID, u.Name, u.Email, u.PasswordHash, u.Role,
 		u.Avatar, u.Title, u.CreatedAt, u.UpdatedAt)
-	return err
+	if err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return User{}, err
+	}
+	return u, nil
 }
 
 func (q *Queries) UpdateUserRole(ctx context.Context, id, role string) error {

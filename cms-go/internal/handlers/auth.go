@@ -3,6 +3,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -16,21 +17,6 @@ import (
 	"moderncms/internal/store"
 )
 
-func initialsOf(name string) string {
-	fields := strings.Fields(strings.TrimSpace(name))
-	out := ""
-	for _, f := range fields {
-		out += f[:1]
-		if len(out) >= 2 {
-			break
-		}
-	}
-	if out == "" {
-		out = "U"
-	}
-	return strings.ToUpper(out)
-}
-
 func publicUser(u *store.User) gin.H {
 	return gin.H{
 		"id":    u.ID,
@@ -41,7 +27,7 @@ func publicUser(u *store.User) gin.H {
 			if u.Avatar != "" {
 				return u.Avatar
 			}
-			return initialsOf(u.Name)
+			return store.InitialsOf(u.Name, "U")
 		}(),
 		"title":     u.Title,
 		"createdAt": u.CreatedAt,
@@ -90,37 +76,26 @@ func (d *Deps) Register(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	if existing, _ := d.Queries.GetUserByEmail(ctx, email); existing != nil {
-		fail(c, http.StatusConflict, "An account with this email already exists. Please sign in.")
-		return
-	}
-
-	count, err := d.Queries.CountUsers(ctx)
-	if err != nil {
-		fail(c, http.StatusInternalServerError, err.Error())
-		return
-	}
-	role := middleware.RoleViewer
-	if count == 0 {
-		role = middleware.RoleAdmin // bootstrap: first account owns the studio
-	}
-
 	u := store.User{
 		ID:           "user_" + email,
 		Name:         name,
 		Email:        email,
 		PasswordHash: hash,
-		Role:         string(role),
-		Avatar:       initialsOf(name),
+		Avatar:       store.InitialsOf(name, "U"),
 		CreatedAt:    time.Now().UTC(),
 		UpdatedAt:    time.Now().UTC(),
 	}
-	if err := d.Queries.InsertUser(ctx, u); err != nil {
+	created, err := d.Queries.RegisterUser(ctx, u)
+	if errors.Is(err, store.ErrUserExists) {
+		fail(c, http.StatusConflict, "An account with this email already exists. Please sign in.")
+		return
+	}
+	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	payload, err := sessionPayload(&u)
+	payload, err := sessionPayload(&created)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return

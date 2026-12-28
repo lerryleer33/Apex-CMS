@@ -13,16 +13,19 @@
 FROM node:24-alpine AS web
 WORKDIR /web
 
-# Dependencies first so the npm layer caches across source edits.
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# Aktifkan pnpm sesuai versi lockfile agar build di Dockerfile konsisten.
+RUN corepack enable && corepack prepare pnpm@10.18.2 --activate
+
+# Dependencies first so the pnpm layer caches across source edits.
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY index.html vite.config.ts tsconfig.json ./
 COPY src ./src
 COPY public ./public
 
 # No build-time secrets: the SPA talks to the API on the same origin.
-RUN npm run build
+RUN pnpm run build
 
 
 # ---------- Stage 2: backend (Go → static binary) ----------

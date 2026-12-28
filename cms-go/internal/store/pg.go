@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -219,26 +221,29 @@ func seedBootstrapAdmin(ctx context.Context, pool *pgxpool.Pool) error {
 	_, err = pool.Exec(ctx,
 		`INSERT INTO users (id, name, email, password_hash, role, avatar, title, created_at, updated_at)
 		 VALUES ($1,$2,$3,$4,'Admin',$5,'Administrator',now(),now()) ON CONFLICT (email) DO NOTHING`,
-		id, name, email, hash, initialsOf(name))
+		id, name, email, hash, InitialsOf(name, "SA"))
 	if err != nil {
 		return fmt.Errorf("bootstrap admin: %w", err)
 	}
 	return nil
 }
 
-// initialsOf renders up to two uppercase initials for avatar badges.
-func initialsOf(name string) string {
-	out := ""
+// InitialsOf mengambil maksimal dua inisial huruf kapital berbasis rune UTF-8.
+func InitialsOf(name, fallback string) string {
+	var runes []rune
 	for _, field := range strings.Fields(name) {
-		out += strings.ToUpper(field[:1])
-		if len(out) == 2 {
-			break
+		r, _ := utf8.DecodeRuneInString(field)
+		if r != utf8.RuneError {
+			runes = append(runes, unicode.ToUpper(r))
+			if len(runes) == 2 {
+				break
+			}
 		}
 	}
-	if out == "" {
-		return "SA"
+	if len(runes) == 0 {
+		return fallback
 	}
-	return out
+	return string(runes)
 }
 
 // seedIfEmpty inserts seed rows only when their tables are still empty,
