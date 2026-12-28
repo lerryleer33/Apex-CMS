@@ -149,8 +149,9 @@ func main() {
 	}
 	r.Use(gin.Logger(), gin.Recovery())
 
-	// CORS for headless consumer frontends.
+	// CORS for headless consumer frontends + header identifikasi CMS.
 	r.Use(func(c *gin.Context) {
+		c.Header("X-CMS", "Apex CMS 1.2.0")
 		c.Header("Access-Control-Allow-Origin", "*")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, x-user-role, x-user-name")
