@@ -76,9 +76,6 @@ body {
 :root { color-scheme: light; }
 .dark { color-scheme: dark; }
 
-select, input, textarea {
-  color: var(--ink);
-}
 select option {
   background: var(--paper);
   color: var(--ink);

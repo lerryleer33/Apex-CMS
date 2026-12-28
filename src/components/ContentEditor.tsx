@@ -546,7 +546,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   return (
     <div className="bg-paper min-h-[calc(100vh-4rem)]">
       {/* Top Action Bar */}
-      <div className="sticky top-16 z-20 bg-paper/95 backdrop-blur-md border-b border-rule px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="sticky top-14 lg:top-0 z-20 bg-paper border-b border-rule px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
