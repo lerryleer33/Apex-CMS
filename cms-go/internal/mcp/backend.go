@@ -155,6 +155,17 @@ func parseEnvelope(status int, raw []byte) (*Envelope, error) {
 		return nil, &APIError{Status: status}
 	}
 
+	// /api/health answers without the envelope (status/version/capabilities
+	// at the top level), so a 2xx body with no success field is the data
+	// itself. Treating it as a failed envelope made cms_status report
+	// "the CMS answered HTTP 200" as an error on a healthy deployment.
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &probe); err == nil {
+		if _, enveloped := probe["success"]; !enveloped && status >= 200 && status <= 299 {
+			return &Envelope{Success: true, Data: trimmed}, nil
+		}
+	}
+
 	var env Envelope
 	if err := json.Unmarshal(trimmed, &env); err != nil {
 		// A non-JSON body is a proxy or platform error page, not an API answer.
