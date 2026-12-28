@@ -223,15 +223,17 @@ type APIKey struct {
 // User is an authenticated CMS account. PasswordHash is only populated
 // internally and is never serialized to JSON.
 type User struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Email        string    `json:"email"`
-	PasswordHash string    `json:"-"`
-	Role         string    `json:"role"`
-	Avatar       string    `json:"avatar,omitempty"`
-	Title        string    `json:"title,omitempty"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	Email         string    `json:"email"`
+	PasswordHash  string    `json:"-"`
+	Role          string    `json:"role"`
+	WorkspaceID   string    `json:"workspaceId"`
+	EmailVerified bool      `json:"emailVerified"`
+	Avatar        string    `json:"avatar,omitempty"`
+	Title         string    `json:"title,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 // Store is the concurrency-safe in-memory database.

@@ -2,6 +2,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -16,11 +17,33 @@ import (
 
 // Claims are the session claims embedded in every token.
 type Claims struct {
-	UserID string `json:"uid"`
-	Name   string `json:"name"`
-	Email  string `json:"email"`
-	Role   string `json:"role"`
+	UserID      string `json:"uid"`
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	Role        string `json:"role"`
+	WorkspaceID string `json:"wid,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// DefaultWorkspaceID adalah workspace bawaan untuk deployment single-tenant atau data lama.
+const DefaultWorkspaceID = "default"
+
+type workspaceCtxKey struct{}
+
+// WithWorkspace menyimpan workspace ID ke dalam context agar query store terisolasi per tenant.
+func WithWorkspace(ctx context.Context, workspaceID string) context.Context {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = DefaultWorkspaceID
+	}
+	return context.WithValue(ctx, workspaceCtxKey{}, workspaceID)
+}
+
+// WorkspaceFromContext mengambil workspace ID dari context, default ke DefaultWorkspaceID.
+func WorkspaceFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(workspaceCtxKey{}).(string); ok && strings.TrimSpace(v) != "" {
+		return v
+	}
+	return DefaultWorkspaceID
 }
 
 // MinPasswordLength is the shortest password this system accepts. It is exported
@@ -79,11 +102,20 @@ func UsingDevelopmentSecret() bool {
 
 // SignToken issues an HS256 session token valid for 24 hours.
 func SignToken(userID, name, email, role string) (string, error) {
+	return SignTokenWithWorkspace(userID, name, email, role, DefaultWorkspaceID)
+}
+
+// SignTokenWithWorkspace menerbitkan JWT session yang terikat ke workspace tertentu.
+func SignTokenWithWorkspace(userID, name, email, role, workspaceID string) (string, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = DefaultWorkspaceID
+	}
 	claims := Claims{
-		UserID: userID,
-		Name:   name,
-		Email:  email,
-		Role:   role,
+		UserID:      userID,
+		Name:        name,
+		Email:       email,
+		Role:        role,
+		WorkspaceID: workspaceID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

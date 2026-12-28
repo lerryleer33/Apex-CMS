@@ -206,3 +206,44 @@ CREATE TABLE IF NOT EXISTS ai_settings (
 -- Deployments configured before the endpoint became selectable: an empty value
 -- means "use the provider's own endpoint", which is what they had.
 ALTER TABLE ai_settings ADD COLUMN IF NOT EXISTS base_url TEXT NOT NULL DEFAULT '';
+
+-- ---------- Multi-tenant workspaces & verifikasi email ----------
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT true;
+
+CREATE TABLE IF NOT EXISTS email_verifications (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_email_verifications_user ON email_verifications(user_id, created_at DESC);
+
+ALTER TABLE collections ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE content_revisions ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE webhook_deliveries ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE ai_settings ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+
+-- Ganti constraint unik slug global menjadi unik per workspace agar tiap tenant bisa memiliki slug yang sama.
+ALTER TABLE content_items DROP CONSTRAINT IF EXISTS content_items_collection_slug_fkey;
+ALTER TABLE collections DROP CONSTRAINT IF EXISTS collections_slug_key;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_collections_ws_slug ON collections(workspace_id, slug);
+
+DROP INDEX IF EXISTS uq_content_coll_slug;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_content_coll_slug
+    ON content_items(workspace_id, collection_slug, slug)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_collections_ws ON collections(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_content_ws ON content_items(workspace_id, collection_slug);
+CREATE INDEX IF NOT EXISTS idx_webhooks_ws ON webhooks(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_api_keys_ws ON api_keys(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_media_ws ON media_assets(workspace_id, folder);
+CREATE INDEX IF NOT EXISTS idx_users_ws ON users(workspace_id);

@@ -63,10 +63,11 @@ func GetRequestRole(c *gin.Context) Role {
 
 // UserContext is the authenticated identity attached to a request.
 type UserContext struct {
-	ID    string
-	Name  string
-	Email string
-	Role  string
+	ID          string
+	Name        string
+	Email       string
+	Role        string
+	WorkspaceID string
 }
 
 // AuthRequired resolves the caller identity from the Bearer token and stores
@@ -112,11 +113,13 @@ func AuthRequired() gin.HandlerFunc {
 			}
 			c.Set("claims", claims)
 			c.Set("user", UserContext{
-				ID:    claims.UserID,
-				Name:  claims.Name,
-				Email: claims.Email,
-				Role:  claims.Role,
+				ID:          claims.UserID,
+				Name:        claims.Name,
+				Email:       claims.Email,
+				Role:        claims.Role,
+				WorkspaceID: claims.WorkspaceID,
 			})
+			c.Request = c.Request.WithContext(auth.WithWorkspace(c.Request.Context(), claims.WorkspaceID))
 			c.Next()
 			return
 		}

@@ -99,10 +99,12 @@ func APIKeyAuth(checker KeyChecker) gin.HandlerFunc {
 		// to the rest of the chain as "user" means every existing role check,
 		// audit trail and handler keeps working unchanged.
 		c.Set("user", UserContext{
-			ID:   res.KeyID,
-			Name: res.KeyName,
-			Role: string(roleFromKey(res.Role)),
+			ID:          res.KeyID,
+			Name:        res.KeyName,
+			Role:        string(roleFromKey(res.Role)),
+			WorkspaceID: res.WorkspaceID,
 		})
+		c.Request = c.Request.WithContext(auth.WithWorkspace(c.Request.Context(), res.WorkspaceID))
 		// Remember that this identity came from a key. Routes meant for machines
 		// use it to refuse a session token, which has an ID too but is bound to
 		// a person and to a browser.

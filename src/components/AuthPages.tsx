@@ -119,11 +119,12 @@ const FormSuccess: React.FC<{ message: string }> = ({ message }) => (
 );
 
 export const LoginPage: React.FC = () => {
-  const { login, setAuthScreen, isAuthenticated, demoUsersEnabled } = useAuth();
+  const { login, resendVerification, setAuthScreen, isAuthenticated, demoUsersEnabled } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -131,14 +132,29 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setError('');
     setSuccess('');
+    setNeedsVerification(false);
     setLoading(true);
     const result = await login(email, password);
     setLoading(false);
     if (!result.success) {
       setError(result.message);
+      setNeedsVerification(result.code === 'email_not_verified');
     } else {
       setSuccess(result.message + ' Redirecting…');
       setAuthScreen('studio');
+    }
+  };
+
+  const handleResend = async () => {
+    setLoading(true);
+    const res = await resendVerification(email);
+    setLoading(false);
+    if (res.success) {
+      setError('');
+      setNeedsVerification(false);
+      setSuccess(res.message);
+    } else {
+      setError(res.message);
     }
   };
 
@@ -178,7 +194,21 @@ export const LoginPage: React.FC = () => {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-7">
-        {error && <FormError message={error} />}
+        {error && (
+          <div className="space-y-2">
+            <FormError message={error} />
+            {needsVerification && (
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={loading}
+                className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent hover:underline cursor-pointer"
+              >
+                Resend verification email →
+              </button>
+            )}
+          </div>
+        )}
         {success && <FormSuccess message={success} />}
 
         <div>
@@ -306,6 +336,8 @@ export const RegisterPage: React.FC = () => {
     setLoading(false);
     if (!result.success) {
       setError(result.message);
+    } else if (result.requiresVerification) {
+      setSuccess(result.message);
     } else {
       setSuccess(result.message + ' Redirecting…');
       setAuthScreen('studio');
@@ -728,6 +760,114 @@ export const ResetPasswordPage: React.FC = () => {
           ) : (
             <>
               Update password
+              <ArrowRight className="w-4 h-4" />
+            </>
+          )}
+        </button>
+      </form>
+    </AuthShell>
+  );
+};
+
+export const VerifyEmailPage: React.FC = () => {
+  const { verifyEmail, setAuthScreen } = useAuth();
+  const [token, setToken] = useState(tokenFromUrl);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const runVerify = async (t: string) => {
+    setError('');
+    setLoading(true);
+    const result = await verifyEmail(t);
+    setLoading(false);
+    if (!result.success) {
+      setError(result.message);
+      return;
+    }
+    setDone(result.message);
+  };
+
+  React.useEffect(() => {
+    const initial = tokenFromUrl();
+    if (initial) {
+      void runVerify(initial);
+    }
+  }, []);
+
+  if (done) {
+    return (
+      <AuthShell
+        kicker="Verification"
+        title="Email verified."
+        subtitle="Your studio workspace is ready."
+        footer={null}
+      >
+        <div className="space-y-6">
+          <FormSuccess message={done} />
+          <button
+            type="button"
+            onClick={() => setAuthScreen('studio')}
+            className="w-full flex items-center justify-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] bg-ink text-paper py-4 hover:bg-accent transition-colors cursor-pointer"
+          >
+            Open Studio
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell
+      kicker="Verification"
+      title="Verify your email."
+      subtitle="Confirm your email address to activate your workspace."
+      footer={
+        <div>
+          Already verified?{' '}
+          <button
+            type="button"
+            onClick={() => setAuthScreen('login')}
+            className="text-accent font-medium hover:underline cursor-pointer"
+          >
+            Sign in
+          </button>
+        </div>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void runVerify(token);
+        }}
+        className="space-y-7"
+      >
+        {error && <FormError message={error} />}
+        <div>
+          <label className="font-mono text-[9px] uppercase tracking-[0.25em] text-ink-soft block mb-1">Verification token</label>
+          <input
+            type="text"
+            required
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="Paste token from email"
+            className={inputClasses}
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full flex items-center justify-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] bg-ink text-paper py-4 hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+        >
+          {loading ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Verifying
+            </>
+          ) : (
+            <>
+              Verify email
               <ArrowRight className="w-4 h-4" />
             </>
           )}

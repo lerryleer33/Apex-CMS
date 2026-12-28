@@ -20,7 +20,7 @@ import { TemplateLibrary } from './components/TemplateLibrary';
 import { RoleBanner } from './components/RoleBanner';
 import { RoleModal } from './components/RoleModal';
 import { LandingPage } from './components/LandingPage';
-import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './components/AuthPages';
+import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './components/AuthPages';
 import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
 import { AiSettings } from './components/AiSettings';
@@ -61,6 +61,10 @@ export default function App() {
 
   if (authScreen === 'reset') {
     return <ResetPasswordPage />;
+  }
+
+  if (authScreen === 'verify') {
+    return <VerifyEmailPage />;
   }
 
   if (authScreen === 'not-found') {

@@ -79,7 +79,7 @@ func (d *Deps) PurgeTrashItem(c *gin.Context) {
 // EmptyTrash mirrors POST /api/trash/empty — permanently deletes ALL trashed
 // items regardless of age (Admin only — this is the irreversible bulk action).
 func (d *Deps) EmptyTrash(c *gin.Context) {
-	purged, err := d.Queries.PurgeTrashItems(c.Request.Context(), 0)
+	purged, err := d.Queries.PurgeTrashItemsInWorkspace(c.Request.Context(), 0)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
@@ -100,7 +100,7 @@ func (d *Deps) EmptyTrash(c *gin.Context) {
 // Invoked by the scheduler each tick; also exposed as GET /api/trash/purge
 // (Admin only) for manual runs and e2e.
 func (d *Deps) PurgeExpiredTrash(c *gin.Context) {
-	purged, err := d.Queries.PurgeTrashItems(c.Request.Context(), TrashRetention())
+	purged, err := d.Queries.PurgeTrashItemsInWorkspace(c.Request.Context(), TrashRetention())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return

@@ -16,6 +16,7 @@ export const PATHS: Record<AppRoute, string> = {
   // which the resolver deliberately ignores.
   forgot: '/forgot-password',
   reset: '/reset-password',
+  verify: '/verify-email',
   studio: '/studio',
   'not-found': '/404'
 };
@@ -62,6 +63,8 @@ export function resolveRoute(pathname: string, hash = ''): AppRoute {
       return 'forgot';
     case '/reset-password':
       return 'reset';
+    case '/verify-email':
+      return 'verify';
     case '/studio':
       return 'studio';
   }

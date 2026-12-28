@@ -82,6 +82,7 @@ export type AuthScreen =
   | 'register'
   | 'forgot'
   | 'reset'
+  | 'verify'
   | 'studio'
   | 'not-found';
 
@@ -95,7 +96,9 @@ const pathForScreen = (screen: AuthScreen): string =>
         ? '/forgot-password'
         : screen === 'reset'
           ? '/reset-password'
-          : screen === 'studio'
+          : screen === 'verify'
+            ? '/verify-email'
+            : screen === 'studio'
             ? '/studio'
             : screen === 'not-found'
               ? '/404'
@@ -146,8 +149,10 @@ interface AuthContextType {
   authScreen: AuthScreen;
   /** Navigate the SPA to the given screen (updates the URL, no page reload). */
   setAuthScreen: (screen: AuthScreen) => void;
-  login: (email: string, password: string) => Promise<{ success: boolean; message: string }>;
-  register: (name: string, email: string, password: string) => Promise<{ success: boolean; message: string }>;
+  login: (email: string, password: string) => Promise<{ success: boolean; message: string; code?: string }>;
+  register: (name: string, email: string, password: string) => Promise<{ success: boolean; message: string; requiresVerification?: boolean }>;
+  verifyEmail: (token: string) => Promise<{ success: boolean; message: string }>;
+  resendVerification: (email: string) => Promise<{ success: boolean; message: string }>;
   /**
    * Ask the server for a single-use password-reset link. Answers the same way
    * whether or not the account exists (no user enumeration), and never returns
@@ -323,7 +328,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   /** Real auth: POST /api/auth/login with bcrypt-verified credentials. */
-  const login = async (email: string, password: string): Promise<{ success: boolean; message: string }> => {
+  const login = async (email: string, password: string): Promise<{ success: boolean; message: string; code?: string }> => {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !password) {
       return { success: false, message: 'Please enter both email and password.' };
@@ -336,7 +341,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        return { success: false, message: data.error || 'Incorrect email or password.' };
+        return { success: false, message: data.error || 'Incorrect email or password.', code: data.code };
       }
       applySession({ token: data.data.token, user: data.data.user });
       return { success: true, message: `Welcome back, ${data.data.user.name.split(' ')[0]}!` };
@@ -346,15 +351,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   /**
-   * Real auth: POST /api/auth/register. The server assigns the role
-   * (first account becomes Admin, everyone else Viewer) — the client never
-   * sends one.
+   * Real auth: POST /api/auth/register. Akun baru dibuat di workspace terpisah
+   * dan wajib verifikasi email sebelum dapat masuk.
    */
   const register = async (
     name: string,
     email: string,
     password: string
-  ): Promise<{ success: boolean; message: string }> => {
+  ): Promise<{ success: boolean; message: string; requiresVerification?: boolean }> => {
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
@@ -365,13 +369,58 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       if (!res.ok || !data.success) {
         return { success: false, message: data.error || 'Registration failed. Please try again.' };
       }
+      if (data.data?.requiresVerification) {
+        return {
+          success: true,
+          requiresVerification: true,
+          message: data.data.message || 'Account created. Check your email for a verification link.'
+        };
+      }
       applySession({ token: data.data.token, user: data.data.user });
-      const assignedRole = data.data.user.role as UserRole;
-      const roleNote =
-        assignedRole === 'Admin'
-          ? ' As the first account, you were granted Admin.'
-          : ' Your account starts as a Viewer — an Admin can upgrade it.';
-      return { success: true, message: `Account created. Welcome aboard, ${data.data.user.name.split(' ')[0]}!${roleNote}` };
+      return { success: true, message: `Account created. Welcome aboard, ${data.data.user.name.split(' ')[0]}!` };
+    } catch {
+      return { success: false, message: 'Could not reach the authentication server. Is the API running?' };
+    }
+  };
+
+  const verifyEmail = async (token: string): Promise<{ success: boolean; message: string }> => {
+    const trimmed = token.trim();
+    if (!trimmed) {
+      return { success: false, message: 'Verification token is required.' };
+    }
+    try {
+      const res = await fetch('/api/auth/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: trimmed })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, message: data.error || 'Verification failed.' };
+      }
+      applySession({ token: data.data.token, user: data.data.user });
+      return { success: true, message: 'Email verified. Welcome to your studio workspace!' };
+    } catch {
+      return { success: false, message: 'Could not reach the authentication server. Is the API running?' };
+    }
+  };
+
+  const resendVerification = async (email: string): Promise<{ success: boolean; message: string }> => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      return { success: false, message: 'Please enter your email address first.' };
+    }
+    try {
+      const res = await fetch('/api/auth/resend-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, message: data.error || 'Could not resend verification email.' };
+      }
+      return { success: true, message: data.data?.message || 'Verification link sent.' };
     } catch {
       return { success: false, message: 'Could not reach the authentication server. Is the API running?' };
     }
@@ -503,6 +552,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setAuthScreen,
         login,
         register,
+        verifyEmail,
+        resendVerification,
         requestPasswordReset,
         resetPassword,
         logout,

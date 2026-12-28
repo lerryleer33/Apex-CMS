@@ -178,6 +178,8 @@ func main() {
 		authGroup := api.Group("/auth")
 		{
 			authGroup.POST("/register", deps.Register)
+			authGroup.POST("/verify-email", deps.VerifyEmail)
+			authGroup.POST("/resend-verification", deps.ResendVerification)
 			authGroup.POST("/login", deps.Login)
 			// Password recovery (public by necessity): forgot mints a single-use
 			// link, reset spends it. Both answer without revealing accounts.

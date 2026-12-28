@@ -241,3 +241,37 @@ func linkHost(link string) string {
 	}
 	return u.Host
 }
+
+// verificationEmailMessage menyusun email verifikasi akun baru dengan link sekali pakai.
+func verificationEmailMessage(to, link string, minutes int) mail.Message {
+	body := fmt.Sprintf(`%s — Content Studio
+
+VERIFY YOUR EMAIL
+
+Welcome! Open this link to verify %s and activate your workspace:
+
+%s
+
+Works once, then the link is dead. It expires in %d minutes.
+`, resetEmailWordmark, to, link, minutes)
+
+	escapedLink := html.EscapeString(link)
+	escapedTo := html.EscapeString(to)
+	htmlBody := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="en"><body style="font-family:Georgia,serif;background:#f7f7f4;color:#161616;padding:32px 16px;">
+<div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e2dc;padding:32px;">
+  <p style="font-family:monospace;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;color:#6b6b66;margin:0 0 12px;">%s</p>
+  <h1 style="font-size:26px;font-weight:400;margin:0 0 16px;">Verify your email</h1>
+  <p style="font-size:14px;line-height:1.6;color:#4a4a44;margin:0 0 24px;">Confirm <strong>%s</strong> to activate your studio workspace. This single-use link expires in %d minutes.</p>
+  <p style="margin:0 0 24px;"><a href="%s" style="display:inline-block;background:#161616;color:#fafaf7;padding:12px 20px;font-family:monospace;font-size:11px;letter-spacing:0.16em;text-transform:uppercase;text-decoration:none;">Verify Email &rarr;</a></p>
+  <p style="font-family:monospace;font-size:11px;color:#6b6b66;word-break:break-all;margin:0;"><a href="%s" style="color:#6b6b66;">%s</a></p>
+</div></body></html>`,
+		html.EscapeString(resetEmailWordmark), escapedTo, minutes, escapedLink, escapedLink, escapedLink)
+
+	return mail.Message{
+		To:      to,
+		Subject: "Verify your CMS email",
+		Text:    body,
+		HTML:    htmlBody,
+	}
+}

@@ -20,8 +20,9 @@ type Result struct {
 	Remaining  int
 	Reset      time.Time
 	RetryAfter int
-	KeyID      string
-	KeyName    string
+	KeyID       string
+	KeyName     string
+	WorkspaceID string
 	// Role is what the key is allowed to do — the same vocabulary the per-user
 	// roles use. A key never carries more than an Admin explicitly gave it, and
 	// an unreadable or missing role degrades to "viewer".
@@ -65,19 +66,19 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 			RETURNING *
 		)
 		SELECT r.id, r.name, r.role, r.requests_per_minute, r.enabled, r.allowed_collections,
-		       r.minute_count, r.hour_count, r.day_count, r.reset_minute_at, r.breach_count
+		       r.minute_count, r.hour_count, r.day_count, r.reset_minute_at, r.breach_count, r.workspace_id
 		FROM refreshed r`,
 		cleanKey)
 
 	var (
-		id, name, role                     string
+		id, name, role, workspaceID        string
 		limit, minute, hour, day, breaches int
 		enabled                            bool
 		allowedCollections                 []byte
 		resetMinute                        time.Time
 	)
 	if err := row.Scan(&id, &name, &role, &limit, &enabled, &allowedCollections,
-		&minute, &hour, &day, &resetMinute, &breaches); err != nil {
+		&minute, &hour, &day, &resetMinute, &breaches, &workspaceID); err != nil {
 		return Result{Allowed: false, Status: 401, Error: "Invalid API Key provided."}
 	}
 	role = NormalizeRole(role)
@@ -124,7 +125,7 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 	if remaining < 0 {
 		remaining = 0
 	}
-	return Result{Allowed: true, Status: 200, Role: role, Limit: limit, Remaining: remaining, Reset: resetMinute, KeyID: id, KeyName: name}
+	return Result{Allowed: true, Status: 200, Role: role, Limit: limit, Remaining: remaining, Reset: resetMinute, KeyID: id, KeyName: name, WorkspaceID: workspaceID}
 }
 
 // Resolve validates a presented key and returns its identity without counting
@@ -139,18 +140,18 @@ func (l *Limiter) Resolve(ctx context.Context, keyString, requestedCollection st
 	}
 
 	var (
-		id, name, role           string
-		enabled                  bool
-		allowedCollections       []byte
-		limit, minute, hour, day int
+		id, name, role, workspaceID string
+		enabled                     bool
+		allowedCollections          []byte
+		limit, minute, hour, day    int
 	)
 	err := l.Pool.QueryRow(ctx, `
 		SELECT id, name, role, enabled, allowed_collections,
-		       requests_per_minute, minute_count, hour_count, day_count
+		       requests_per_minute, minute_count, hour_count, day_count, workspace_id
 		FROM api_keys
 		WHERE full_key = $1 OR key_prefix = $1 OR id = $1
 		LIMIT 1`, cleanKey).
-		Scan(&id, &name, &role, &enabled, &allowedCollections, &limit, &minute, &hour, &day)
+		Scan(&id, &name, &role, &enabled, &allowedCollections, &limit, &minute, &hour, &day, &workspaceID)
 	if err != nil {
 		return Result{Allowed: false, Status: 401, Error: "Invalid API Key provided."}
 	}
@@ -170,7 +171,7 @@ func (l *Limiter) Resolve(ctx context.Context, keyString, requestedCollection st
 			KeyID: id, KeyName: name}
 	}
 	// Limit 0 tells callers there is no counter to report for this request.
-	return Result{Allowed: true, Status: 200, Role: role, KeyID: id, KeyName: name}
+	return Result{Allowed: true, Status: 200, Role: role, KeyID: id, KeyName: name, WorkspaceID: workspaceID}
 }
 
 // RoleViewer is the role an API key carries unless an Admin grants more.

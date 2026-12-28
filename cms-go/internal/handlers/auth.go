@@ -19,10 +19,12 @@ import (
 
 func publicUser(u *store.User) gin.H {
 	return gin.H{
-		"id":    u.ID,
-		"name":  u.Name,
-		"email": u.Email,
-		"role":  u.Role,
+		"id":            u.ID,
+		"name":          u.Name,
+		"email":         u.Email,
+		"role":          u.Role,
+		"workspaceId":   u.WorkspaceID,
+		"emailVerified": u.EmailVerified,
 		"avatar": func() string {
 			if u.Avatar != "" {
 				return u.Avatar
@@ -36,7 +38,7 @@ func publicUser(u *store.User) gin.H {
 
 // sessionPayload is the response body for register/login/me.
 func sessionPayload(u *store.User) (gin.H, error) {
-	token, err := auth.SignToken(u.ID, u.Name, u.Email, u.Role)
+	token, err := auth.SignTokenWithWorkspace(u.ID, u.Name, u.Email, u.Role, u.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -95,12 +97,122 @@ func (d *Deps) Register(c *gin.Context) {
 		return
 	}
 
-	payload, err := sessionPayload(&created)
+	delivery, minutes, err := d.issueEmailVerification(ctx, c, &created)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"success": true, "data": payload})
+	msg := fmt.Sprintf("Account created. Check %s for a verification link (expires in %d minutes) before signing in.", created.Email, minutes)
+	if delivery == "server-log" {
+		msg = fmt.Sprintf("Account created. Verification link written to server log (expires in %d minutes).", minutes)
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data": gin.H{
+			"requiresVerification": true,
+			"delivery":             delivery,
+			"expiresInMinutes":     minutes,
+			"email":                created.Email,
+			"message":              msg,
+		},
+	})
+}
+
+func (d *Deps) issueEmailVerification(ctx context.Context, c *gin.Context, u *store.User) (string, int, error) {
+	minutes := int(auth.ResetTokenTTL.Minutes())
+	token, hash, err := auth.NewResetToken()
+	if err != nil {
+		return "", 0, err
+	}
+	id := fmt.Sprintf("ev_%d", time.Now().UnixNano())
+	if err := d.Queries.CreateEmailVerification(ctx, id, u.ID, hash, time.Now().UTC().Add(auth.ResetTokenTTL)); err != nil {
+		return "", 0, err
+	}
+	base := publicBaseURL(c)
+	link := fmt.Sprintf("%s/verify-email?token=%s", base, token)
+	if d.Mail == nil {
+		log.Printf("[email-verification] link for %s (single use, valid %s): %s", u.Email, auth.ResetTokenTTL, link)
+		return "server-log", minutes, nil
+	}
+	if err := d.Mail.Send(ctx, verificationEmailMessage(u.Email, link, minutes)); err != nil {
+		log.Printf("[email-verification] emailing %s failed (%v) — link written to this log instead", u.Email, err)
+		log.Printf("[email-verification] link for %s (single use, valid %s): %s", u.Email, auth.ResetTokenTTL, link)
+		return "server-log", minutes, nil
+	}
+	log.Printf("[email-verification] emailed to %s via %s", u.Email, d.Mail.Kind())
+	return "email", minutes, nil
+}
+
+// VerifyEmail memverifikasi token email dan langsung mengembalikan session JWT ke workspace milik user.
+func (d *Deps) VerifyEmail(c *gin.Context) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		fail(c, http.StatusBadRequest, "Invalid JSON body")
+		return
+	}
+	token := strings.TrimSpace(body.Token)
+	if token == "" {
+		fail(c, http.StatusBadRequest, "A verification token is required.")
+		return
+	}
+	u, err := d.Queries.ConsumeEmailVerification(c.Request.Context(), auth.HashResetToken(token))
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"success": false,
+			"error":   "This verification link is invalid, already used, or expired.",
+			"code":    "invalid_verification_token",
+		})
+		return
+	}
+	payload, err := sessionPayload(u)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ok(c, payload, nil)
+}
+
+// ResendVerification mengirim ulang link verifikasi email untuk akun yang belum aktif.
+func (d *Deps) ResendVerification(c *gin.Context) {
+	var body struct {
+		Email string `json:"email"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		fail(c, http.StatusBadRequest, "Invalid JSON body")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(body.Email))
+	if email == "" {
+		fail(c, http.StatusBadRequest, "Email is required")
+		return
+	}
+	delivery := "server-log"
+	if d.Mail != nil {
+		delivery = "email"
+	}
+	minutes := int(auth.ResetTokenTTL.Minutes())
+	reply := gin.H{
+		"message":          fmt.Sprintf("If that account is pending verification, a new link has been sent (valid %d minutes).", minutes),
+		"delivery":         delivery,
+		"expiresInMinutes": minutes,
+	}
+
+	ctx := c.Request.Context()
+	u, err := d.Queries.GetUserByEmail(ctx, email)
+	if err != nil || u == nil || u.EmailVerified {
+		ok(c, reply, nil)
+		return
+	}
+	if last, err := d.Queries.LastEmailVerificationAt(ctx, u.ID); err == nil && last != nil && time.Since(*last) < passwordResetCooldown {
+		ok(c, reply, nil)
+		return
+	}
+	if actualDelivery, _, err := d.issueEmailVerification(ctx, c, u); err == nil {
+		reply["delivery"] = actualDelivery
+	}
+	ok(c, reply, nil)
 }
 
 // Login mirrors POST /api/auth/login.
@@ -119,6 +231,14 @@ func (d *Deps) Login(c *gin.Context) {
 	if err != nil || !auth.CheckPassword(u.PasswordHash, body.Password) {
 		// Uniform message: do not reveal whether the email exists.
 		fail(c, http.StatusUnauthorized, "Incorrect email or password.")
+		return
+	}
+	if !u.EmailVerified {
+		c.JSON(http.StatusForbidden, gin.H{
+			"success": false,
+			"error":   "Please verify your email address before signing in.",
+			"code":    "email_not_verified",
+		})
 		return
 	}
 
@@ -378,7 +498,7 @@ func (d *Deps) UpdateUserRole(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 	target, err := d.Queries.GetUserByID(ctx, id)
-	if err != nil {
+	if err != nil || target.WorkspaceID != auth.WorkspaceFromContext(ctx) {
 		fail(c, http.StatusNotFound, "User not found")
 		return
 	}
@@ -413,7 +533,7 @@ func (d *Deps) DeleteUser(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 	target, err := d.Queries.GetUserByID(ctx, id)
-	if err != nil {
+	if err != nil || target.WorkspaceID != auth.WorkspaceFromContext(ctx) {
 		fail(c, http.StatusNotFound, "User not found")
 		return
 	}
