@@ -537,6 +537,13 @@ func generateChatCompletions(ctx context.Context, cfg Config, prompt string) (st
 		// support and some reject the field, so Cloudflare relies on the prompt
 		// plus CleanJSON instead.
 		body["response_format"] = map[string]any{"type": "json_object"}
+	} else {
+		// Workers AI's default output cap is small, and reasoning models
+		// (GPT-OSS) spend it thinking: the connection test's short prompt
+		// answers fine, then a real draft comes back with empty content.
+		// Ask for room a full JSON draft fits in; billing follows the
+		// tokens actually produced, not the cap.
+		body["max_tokens"] = 4096
 	}
 	url := endpoint(cfg, cfg.Provider) + "/chat/completions"
 	headers := map[string]string{"Authorization": "Bearer " + cfg.APIKey}
@@ -556,8 +563,10 @@ func generateChatCompletions(ctx context.Context, cfg Config, prompt string) (st
 	var parsed struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Error *struct {
 			Message string `json:"message"`
@@ -569,6 +578,12 @@ func generateChatCompletions(ctx context.Context, cfg Config, prompt string) (st
 	if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
 		if parsed.Error != nil {
 			return "", fmt.Errorf("ai: %s answered with an error: %s", cfg.Provider, parsed.Error.Message)
+		}
+		// A reasoning model that ran out of output budget leaves its work in
+		// reasoning_content and nothing in content; naming that beats a bare
+		// "no text" that reads like a broken key.
+		if len(parsed.Choices) > 0 && parsed.Choices[0].FinishReason == "length" {
+			return "", fmt.Errorf("ai: %s ran out of output budget before answering (finish_reason=length) — try a smaller model or a shorter brief", cfg.Provider)
 		}
 		return "", fmt.Errorf("ai: %s returned no text", cfg.Provider)
 	}

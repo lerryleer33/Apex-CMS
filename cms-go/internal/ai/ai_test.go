@@ -709,10 +709,11 @@ func TestCleanJSON(t *testing.T) {
 // model support for it varies.
 func TestGenerateCloudflare_AccountScopedWithoutJSONMode(t *testing.T) {
 	var seen struct {
-		Auth   string
-		Path   string
-		Model  string
-		Format map[string]any
+		Auth      string
+		Path      string
+		Model     string
+		Format    map[string]any
+		MaxTokens int
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen.Auth = r.Header.Get("Authorization")
@@ -721,9 +722,10 @@ func TestGenerateCloudflare_AccountScopedWithoutJSONMode(t *testing.T) {
 		var payload struct {
 			Model       string         `json:"model"`
 			ResponseFmt map[string]any `json:"response_format"`
+			MaxTokens   int            `json:"max_tokens"`
 		}
 		_ = json.Unmarshal(body, &payload)
-		seen.Model, seen.Format = payload.Model, payload.ResponseFmt
+		seen.Model, seen.Format, seen.MaxTokens = payload.Model, payload.ResponseFmt, payload.MaxTokens
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"metaTitle\":\"From Cloudflare\"}"}}]}`))
 	}))
@@ -748,6 +750,11 @@ func TestGenerateCloudflare_AccountScopedWithoutJSONMode(t *testing.T) {
 	}
 	if seen.Format != nil {
 		t.Errorf("response_format = %v, want none for Workers AI", seen.Format)
+	}
+	// Reasoning models spend Workers AI's small default cap thinking and
+	// return empty content for real drafts; the request must ask for room.
+	if seen.MaxTokens < 2048 {
+		t.Errorf("max_tokens = %d, want room for a full JSON draft", seen.MaxTokens)
 	}
 
 	// The untouched template base must fail with instructions, not a request
