@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Trash2, RotateCcw, XCircle, RefreshCw, AlertTriangle } from 'lucide-react';
 import { ContentItem, CollectionSchema } from '../types';
+import { useAuth } from '../context/AuthContext';
 
 interface TrashViewProps {
   trashItems: ContentItem[];
@@ -19,6 +20,9 @@ export const TrashView: React.FC<TrashViewProps> = ({
   onEmptyTrash,
   onRefresh
 }) => {
+  const { permissions, role } = useAuth();
+  const canWrite = permissions.canWriteContent;
+  const isAdmin = role === 'Admin';
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [purgeTarget, setPurgeTarget] = useState<ContentItem | null>(null);
 
@@ -63,13 +67,15 @@ export const TrashView: React.FC<TrashViewProps> = ({
           <button type="button" onClick={onRefresh} className="btn-editorial-secondary" title="Reload trash list">
             <RefreshCw className="w-4 h-4" />
           </button>
-          <button
-            type="button"
-            onClick={() => setConfirmEmpty(true)}
-            className="btn-editorial-danger"
-          >
-            <Trash2 className="w-4 h-4" /> Empty trash
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setConfirmEmpty(true)}
+              className="btn-editorial-danger"
+            >
+              <Trash2 className="w-4 h-4" /> Empty trash
+            </button>
+          )}
         </div>
       </div>
 
@@ -96,24 +102,26 @@ export const TrashView: React.FC<TrashViewProps> = ({
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onRestore(item)}
-                className="btn-editorial-secondary"
-                title="Put this item back into Content"
-              >
-                <RotateCcw className="w-4 h-4" /> Restore
-              </button>
-              <button
-                type="button"
-                onClick={() => setPurgeTarget(item)}
-                className="btn-editorial-danger"
-                title="Delete permanently — cannot be undone"
-              >
-                <XCircle className="w-4 h-4" />
-              </button>
-            </div>
+            {canWrite && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onRestore(item)}
+                  className="btn-editorial-secondary"
+                  title="Put this item back into Content"
+                >
+                  <RotateCcw className="w-4 h-4" /> Restore
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPurgeTarget(item)}
+                  className="btn-editorial-danger"
+                  title="Delete permanently — cannot be undone"
+                >
+                  <XCircle className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </div>

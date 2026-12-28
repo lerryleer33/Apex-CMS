@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"moderncms/internal/auth"
+	"moderncms/internal/ratelimit"
 )
 
 // Queries wraps a pgx pool with CMS-specific data access.
@@ -190,6 +191,7 @@ func (q *Queries) InsertContent(ctx context.Context, it ContentItem) error {
 // publishAt is written verbatim (never COALESCE): callers pass the resolved
 // value — current one when untouched, nil to clear a schedule.
 func (q *Queries) UpdateContent(ctx context.Context, id string, status, slug *string, dataPatch, seoPatch []byte, publishedAt, publishAt *time.Time) (*ContentItem, error) {
+	ws := auth.WorkspaceFromContext(ctx)
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
@@ -201,9 +203,9 @@ func (q *Queries) UpdateContent(ctx context.Context, id string, status, slug *st
 		   published_at = COALESCE($6, published_at),
 		   publish_at   = $7,
 		   updated_at   = now()
-		 WHERE id = $1
+		 WHERE workspace_id = $8 AND id = $1 AND deleted_at IS NULL
 		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
-		id, status, slug, dataPatch, seoPatch, publishedAt, publishAt).
+		id, status, slug, dataPatch, seoPatch, publishedAt, publishAt, ws).
 		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
 	if err != nil {
 		return nil, err
@@ -215,12 +217,13 @@ func (q *Queries) UpdateContent(ctx context.Context, id string, status, slug *st
 }
 
 func (q *Queries) DeleteContent(ctx context.Context, id string) (*ContentItem, error) {
+	ws := auth.WorkspaceFromContext(ctx)
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
-		`DELETE FROM content_items WHERE id = $1
+		`DELETE FROM content_items WHERE workspace_id = $1 AND id = $2
 		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
-		id).
+		ws, id).
 		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
 	if err != nil {
 		return nil, err
@@ -234,14 +237,27 @@ func (q *Queries) DeleteContent(ctx context.Context, id string) (*ContentItem, e
 // DueScheduledContent returns draft items whose publish_at has passed.
 func (q *Queries) DueScheduledContent(ctx context.Context, now time.Time) ([]ContentItem, error) {
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		`SELECT workspace_id, id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
 		 FROM content_items
-		 WHERE status = 'draft' AND publish_at IS NOT NULL AND publish_at <= $1`, now)
+		 WHERE status = 'draft' AND publish_at IS NOT NULL AND publish_at <= $1 AND deleted_at IS NULL`, now)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanContentItems(rows)
+	var out []ContentItem
+	for rows.Next() {
+		var it ContentItem
+		var data, seo []byte
+		if err := rows.Scan(&it.WorkspaceID, &it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo,
+			&it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy); err != nil {
+			return nil, err
+		}
+		if err := unmarshalItem(&it, data, seo); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
 }
 
 // PublishIfDue atomively promotes a still-draft item whose publish_at has
@@ -256,10 +272,10 @@ func (q *Queries) PublishIfDue(ctx context.Context, id string, now time.Time) (*
 		   published_at = now(),
 		   publish_at   = NULL,
 		   updated_at   = now()
-		 WHERE id = $1 AND status = 'draft' AND publish_at IS NOT NULL AND publish_at <= $2
-		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
+		 WHERE id = $1 AND status = 'draft' AND publish_at IS NOT NULL AND publish_at <= $2 AND deleted_at IS NULL
+		 RETURNING workspace_id, id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
 		id, now).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
+		Scan(&it.WorkspaceID, &it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
@@ -295,12 +311,13 @@ func (q *Queries) PruneRevisions(ctx context.Context, keepN int) (int64, error) 
 
 // InsertRevision stores an immutable snapshot with the next version number.
 func (q *Queries) InsertRevision(ctx context.Context, itemID, slug, status, editedBy string, data, seo []byte) error {
+	ws := auth.WorkspaceFromContext(ctx)
 	_, err := q.Pool.Exec(ctx, `
-		INSERT INTO content_revisions (id, item_id, version, data, seo, slug, status, edited_by, created_at)
+		INSERT INTO content_revisions (id, workspace_id, item_id, version, data, seo, slug, status, edited_by, created_at)
 		SELECT 'rev_' || $1::text || '_' || (COALESCE(MAX(version), 0) + 1),
-		       $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4, $5, $6, now()
+		       $7, $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4, $5, $6, now()
 		FROM content_revisions WHERE item_id = $1`,
-		itemID, data, seo, slug, status, editedBy)
+		itemID, data, seo, slug, status, editedBy, ws)
 	return err
 }
 
@@ -416,9 +433,10 @@ func (q *Queries) UpdateWebhook(ctx context.Context, id string, patch map[string
 	updated.UpdatedAt = time.Now().UTC()
 	events, _ := json.Marshal(updated.Events)
 	cols, _ := json.Marshal(updated.Collections)
+	ws := auth.WorkspaceFromContext(ctx)
 	_, err = q.Pool.Exec(ctx,
-		`UPDATE webhooks SET name=$2, url=$3, events=$4, collections=$5, secret=$6, enabled=$7, updated_at=$8 WHERE id=$1`,
-		id, updated.Name, updated.URL, events, cols, updated.Secret, updated.Enabled, updated.UpdatedAt)
+		`UPDATE webhooks SET name=$3, url=$4, events=$5, collections=$6, secret=$7, enabled=$8, updated_at=$9 WHERE workspace_id=$1 AND id=$2`,
+		ws, id, updated.Name, updated.URL, events, cols, updated.Secret, updated.Enabled, updated.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -502,9 +520,10 @@ func (q *Queries) ListWebhooks(ctx context.Context) ([]WebhookSubscription, erro
 }
 
 func (q *Queries) UpdateWebhookDeliveryStatus(ctx context.Context, id string, status string, code int, at string) error {
+	ws := auth.WorkspaceFromContext(ctx)
 	_, err := q.Pool.Exec(ctx,
-		`UPDATE webhooks SET last_delivery_status=$2, last_delivery_status_code=$3, last_delivery_at=$4 WHERE id=$1`,
-		id, status, code, at)
+		`UPDATE webhooks SET last_delivery_status=$3, last_delivery_status_code=$4, last_delivery_at=$5 WHERE workspace_id=$1 AND id=$2`,
+		ws, id, status, code, at)
 	return err
 }
 
@@ -658,7 +677,7 @@ func (q *Queries) UpdateMediaWebP(ctx context.Context, id string, size int64, ur
 func (q *Queries) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, name, role, key_prefix, full_key, environment, allowed_collections,
+		`SELECT id, name, role, key_prefix, NULL, environment, allowed_collections,
 		        requests_per_minute, requests_per_hour, requests_per_day, burst_limit,
 		        strategy, action_on_breach, enabled,
 		        minute_count, hour_count, day_count, last_request_at,
@@ -681,6 +700,8 @@ func (q *Queries) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 	return out, rows.Err()
 }
 
+// InsertAPIKey stores only the key's digest (see ratelimit.HashKey); the
+// caller's copy keeps the plaintext so the create response can show it once.
 func (q *Queries) InsertAPIKey(ctx context.Context, k APIKey) error {
 	ws := auth.WorkspaceFromContext(ctx)
 	cols, err := json.Marshal(k.AllowedCollections)
@@ -692,7 +713,7 @@ func (q *Queries) InsertAPIKey(ctx context.Context, k APIKey) error {
 		                       requests_per_minute, requests_per_hour, requests_per_day, burst_limit,
 		                       strategy, action_on_breach, enabled, role, created_at, updated_at)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-		k.ID, ws, k.Name, k.KeyPrefix, k.FullKey, k.Environment, cols,
+		k.ID, ws, k.Name, k.KeyPrefix, ratelimit.HashKey(k.FullKey), k.Environment, cols,
 		k.RequestsPerMinute, k.RequestsPerHour, k.RequestsPerDay, k.BurstLimit,
 		k.Strategy, k.ActionOnBreach, k.Enabled, k.Role, k.CreatedAt, k.UpdatedAt)
 	return err
@@ -739,7 +760,7 @@ func (q *Queries) ResetAPIKey(ctx context.Context, id string) (*APIKey, error) {
 func (q *Queries) getAPIKey(ctx context.Context, id string) (*APIKey, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	row := q.Pool.QueryRow(ctx,
-		`SELECT id, name, role, key_prefix, full_key, environment, allowed_collections,
+		`SELECT id, name, role, key_prefix, NULL, environment, allowed_collections,
 		        requests_per_minute, requests_per_hour, requests_per_day, burst_limit,
 		        strategy, action_on_breach, enabled,
 		        minute_count, hour_count, day_count, last_request_at,
@@ -958,13 +979,14 @@ func (q *Queries) InvalidatePasswordResets(ctx context.Context, userID string) e
 // SoftDeleteContent moves an item to trash (sets deleted_at/deleted_by) and
 // clears any pending publish schedule — trashed drafts never auto-publish.
 func (q *Queries) SoftDeleteContent(ctx context.Context, id, deletedBy string) (*ContentItem, error) {
+	ws := auth.WorkspaceFromContext(ctx)
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
-		`UPDATE content_items SET deleted_at = now(), deleted_by = $2, publish_at = NULL, updated_at = now()
-		 WHERE id = $1 AND deleted_at IS NULL
+		`UPDATE content_items SET deleted_at = now(), deleted_by = $3, publish_at = NULL, updated_at = now()
+		 WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL
 		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
-		id, deletedBy).
+		ws, id, deletedBy).
 		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
 	if err != nil {
 		return nil, err
@@ -1039,6 +1061,7 @@ func (q *Queries) RestoreFromTrash(ctx context.Context, id string) (*ContentItem
 
 // PurgedItem is the minimal identity of a permanently deleted row.
 type PurgedItem struct {
+	WorkspaceID    string `json:"-"`
 	ID             string `json:"id"`
 	CollectionSlug string `json:"collectionSlug"`
 	Slug           string `json:"slug"`
@@ -1051,7 +1074,7 @@ func (q *Queries) PurgeTrashItems(ctx context.Context, olderThan time.Duration) 
 	rows, err := q.Pool.Query(ctx, `
 		DELETE FROM content_items
 		 WHERE deleted_at IS NOT NULL AND deleted_at < $1
-		 RETURNING id, collection_slug, slug, status`, time.Now().UTC().Add(-olderThan))
+		 RETURNING workspace_id, id, collection_slug, slug, status`, time.Now().UTC().Add(-olderThan))
 	if err != nil {
 		return nil, err
 	}
@@ -1060,7 +1083,7 @@ func (q *Queries) PurgeTrashItems(ctx context.Context, olderThan time.Duration) 
 	var out []PurgedItem
 	for rows.Next() {
 		var p PurgedItem
-		if err := rows.Scan(&p.ID, &p.CollectionSlug, &p.Slug, &p.Status); err != nil {
+		if err := rows.Scan(&p.WorkspaceID, &p.ID, &p.CollectionSlug, &p.Slug, &p.Status); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -1074,7 +1097,7 @@ func (q *Queries) PurgeTrashItemsInWorkspace(ctx context.Context, olderThan time
 	rows, err := q.Pool.Query(ctx, `
 		DELETE FROM content_items
 		 WHERE workspace_id = $1 AND deleted_at IS NOT NULL AND deleted_at < $2
-		 RETURNING id, collection_slug, slug, status`, ws, time.Now().UTC().Add(-olderThan))
+		 RETURNING workspace_id, id, collection_slug, slug, status`, ws, time.Now().UTC().Add(-olderThan))
 	if err != nil {
 		return nil, err
 	}
@@ -1083,7 +1106,7 @@ func (q *Queries) PurgeTrashItemsInWorkspace(ctx context.Context, olderThan time
 	var out []PurgedItem
 	for rows.Next() {
 		var p PurgedItem
-		if err := rows.Scan(&p.ID, &p.CollectionSlug, &p.Slug, &p.Status); err != nil {
+		if err := rows.Scan(&p.WorkspaceID, &p.ID, &p.CollectionSlug, &p.Slug, &p.Status); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

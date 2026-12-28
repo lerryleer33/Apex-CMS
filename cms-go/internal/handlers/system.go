@@ -27,7 +27,6 @@ func Version() string { return cmsVersion }
 
 // Deps bundles shared dependencies for all handlers.
 type Deps struct {
-	Store      *store.Store        // legacy in-memory seed source (deprecated)
 	Queries    *store.Queries      // PostgreSQL data access
 	Limiter    *ratelimit.Limiter  // PostgreSQL-backed rate limiter
 	Dispatcher *webhook.Dispatcher // webhook delivery

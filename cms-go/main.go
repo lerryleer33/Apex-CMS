@@ -105,7 +105,7 @@ func main() {
 	}
 
 	queries := store.NewQueries(pool)
-	dispatcher := webhook.NewDispatcher(nil, queries)
+	dispatcher := webhook.NewDispatcher(queries)
 
 	// Frontend schema scanner: fetches a URL the Admin supplies and proposes a
 	// schema. The private-address guard is on unless INTROSPECT_ALLOW_PRIVATE=1
@@ -236,11 +236,11 @@ func main() {
 	api.DELETE("/content/:collection/:id", writeRole, deps.DeleteContent)
 	// Revision history (registered as separate subtrees so the :idOrSlug
 	// route above cannot swallow the literal "revisions" segment).
-	api.GET("/revisions/:collection/:id", deps.ListRevisions)
+	api.GET("/revisions/:collection/:id", writeRole, deps.ListRevisions)
 	api.POST("/revisions/:collection/:id/:revisionId/restore", writeRole, deps.RestoreRevision)
 
 	// Trash: soft-deleted content stays recoverable until purged.
-	api.GET("/trash", deps.ListTrash)
+	api.GET("/trash", writeRole, deps.ListTrash)
 	api.POST("/trash/empty", middleware.RequireRole(middleware.RoleAdmin), deps.EmptyTrash)
 	api.POST("/trash/purge-expired", writeRole, deps.PurgeExpiredTrash)
 	api.POST("/trash/:id/restore", writeRole, deps.RestoreFromTrash)
@@ -249,8 +249,8 @@ func main() {
 	// Webhooks.
 	wh := api.Group("/webhooks")
 	{
-		wh.GET("", deps.ListWebhooks)
-		wh.GET("/deliveries", deps.ListDeliveries)
+		wh.GET("", middleware.RequireRole(middleware.RoleAdmin), deps.ListWebhooks)
+		wh.GET("/deliveries", middleware.RequireRole(middleware.RoleAdmin), deps.ListDeliveries)
 		wh.DELETE("/deliveries", middleware.RequireRole(middleware.RoleAdmin), deps.ClearDeliveries)
 		wh.POST("/mock-receiver", deps.MockReceiver)
 		wh.POST("", middleware.RequireRole(middleware.RoleAdmin), deps.CreateWebhook)
@@ -262,8 +262,8 @@ func main() {
 	// Rate limits & API keys.
 	rl := api.Group("/rate-limits")
 	{
-		rl.GET("/keys", deps.ListAPIKeys)
-		rl.POST("/simulate", deps.SimulateRateLimit)
+		rl.GET("/keys", middleware.RequireRole(middleware.RoleAdmin), deps.ListAPIKeys)
+		rl.POST("/simulate", middleware.RequireRole(middleware.RoleAdmin), deps.SimulateRateLimit)
 		rl.POST("/keys", middleware.RequireRole(middleware.RoleAdmin), deps.CreateAPIKey)
 		rl.PUT("/keys/:id", middleware.RequireRole(middleware.RoleAdmin), deps.UpdateAPIKey)
 		rl.DELETE("/keys/:id", middleware.RequireRole(middleware.RoleAdmin), deps.DeleteAPIKey)
@@ -289,7 +289,7 @@ func main() {
 	// Media.
 	media := api.Group("/media")
 	{
-		media.GET("", deps.ListMedia)
+		media.GET("", middleware.RequireAuthenticated(), deps.ListMedia)
 		media.POST("/ai-alt-text", aiWrite, deps.AIAltText)
 		media.POST("/upload", aiWrite, deps.UploadMedia)
 		media.POST("", aiWrite, deps.CreateMedia)

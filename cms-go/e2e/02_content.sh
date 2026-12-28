@@ -32,6 +32,19 @@ assert_json "read single by slug"             "$body" '.data.id' "$ID1"
 
 assert_status "unknown slug returns 404"      "/content/$SLUG/does-not-exist" 404
 
+section "Content: unpublished is not public"
+# Anonymous and Viewer readers only ever see published content, whatever
+# status filter they ask for; a draft reads as missing, not forbidden.
+assert_status "anon cannot read draft by id"   "/content/$SLUG/$ID2" 404
+assert_status "viewer cannot read draft"       "/content/$SLUG/$ID2" 404 GET "" Viewer
+assert_status "anon cannot read archived"      "/content/$SLUG/$ID3" 404
+body=$(curl -s "$BASE/content/$SLUG?status=draft")
+assert_json "anon draft filter returns published only" "$body" '[.data[].status] | unique | join(",")' "published"
+body=$(curl -s "$BASE/content/$SLUG")
+assert_json "anon list is published only"      "$body" '.meta.total' "1"
+assert_status "anon cannot list revisions"     "/revisions/$SLUG/$ID1" 401
+assert_status "viewer cannot list revisions"   "/revisions/$SLUG/$ID1" 403 GET "" Viewer
+
 section "Content: query parameters"
 
 body=$(http GET "/content/$SLUG?status=published")

@@ -156,15 +156,15 @@ Return ONLY valid JSON matching this schema:
 	jsonStr, err := ai.Generate(c.Request.Context(), cfg, prompt)
 	if err != nil {
 		log.Printf("[ai] seo-optimize via %s failed: %v", cfg.Provider, err)
-		return http.StatusOK, withNotice(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
-			"smart_fallback", reasonProviderError, cfg.Provider, err.Error())
+		return http.StatusOK, okBody(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
+			withNotice(gin.H{}, "smart_fallback", reasonProviderError, cfg.Provider, err.Error()))
 	}
 	jsonStr = ai.CleanJSON(jsonStr)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
 		log.Printf("[ai] seo-optimize via %s returned invalid JSON: %v", cfg.Provider, err)
-		return http.StatusOK, withNotice(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
-			"smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err))
+		return http.StatusOK, okBody(seoFallback(body.Title, body.Content, body.Excerpt, body.FocusKeyword),
+			withNotice(gin.H{}, "smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err)))
 	}
 
 	var schemaJsonLdStr string
@@ -237,8 +237,8 @@ func (d *Deps) generateContentResult(c *gin.Context, body generateContentBody) (
 		// sealed under a rotated secret, a provider this server does not know — so
 		// the answer says which, instead of leaving a local draft to be mistaken
 		// for a bad one.
-		return http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
-			"smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy())
+		return http.StatusOK, okBody(contentFallback(cleanTitle, body.Type),
+			withNotice(gin.H{}, "smart_fallback", reasonNotConfigured, state.Config.Provider, state.Remedy()))
 	}
 	cfg := state.Config
 
@@ -275,15 +275,15 @@ Return ONLY a valid JSON object matching this structure:
 		// an operator can find them after the fact, and the response, where the
 		// person who clicked Generate can act on them right away.
 		log.Printf("[ai] generate-content via %s failed: %v", cfg.Provider, err)
-		return http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
-			"smart_fallback", reasonProviderError, cfg.Provider, err.Error())
+		return http.StatusOK, okBody(contentFallback(cleanTitle, body.Type),
+			withNotice(gin.H{}, "smart_fallback", reasonProviderError, cfg.Provider, err.Error()))
 	}
 	jsonStr = ai.CleanJSON(jsonStr)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
 		log.Printf("[ai] generate-content via %s returned invalid JSON: %v", cfg.Provider, err)
-		return http.StatusOK, withNotice(contentFallback(cleanTitle, body.Type),
-			"smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err))
+		return http.StatusOK, okBody(contentFallback(cleanTitle, body.Type),
+			withNotice(gin.H{}, "smart_fallback", reasonInvalidResponse, cfg.Provider, invalidJSONDetail(jsonStr, err)))
 	}
 
 	readTimeVal := parsed["estimatedReadTime"]

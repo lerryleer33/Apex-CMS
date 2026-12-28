@@ -309,6 +309,30 @@ func NewFetcher(cfg Config) *Fetcher {
 	return f
 }
 
+// ValidatePublicURL reports whether raw is an http(s) URL that resolves
+// only to public addresses. Webhook registration uses it so a subscription
+// cannot point at internal services or the cloud metadata endpoint.
+func ValidatePublicURL(ctx context.Context, raw string) error {
+	_, err := NewFetcher(DefaultConfig()).Resolve(ctx, raw)
+	return err
+}
+
+// PublicHTTPClient returns a client whose dialer refuses private,
+// loopback, link-local and metadata addresses at connect time (so DNS
+// rebinding between validation and delivery does not help), and which does
+// not follow redirects. Webhook delivery uses it for every target except
+// the built-in mock receiver.
+func PublicHTTPClient(timeout time.Duration) *http.Client {
+	cfg := DefaultConfig()
+	cfg.RequestTimeout = timeout
+	f := NewFetcher(cfg)
+	f.client.Timeout = timeout
+	f.client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return f.client
+}
+
 // AllowPrivateHosts reports whether the guard is disabled (dev/test).
 func (f *Fetcher) AllowPrivateHosts() bool { return f.cfg.AllowPrivateHosts }
 

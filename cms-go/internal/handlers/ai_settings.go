@@ -12,6 +12,7 @@ import (
 
 	"moderncms/internal/ai"
 	"moderncms/internal/auth"
+	"moderncms/internal/introspect"
 	"moderncms/internal/middleware"
 	"moderncms/internal/secret"
 	"moderncms/internal/store"
@@ -78,6 +79,32 @@ func (d *Deps) aiCipher() (*secret.Cipher, error) {
 // missing or sealed with a secret this server no longer has, the environment is
 // used instead (so AI keeps working) and the problem is reported alongside, so
 // the studio can say what happened instead of showing a green light that lies.
+// isOperatorWorkspace reports whether ctx is the deployment operator's own
+// workspace. Environment AI credentials belong to the operator: every
+// registered tenant is Admin of their own workspace, so handing them the
+// env key meant any signup could spend it — and, through a custom base
+// URL in the settings test, receive it. Tenants bring their own key.
+func isOperatorWorkspace(ctx context.Context) bool {
+	return auth.WorkspaceFromContext(ctx) == auth.DefaultWorkspaceID
+}
+
+// validateAIBase checks a studio-supplied endpoint for this workspace. The
+// operator may point at a local model server; a tenant workspace may only
+// use a public https endpoint, because this server makes the request and a
+// private target would be SSRF with the tenant's key attached.
+func validateAIBase(ctx context.Context, base string) error {
+	if err := ai.ValidateBase(base); err != nil {
+		return err
+	}
+	if strings.TrimSpace(base) == "" || isOperatorWorkspace(ctx) {
+		return nil
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(base)), "https://") {
+		return fmt.Errorf("must be an https:// public endpoint in this workspace")
+	}
+	return introspect.ValidatePublicURL(ctx, base)
+}
+
 func (d *Deps) resolveAI(ctx context.Context) aiState {
 	state := aiState{Source: "none", KeyState: keyStateNone}
 
@@ -107,6 +134,20 @@ func (d *Deps) resolveAI(ctx context.Context) aiState {
 				break
 			}
 			cfg := ai.Normalize(ai.Config{Provider: stored.Provider, Model: stored.Model, APIKey: key, Base: stored.Base})
+			if cfg.Provider != ai.ProviderNone && !isOperatorWorkspace(ctx) {
+				if err := validateAIBase(ctx, cfg.Base); err != nil {
+					state.KeyState = keyStateMissing
+					state.Problem = "the stored base URL is not a public https endpoint: " + err.Error()
+					break
+				}
+				if cfg.Base == "" {
+					// Pin the provider default so ResolvedBase cannot fall
+					// through to the operator's env endpoint override.
+					if p, known := ai.Lookup(cfg.Provider); known {
+						cfg.Base = p.DefaultBase
+					}
+				}
+			}
 			if cfg.Provider == ai.ProviderNone {
 				state.KeyState = keyStateMissing
 				state.Problem = fmt.Sprintf("the stored provider %q is not one this server knows", stored.Provider)
@@ -119,10 +160,12 @@ func (d *Deps) resolveAI(ctx context.Context) aiState {
 		}
 	}
 
-	if env := ai.FromEnv(); env.Ready() {
-		state.Config = env
-		state.Source = "environment"
-		return state
+	if isOperatorWorkspace(ctx) {
+		if env := ai.FromEnv(); env.Ready() {
+			state.Config = env
+			state.Source = "environment"
+			return state
+		}
 	}
 
 	// Nothing is usable. Say so with the sentinel rather than leaving the zero
@@ -168,7 +211,10 @@ func (d *Deps) AISettingsGet(c *gin.Context) {
 		}
 	}
 
-	env := ai.FromEnv()
+	env := ai.Config{Provider: ai.ProviderNone}
+	if isOperatorWorkspace(c.Request.Context()) {
+		env = ai.FromEnv()
+	}
 	ok(c, gin.H{
 		"active": active,
 		"stored": stored,
@@ -238,12 +284,12 @@ func (d *Deps) AISettingsUpdate(c *gin.Context) {
 	// The endpoint is a URL this server will call, so it is validated here rather
 	// than trusted: an empty value simply means "the provider's own endpoint".
 	base := strings.TrimSpace(body.BaseURL)
-	if err := ai.ValidateBase(base); err != nil {
+	ctx := c.Request.Context()
+	if err := validateAIBase(ctx, base); err != nil {
 		fail(c, http.StatusBadRequest, "base URL "+err.Error())
 		return
 	}
 
-	ctx := c.Request.Context()
 	existing, err := d.Queries.GetAISettings(ctx)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
@@ -344,11 +390,15 @@ func (d *Deps) AISettingsModels(c *gin.Context) {
 		return
 	}
 
+	base := d.aiBaseFor(c.Request.Context(), p.ID)
+	if base == "" && !isOperatorWorkspace(c.Request.Context()) {
+		base = p.DefaultBase
+	}
 	cfg := ai.Normalize(ai.Config{
 		Provider: p.ID,
 		Model:    p.DefaultModel,
 		APIKey:   d.aiKeyFor(c.Request.Context(), p.ID),
-		Base:     d.aiBaseFor(c.Request.Context(), p.ID),
+		Base:     base,
 	})
 	models, live := ai.ListModels(c.Request.Context(), cfg)
 	ok(c, gin.H{
@@ -368,6 +418,9 @@ func (d *Deps) aiKeyFor(ctx context.Context, providerID string) string {
 	state := d.resolveAI(ctx)
 	if state.Ready() && state.Config.Provider == providerID {
 		return state.Config.APIKey
+	}
+	if !isOperatorWorkspace(ctx) {
+		return ""
 	}
 	return ai.EnvKey(providerID)
 }
@@ -426,18 +479,27 @@ func (d *Deps) AISettingsTest(c *gin.Context) {
 			providerID = d.aiConfig(ctx).Provider
 		}
 		key := strings.TrimSpace(body.APIKey)
-		if key == "" {
-			key = d.aiKeyFor(ctx, providerID)
-		}
 		// A tested endpoint is validated the same way a saved one is, so the
 		// test cannot succeed on a value the save would later reject.
 		base := strings.TrimSpace(body.BaseURL)
+		storedBase := d.aiBaseFor(ctx, providerID)
 		if base == "" {
-			base = d.aiBaseFor(ctx, providerID)
+			base = storedBase
 		}
-		if err := ai.ValidateBase(base); err != nil {
+		if err := validateAIBase(ctx, base); err != nil {
 			fail(c, http.StatusBadRequest, "base URL "+err.Error())
 			return
+		}
+		// A stored or environment key is only ever sent to the endpoint it
+		// was configured with. Testing a different endpoint requires
+		// supplying the key for it — otherwise this endpoint would mail the
+		// configured credential to any URL an Admin typed.
+		if key == "" {
+			if base != storedBase {
+				fail(c, http.StatusBadRequest, "enter the API key to test a different base URL — the configured key is only sent to its configured endpoint")
+				return
+			}
+			key = d.aiKeyFor(ctx, providerID)
 		}
 		cfg = ai.Normalize(ai.Config{Provider: providerID, Model: body.Model, APIKey: key, Base: base})
 	} else {

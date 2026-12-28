@@ -41,6 +41,10 @@ if [ "$WITH_DIST" = 1 ]; then
   export RESTART_CMD="( cd .. && PORT=3000 ./e2e/cms-server > /tmp/e2e-server.log 2>&1 ) & sleep 1"
 fi
 
+# The server refuses to boot on the published development JWT secret, so the
+# suites sign with their own test-only one (09_auth forges tokens with it).
+export JWT_SECRET="${JWT_SECRET:-e2e-test-signing-secret-not-for-production}"
+
 # --- server lifecycle --------------------------------------------------------
 SERVER_PID=""
 wait_for_server() {

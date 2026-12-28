@@ -4,6 +4,8 @@ package ratelimit
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -13,13 +15,13 @@ import (
 
 // Result is the outcome of one rate-limit check.
 type Result struct {
-	Allowed    bool
-	Status     int
-	Error      string
-	Limit      int
-	Remaining  int
-	Reset      time.Time
-	RetryAfter int
+	Allowed     bool
+	Status      int
+	Error       string
+	Limit       int
+	Remaining   int
+	Reset       time.Time
+	RetryAfter  int
 	KeyID       string
 	KeyName     string
 	WorkspaceID string
@@ -27,6 +29,11 @@ type Result struct {
 	// roles use. A key never carries more than an Admin explicitly gave it, and
 	// an unreadable or missing role degrades to "viewer".
 	Role string
+	// AllowedCollections is the key's collection scope ("*" = unrestricted).
+	// The middleware needs it to confine a restricted key to collection
+	// routes; without it, scope was only checked when a route happened to
+	// carry a collection parameter.
+	AllowedCollections []string
 }
 
 // Limiter performs atomic rate-limit checks against PostgreSQL.
@@ -37,6 +44,14 @@ type Limiter struct {
 // NewLimiter builds a Limiter over the given pool.
 func NewLimiter(pool *pgxpool.Pool) *Limiter { return &Limiter{Pool: pool} }
 
+// HashKey is how an API key is stored: only its SHA-256 digest ever reaches
+// the database, so a leaked row (or a leaked list response) cannot be
+// replayed as a credential. The plaintext is shown once, at creation.
+func HashKey(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
 // Check validates the presented key string and atomically records the
 // request if allowed. Windows reset lazily when elapsed. The whole check
 // runs in a single UPDATE ... RETURNING so concurrent requests are safe.
@@ -45,13 +60,30 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 	if lower := strings.ToLower(cleanKey); strings.HasPrefix(lower, "bearer ") {
 		cleanKey = strings.TrimSpace(cleanKey[7:])
 	}
+	// Only the full key authenticates. The prefix and the id are display
+	// identifiers (the prefix is printed in the studio); accepting either
+	// would shrink the credential to the 6 hex characters of the prefix.
+	return l.check(ctx, "full_key", HashKey(cleanKey), requestedCollection)
+}
+
+// CheckByID charges a request against a key identified by its row id. It
+// exists for the Admin-only quota simulator, which must not need the
+// plaintext key (it is hashed at rest and shown only at creation). It is
+// not reachable from request authentication.
+func (l *Limiter) CheckByID(ctx context.Context, id, requestedCollection string) Result {
+	return l.check(ctx, "id", id, requestedCollection)
+}
+
+// check is the shared accounting path. lookupColumn is one of the two
+// literals above, never caller input.
+func (l *Limiter) check(ctx context.Context, lookupColumn, lookupValue, requestedCollection string) Result {
 
 	// Single atomic statement: refresh expired windows, count the breach
 	// or the request, and return the resulting state.
 	row := l.Pool.QueryRow(ctx, `
 		WITH k AS (
 			SELECT * FROM api_keys
-			WHERE full_key = $1 OR key_prefix = $1 OR id = $1
+			WHERE `+lookupColumn+` = $1
 			LIMIT 1
 		),
 		refreshed AS (
@@ -68,7 +100,7 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 		SELECT r.id, r.name, r.role, r.requests_per_minute, r.enabled, r.allowed_collections,
 		       r.minute_count, r.hour_count, r.day_count, r.reset_minute_at, r.breach_count, r.workspace_id
 		FROM refreshed r`,
-		cleanKey)
+		lookupValue)
 
 	var (
 		id, name, role, workspaceID        string
@@ -87,13 +119,13 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 	_ = jsonUnmarshal(allowedCollections, &collections)
 
 	if !enabled {
-		return Result{Allowed: false, Status: 403, Role: role,
+		return Result{Allowed: false, Status: 403, Role: role, AllowedCollections: collections,
 			Error: fmt.Sprintf("API Key '%s' has been disabled by an administrator.", name),
 			KeyID: id, KeyName: name}
 	}
 
 	if requestedCollection != "" && !contains(collections, "*") && !contains(collections, requestedCollection) {
-		return Result{Allowed: false, Status: 403, Role: role,
+		return Result{Allowed: false, Status: 403, Role: role, AllowedCollections: collections,
 			Error: fmt.Sprintf("API Key '%s' does not have permissions to access collection '%s'.", name, requestedCollection),
 			KeyID: id, KeyName: name}
 	}
@@ -106,7 +138,7 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 			retry = 1
 		}
 		return Result{
-			Allowed: false, Status: 429, Role: role,
+			Allowed: false, Status: 429, Role: role, AllowedCollections: collections,
 			Error: fmt.Sprintf("Rate limit threshold exceeded: Maximum %d requests/minute reached for key '%s'.", limit, name),
 			Limit: limit, Remaining: 0,
 			Reset: resetMinute, RetryAfter: retry,
@@ -125,7 +157,7 @@ func (l *Limiter) Check(ctx context.Context, keyString, requestedCollection stri
 	if remaining < 0 {
 		remaining = 0
 	}
-	return Result{Allowed: true, Status: 200, Role: role, Limit: limit, Remaining: remaining, Reset: resetMinute, KeyID: id, KeyName: name, WorkspaceID: workspaceID}
+	return Result{Allowed: true, Status: 200, Role: role, AllowedCollections: collections, Limit: limit, Remaining: remaining, Reset: resetMinute, KeyID: id, KeyName: name, WorkspaceID: workspaceID}
 }
 
 // Resolve validates a presented key and returns its identity without counting
@@ -149,8 +181,8 @@ func (l *Limiter) Resolve(ctx context.Context, keyString, requestedCollection st
 		SELECT id, name, role, enabled, allowed_collections,
 		       requests_per_minute, minute_count, hour_count, day_count, workspace_id
 		FROM api_keys
-		WHERE full_key = $1 OR key_prefix = $1 OR id = $1
-		LIMIT 1`, cleanKey).
+		WHERE full_key = $1
+		LIMIT 1`, HashKey(cleanKey)).
 		Scan(&id, &name, &role, &enabled, &allowedCollections, &limit, &minute, &hour, &day, &workspaceID)
 	if err != nil {
 		return Result{Allowed: false, Status: 401, Error: "Invalid API Key provided."}
@@ -161,17 +193,17 @@ func (l *Limiter) Resolve(ctx context.Context, keyString, requestedCollection st
 	_ = jsonUnmarshal(allowedCollections, &collections)
 
 	if !enabled {
-		return Result{Allowed: false, Status: 403, Role: role,
+		return Result{Allowed: false, Status: 403, Role: role, AllowedCollections: collections,
 			Error: fmt.Sprintf("API Key '%s' has been disabled by an administrator.", name),
 			KeyID: id, KeyName: name}
 	}
 	if requestedCollection != "" && !contains(collections, "*") && !contains(collections, requestedCollection) {
-		return Result{Allowed: false, Status: 403, Role: role,
+		return Result{Allowed: false, Status: 403, Role: role, AllowedCollections: collections,
 			Error: fmt.Sprintf("API Key '%s' does not have permissions to access collection '%s'.", name, requestedCollection),
 			KeyID: id, KeyName: name}
 	}
 	// Limit 0 tells callers there is no counter to report for this request.
-	return Result{Allowed: true, Status: 200, Role: role, KeyID: id, KeyName: name, WorkspaceID: workspaceID}
+	return Result{Allowed: true, Status: 200, Role: role, AllowedCollections: collections, KeyID: id, KeyName: name, WorkspaceID: workspaceID}
 }
 
 // RoleViewer is the role an API key carries unless an Admin grants more.
@@ -192,8 +224,9 @@ func NormalizeRole(role string) string {
 }
 
 // RefreshExpiredWindows eagerly zeroes counters whose windows elapsed; used
-// by GET /keys so the UI sees fresh numbers even without traffic.
-func (l *Limiter) RefreshExpiredWindows(ctx context.Context) {
+// by GET /keys so the UI sees fresh numbers even without traffic. Scoped to
+// one workspace: listing keys must not write to every tenant's rows.
+func (l *Limiter) RefreshExpiredWindows(ctx context.Context, workspaceID string) {
 	_, _ = l.Pool.Exec(ctx, `
 		UPDATE api_keys SET
 			minute_count    = CASE WHEN now() > reset_minute_at THEN 0 ELSE minute_count END,
@@ -201,7 +234,8 @@ func (l *Limiter) RefreshExpiredWindows(ctx context.Context) {
 			hour_count      = CASE WHEN now() > reset_hour_at THEN 0 ELSE hour_count END,
 			reset_hour_at   = CASE WHEN now() > reset_hour_at THEN now() + interval '1 hour' ELSE reset_hour_at END,
 			day_count       = CASE WHEN now() > reset_day_at THEN 0 ELSE day_count END,
-			reset_day_at    = CASE WHEN now() > reset_day_at THEN now() + interval '1 day' ELSE reset_day_at END`)
+			reset_day_at    = CASE WHEN now() > reset_day_at THEN now() + interval '1 day' ELSE reset_day_at END
+		WHERE workspace_id = $1`, workspaceID)
 }
 
 func contains(list []string, v string) bool {

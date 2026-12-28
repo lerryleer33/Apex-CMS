@@ -15,7 +15,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -36,9 +35,6 @@ var seedContentItemsJSON []byte
 
 //go:embed seed/media_assets.json
 var seedMediaAssetsJSON []byte
-
-//go:embed seed/rate_limits.json
-var seedRateLimitsJSON []byte
 
 // PGConfig holds database connection settings, overridable via env vars.
 type PGConfig struct {
@@ -297,7 +293,7 @@ func seedIfEmpty(ctx context.Context, pool *pgxpool.Pool) error {
 			fields, _ := json.Marshal(c.Fields)
 			_, err := pool.Exec(ctx,
 				`INSERT INTO collections (id, name, slug, description, icon, fields, created_at, updated_at)
-				 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (slug) DO NOTHING`,
+				 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (workspace_id, slug) DO NOTHING`,
 				c.ID, c.Name, c.Slug, c.Description, c.Icon, fields, c.CreatedAt, c.UpdatedAt)
 			if err != nil {
 				return err
@@ -351,70 +347,10 @@ func seedIfEmpty(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM api_keys`).Scan(&n); err != nil {
-		return err
-	}
-	if n == 0 {
-		var keys []APIKey
-		if err := json.Unmarshal(seedRateLimitsJSON, &keys); err != nil {
-			return err
-		}
-		for _, k := range keys {
-			cols, _ := json.Marshal(k.AllowedCollections)
-			_, err := pool.Exec(ctx,
-				`INSERT INTO api_keys (id, name, key_prefix, full_key, environment, allowed_collections,
-				                       requests_per_minute, requests_per_hour, requests_per_day, burst_limit,
-				                       strategy, action_on_breach, enabled, breach_count, created_at, updated_at)
-				 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-				 ON CONFLICT (id) DO NOTHING`,
-				k.ID, k.Name, k.KeyPrefix, k.FullKey, k.Environment, cols,
-				k.RequestsPerMinute, k.RequestsPerHour, k.RequestsPerDay, k.BurstLimit,
-				k.Strategy, k.ActionOnBreach, k.Enabled, k.CurrentUsage.BreachCount, k.CreatedAt, k.UpdatedAt)
-			if err != nil {
-				return err
-			}
-		}
-	}
-
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM webhooks`).Scan(&n); err != nil {
-		return err
-	}
-	if n == 0 {
-		now := time.Now().UTC()
-		defaults := []WebhookSubscription{
-			{
-				ID:          "wh_sample_frontend_revalidate",
-				Name:        "Frontend On-Demand Revalidate (Next.js / Astro ISR)",
-				URL:         "/api/webhooks/mock-receiver",
-				Events:      []WebhookEvent{EventCreate, EventUpdate, EventDelete},
-				Collections: []string{"*"},
-				Secret:      "whsec_prod_99f471cb789b882",
-				Enabled:     true,
-				CreatedAt:   now, UpdatedAt: now, LastDeliveryStatus: "idle",
-			},
-			{
-				ID:          "wh_sample_search_indexer",
-				Name:        "Algolia Search Index Synchronizer",
-				URL:         "https://api.search-sync.example.com/webhooks/v1/content",
-				Events:      []WebhookEvent{EventCreate, EventUpdate, EventDelete},
-				Collections: []string{"articles"},
-				Secret:      "whsec_algolia_sync_key_4432",
-				Enabled:     false,
-				CreatedAt:   now, UpdatedAt: now, LastDeliveryStatus: "idle",
-			},
-		}
-		for _, w := range defaults {
-			events, _ := json.Marshal(w.Events)
-			cols, _ := json.Marshal(w.Collections)
-			_, err := pool.Exec(ctx,
-				`INSERT INTO webhooks (id, name, url, events, collections, secret, enabled, created_at, updated_at, last_delivery_status)
-				 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (id) DO NOTHING`,
-				w.ID, w.Name, w.URL, events, cols, w.Secret, w.Enabled, w.CreatedAt, w.UpdatedAt, w.LastDeliveryStatus)
-			if err != nil {
-				return err
-			}
-		}
-	}
+	// No API keys or webhooks are seeded. The old seed rows carried a key
+	// and webhook secrets printed in this repository, and they came back
+	// after an admin deleted them (seeding runs whenever the table is
+	// empty). Keys and webhooks are created by an Admin in the studio.
 
 	return nil
 }

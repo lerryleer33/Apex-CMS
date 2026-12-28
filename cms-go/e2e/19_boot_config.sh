@@ -65,7 +65,7 @@ assert_contains "the database problem is reported" "$BOOT_OUT" "\[fatal\] postgr
 assert_contains "the storage problem is reported" "$BOOT_OUT" "\[fatal\] storage"
 assert_contains "the mail problem is reported" "$BOOT_OUT" "\[fatal\] mail"
 assert_contains "the placeholder Admin login is reported" "$BOOT_OUT" "\[warning\] admin"
-assert_contains "the published signing secret is reported" "$BOOT_OUT" "\[warning\] auth"
+assert_contains "the published signing secret is reported" "$BOOT_OUT" "\[fatal\] auth"
 assert_contains "the placeholder AI key is reported" "$BOOT_OUT" "\[warning\] ai"
 
 # Both wrong values in the DSN are named in one message: fixing only the host
@@ -104,12 +104,11 @@ assert_eq "and no other area is invented alongside it" \
   "$(echo "$BOOT_OUT" | grep -cE '^  [0-9]+\. \[' || true)" "1"
 
 # ---- 4. Warnings never become an outage -------------------------------------
-# The deliberate half of the design: a deployment whose only problems are
-# credentials that must be rotated is worse off down than up, so it boots — and
-# says so loudly. This instance reads the same database as the rest of the
-# suite, so a placeholder JWT_SECRET means the documented development fallback,
-# which is what the other suites already run with.
-( cd "$SCRIPT_DIR/.." && exec env PORT="$WARN_PORT" \
+# A placeholder Admin login only warns (no account is seeded), and the
+# published signing secret warns instead of stopping the boot only when the
+# operator explicitly allows it for local development. This instance reads
+# the same database as the rest of the suite.
+( cd "$SCRIPT_DIR/.." && exec env PORT="$WARN_PORT" ALLOW_DEV_JWT_SECRET=1 \
     JWT_SECRET="hasil_openssl_rand_hex_32" \
     ADMIN_EMAIL="you@example.com" ADMIN_PASSWORD="ganti-dengan-yang-kuat" \
     ./e2e/cms-server ) > "$WARN_LOG" 2>&1 &
@@ -140,3 +139,10 @@ cleanup_warn
 trap - EXIT
 
 summary
+
+# ---- 5. The published signing secret refuses without the opt-in ------------
+boot JWT_SECRET=hasil_openssl_rand_hex_32
+
+assert_eq "a placeholder JWT_SECRET refuses to start" "$BOOT_CODE" "1"
+assert_contains "and is reported as fatal" "$BOOT_OUT" "\[fatal\] auth"
+assert_contains "with the local-development opt-in named" "$BOOT_OUT" "ALLOW_DEV_JWT_SECRET"

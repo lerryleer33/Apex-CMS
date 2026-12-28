@@ -20,6 +20,7 @@ assert_json "format derived from extension"    "$body" '.data.format' "png"
 DEFAULT_ID=$(echo "$body" | jq -r '.data.id')
 MEDIA_ID=$(http GET /media | jq -r --arg f "$FNAME" '[.data[] | select(.filename==$f)][0].id')
 
+assert_status "anon cannot list media" "/media" 401
 body=$(http GET /media)
 assert_json "media list success"               "$body" '.success' "true"
 assert_contains "list includes new asset"      "$body" "$FNAME"

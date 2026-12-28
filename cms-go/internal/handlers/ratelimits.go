@@ -10,13 +10,20 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/auth"
 	"moderncms/internal/ratelimit"
 	"moderncms/internal/store"
 )
 
-// ListAPIKeys mirrors GET /api/rate-limits/keys.
+// ListAPIKeys mirrors GET /api/rate-limits/keys. Admin-only: the list is
+// credential inventory (names, roles, scopes, usage), and it used to be
+// readable without any login at all. fullKey is never in it — keys are
+// hashed at rest and shown once, in the create response.
 func (d *Deps) ListAPIKeys(c *gin.Context) {
-	d.Limiter.RefreshExpiredWindows(c.Request.Context())
+	if blocked := requireAdmin(c); blocked {
+		return
+	}
+	d.Limiter.RefreshExpiredWindows(c.Request.Context(), auth.WorkspaceFromContext(c.Request.Context()))
 	keys, err := d.Queries.ListAPIKeys(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
@@ -241,8 +248,12 @@ func (d *Deps) ResetAPIKey(c *gin.Context) {
 	ok(c, k, gin.H{"message": "Quota window counters reset for '" + k.Name + "'."})
 }
 
-// SimulateRateLimit mirrors POST /api/rate-limits/simulate.
+// SimulateRateLimit mirrors POST /api/rate-limits/simulate. Admin-only: it
+// spends a key's real quota.
 func (d *Deps) SimulateRateLimit(c *gin.Context) {
+	if blocked := requireAdmin(c); blocked {
+		return
+	}
 	var body struct {
 		KeyID      string `json:"keyId"`
 		Count      int    `json:"count"`
@@ -256,21 +267,18 @@ func (d *Deps) SimulateRateLimit(c *gin.Context) {
 		body.Collection = "articles"
 	}
 
-	// Resolve the key by any identifier (id, prefix, or full key).
+	// Resolve the key by id within the caller's workspace. The plaintext
+	// key is not available here (hashed at rest), so the charge goes
+	// through CheckByID instead of presenting the key.
 	keys, err := d.Queries.ListAPIKeys(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	var fullKey string
 	found := false
 	var snapshot store.APIKey
 	for _, k := range keys {
-		if k.ID == body.KeyID || k.FullKey == body.KeyID || k.KeyPrefix == body.KeyID {
-			fullKey = k.FullKey
-			if fullKey == "" {
-				fullKey = k.ID
-			}
+		if k.ID == body.KeyID {
 			snapshot = k
 			found = true
 			break
@@ -291,7 +299,7 @@ func (d *Deps) SimulateRateLimit(c *gin.Context) {
 
 	var last ratelimit.Result
 	for i := 0; i < count; i++ {
-		last = d.Limiter.Check(c.Request.Context(), fullKey, body.Collection)
+		last = d.Limiter.CheckByID(c.Request.Context(), snapshot.ID, body.Collection)
 		if !last.Allowed {
 			break
 		}

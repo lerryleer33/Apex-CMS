@@ -11,7 +11,7 @@ var envVars = []string{
 	"DATABASE_URL", "PGHOST",
 	"STORAGE_DRIVER", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_PUBLIC_BASE_URL",
 	"RESEND_API_KEY", "MAIL_FROM",
-	"JWT_SECRET",
+	"JWT_SECRET", "ALLOW_DEV_JWT_SECRET",
 	"ADMIN_EMAIL", "ADMIN_PASSWORD",
 	"AI_PROVIDER", "GEMINI_API_KEY", "OPENROUTER_API_KEY",
 }
@@ -70,9 +70,9 @@ func TestEnvReportsEveryProblemAtOnce(t *testing.T) {
 	}
 }
 
-// Severity is the whole reason this is not one flat list: a published signing
-// secret and a placeholder Admin login are serious, but refusing to boot over
-// them would turn a security problem into an outage.
+// Severity is the whole reason this is not one flat list: a published
+// signing secret stops the boot (every session would be forgeable), while a
+// placeholder Admin login only warns (no account is seeded).
 func TestEnvSeparatesFatalFromWarning(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -111,14 +111,20 @@ func TestEnvSeparatesFatalFromWarning(t *testing.T) {
 			severity: SeverityWarning,
 		},
 		{
-			name:     "a published signing secret only warns",
+			name:     "a published signing secret stops boot",
 			set:      map[string]string{"JWT_SECRET": "hasil_openssl_rand_hex_32"},
 			area:     "auth",
-			severity: SeverityWarning,
+			severity: SeverityFatal,
 		},
 		{
-			name:     "an unset signing secret only warns",
+			name:     "an unset signing secret stops boot",
 			set:      map[string]string{},
+			area:     "auth",
+			severity: SeverityFatal,
+		},
+		{
+			name:     "the dev secret only warns when explicitly allowed",
+			set:      map[string]string{"ALLOW_DEV_JWT_SECRET": "1"},
 			area:     "auth",
 			severity: SeverityWarning,
 		},
@@ -182,6 +188,7 @@ func TestEnvOnAWorkingDeploymentIsSilent(t *testing.T) {
 func TestEnvOnLocalDevelopmentOnlyWarnsAboutTheSecret(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("STORAGE_DRIVER", "local")
+	t.Setenv("ALLOW_DEV_JWT_SECRET", "1")
 
 	problems := Env()
 	if HasFatal(problems) {
@@ -239,9 +246,9 @@ func TestReportCarriesEveryProblemAndItsFix(t *testing.T) {
 
 	for _, want := range []string{
 		"configuration check",
-		"2 problems (1 fatal, 1 warning)",
+		"2 problems (2 fatal)",
 		"1. [fatal] postgres",
-		"2. [warning] auth",
+		"2. [fatal] auth",
 		"THE_DB_HOST",
 		"openssl rand -hex 32",
 		"Nothing was started. Fix all 2 above, then deploy once.",

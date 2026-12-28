@@ -57,7 +57,7 @@ func (d *Deps) RestoreFromTrash(c *gin.Context) {
 		fail(c, http.StatusNotFound, "Trashed item not found")
 		return
 	}
-	go d.Dispatcher.Dispatch(store.EventUpdate, item.CollectionSlug, *item)
+	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventUpdate, item.CollectionSlug, *item)
 	ok(c, item, gin.H{"message": "Item restored from trash"})
 }
 
@@ -72,7 +72,7 @@ func (d *Deps) PurgeTrashItem(c *gin.Context) {
 		fail(c, http.StatusNotFound, "Trashed item not found")
 		return
 	}
-	go d.Dispatcher.Dispatch(store.EventDelete, item.CollectionSlug, *item)
+	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventDelete, item.CollectionSlug, *item)
 	ok(c, nil, gin.H{"message": "Item permanently deleted"})
 }
 
@@ -85,7 +85,7 @@ func (d *Deps) EmptyTrash(c *gin.Context) {
 		return
 	}
 	for _, p := range purged {
-		go d.Dispatcher.Dispatch(store.EventDelete, p.CollectionSlug, store.ContentItem{
+		go d.Dispatcher.Dispatch(c.Request.Context(), store.EventDelete, p.CollectionSlug, store.ContentItem{
 			ID: p.ID, CollectionSlug: p.CollectionSlug, Slug: p.Slug,
 			Status: store.ContentStatus(p.Status),
 		})
@@ -106,7 +106,7 @@ func (d *Deps) PurgeExpiredTrash(c *gin.Context) {
 		return
 	}
 	for _, p := range purged {
-		go d.Dispatcher.Dispatch(store.EventDelete, p.CollectionSlug, store.ContentItem{
+		go d.Dispatcher.Dispatch(c.Request.Context(), store.EventDelete, p.CollectionSlug, store.ContentItem{
 			ID: p.ID, CollectionSlug: p.CollectionSlug, Slug: p.Slug,
 			Status: store.ContentStatus(p.Status),
 		})

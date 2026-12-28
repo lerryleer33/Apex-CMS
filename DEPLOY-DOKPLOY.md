@@ -115,7 +115,7 @@ MAIL_FROM=Nama Studio <link@domain-anda>
 Penjelasan yang paling penting:
 
 - **`DATABASE_URL`** — **kemungkinan besar Anda tidak perlu ini.** Compose sudah menunjuk ke service `db` di stack yang sama; menambahkannya hanya perlu kalau Postgres-nya di luar stack. Kalau diisi, isinya harus DSN sungguhan: nilai yang masih memuat placeholder (`THE_DB_HOST`, `THE_PASSWORD`) membuat container **menolak start** dengan pesan yang menyebut perbaikannya — itu pengaman, bukan contoh yang rusak. Setiap boot juga mencetak database mana yang dipakai dan dari sumber mana.
-- **`JWT_SECRET`** — `openssl rand -hex 32`. Nilai contoh di blok atas sudah terisi sebagai dokumentasi, dan **nilai itu dikenali sebagai placeholder**: kalau ditempel apa adanya, server memperlakukannya seperti belum diisi, memakai secret dev publik, mencetak peringatan saat boot, dan `GET /api/health` melaporkannya sebagai `capabilities.jwtSecret: "development"`. Efeknya kalau dibiarkan: token bisa dipalsukan dan setiap restart melogout semua orang.
+- **`JWT_SECRET`** — `openssl rand -hex 32`. Nilai contoh di blok atas sudah terisi sebagai dokumentasi, dan **nilai itu dikenali sebagai placeholder**: kalau ditempel apa adanya, server memperlakukannya seperti belum diisi dan **menolak boot** (`[fatal] auth`), karena alternatifnya adalah menandatangani sesi dengan secret dev yang dipublikasikan di repo ini — siapa pun yang membaca sumber bisa memalsukan token Admin. Hanya pengembangan lokal yang boleh mengizinkannya, secara eksplisit, dengan `ALLOW_DEV_JWT_SECRET=1`; dalam mode itu `GET /api/health` melaporkannya sebagai `capabilities.jwtSecret: "development"`.
 - **`SEED_DEMO_USERS=0`** — tanpa ini, setiap boot membuat kredensial demo yang passwordnya tertulis di repo ini: `alex.rivera@cms-studio.io` / `demo1234` dengan role **Admin**. Di deployment publik itu pintu masuk terbuka.
 - **`ADMIN_EMAIL` + `ADMIN_PASSWORD`** — **baris yang paling berbahaya untuk ditempel apa adanya.** Kalau keduanya terisi, boot pertama membuat akun Admin sungguhan; placeholder contoh (`you@example.com`, `ganti-dengan-yang-kuat`) **ditolak** dan dicatat di log, karena itu berarti publik bisa masuk sebagai Admin. Sengaja tidak fatal: server tetap boot, dan Anda bisa mendaftar lewat UI (akun pertama di database kosong otomatis jadi Admin). Kalau email itu sudah ada, password-nya **tidak** ditimpa.
 - **`DATABASE_URL`** menang atas `PGHOST`/`PGUSER`/dst, jadi cukup satu baris ini.
@@ -134,11 +134,11 @@ Penjelasan yang paling penting:
 Sebelumnya boot berhenti di masalah pertama, jadi satu setelan yang salah = satu siklus rebuild per masalah: hapus `DATABASE_URL`, redeploy, kena `S3_BUCKET` yang kurang, redeploy lagi. Sekarang seluruh set diperiksa lebih dulu, dan yang tersisa diperiksa bersamaan:
 
 ```
-[Modern Headless CMS] configuration check: 3 problems (1 fatal, 2 warnings)
+[Modern Headless CMS] configuration check: 3 problems (2 fatal, 1 warning)
   1. [fatal] postgres: DATABASE_URL still contains the template placeholder "THE_PASSWORD" …
      Either unset DATABASE_URL to use the bundled db service, or set it to a real DSN, e.g.
      DATABASE_URL="postgres://cms:YOUR_PASSWORD@db:5432/cms?sslmode=disable"  (service name inside the same Compose stack: db)
-  2. [warning] auth: JWT_SECRET is not set (or is the documented placeholder) — …
+  2. [fatal] auth: JWT_SECRET is not set (or is the documented placeholder) — …
      fix: generate one with: openssl rand -hex 32
   3. [warning] ai: OPENROUTER_API_KEY is still the documented placeholder "sk-or-v1-..." …
      fix: put a real key here, set one in the studio (Settings → AI & Models), or remove the variable
@@ -354,10 +354,10 @@ curl -s https://cms.bulktube.pro/api/mcp \
 | Semua user ter-logout setelah deploy | `JWT_SECRET` berubah atau tidak di-set sama sekali |
 | Log memuat `configuration check: N problems` | Bukan crash acak: ada N setelan yang salah dan semuanya sudah disebut satu per satu di blok itu. Perbaiki seluruhnya, lalu deploy sekali |
 | Log memuat `startup: N problems` | Konfigurasi lolos pemeriksaan, tapi ada yang tidak bisa dijangkau: DB, bucket, atau keduanya (disebut bersamaan dalam satu boot) |
-| Log memuat `[warning]` saja, server tetap jalan | Sengaja: rotasi `JWT_SECRET` atau kredensial yang masih nilai contoh tidak boleh mematikan layanan. Lihat `/api/health` untuk keadaan yang sama dari luar |
+| Log memuat `[warning]` saja, server tetap jalan | Sengaja untuk kredensial contoh yang tidak membuat akun (placeholder Admin/AI). Pengecualiannya `JWT_SECRET`: kosong/placeholder itu `[fatal]` dan server tidak jalan, kecuali `ALLOW_DEV_JWT_SECRET=1` untuk pengembangan lokal |
 | Log memuat `[warning] admin: ADMIN_EMAIL is still the documented placeholder …` | `ADMIN_EMAIL`/`ADMIN_PASSWORD` masih berisi nilai contoh, jadi **tidak ada** akun Admin yang dibuat — itu pengaman, bukan kegagalan. Isi nilai sungguhan, atau daftar lewat UI: akun pertama di database kosong otomatis jadi Admin |
 | `hostname resolving error: lookup X … server misbehaving` | Host di `DATABASE_URL` tidak ada di jaringan Compose ini. Dua sebab yang paling sering: (a) `X` masih placeholder dari contoh env (`THE_DB_HOST`); (b) `X` adalah **nama user atau nama database**, bukan nama service — perhatikan bahwa `postgres://cms:pw@cms:5432/cms` punya `cms` di tiga tempat, dan satu-satunya yang harus nama service adalah yang **setelah `@`**: `db`. Solusinya sama untuk keduanya: **hapus `DATABASE_URL`** di Dokploy (default compose sudah menunjuk `db:5432`), lalu deploy ulang. Docker DNS (`127.0.0.11`) hanya mengenal nama di jaringan stack ini, jadi Postgres di stack/host lain tidak akan pernah bisa dipanggil dari sini |
-| `JWT_SECRET` masih bernilai contoh (`hasil_openssl_rand_hex_32`) | Dikenali sebagai placeholder dan **diabaikan**, jadi sesi ditandatangani dengan secret dev yang dipublikasikan di repo ini. Ganti dengan `openssl rand -hex 32` lalu deploy ulang; ingat key AI yang tersimpan ikut tidak terbaca karena disegel dengan turunan `JWT_SECRET` |
+| `JWT_SECRET` masih bernilai contoh (`hasil_openssl_rand_hex_32`) | Dikenali sebagai placeholder dan server **menolak boot**. Ganti dengan `openssl rand -hex 32` lalu deploy ulang; ingat key AI yang tersimpan ikut tidak terbaca karena disegel dengan turunan `JWT_SECRET` |
 | `capabilities.jwtSecret` bernilai `development` | Sesi ditandatangani dengan secret yang dipublikasikan di repo ini — siapa pun yang membaca sumber bisa membuat token Admin. Set `JWT_SECRET` (`openssl rand -hex 32`) lalu deploy ulang |
 | Webhook ke layanan luar gagal TLS | Seharusnya tidak terjadi: `ca-certificates` sudah ada di image. Kalau tetap gagal, cek egress jaringan server |
 | Boot gagal dengan `storage: STORAGE_DRIVER=s3 requires …` | Env S3 kurang lengkap — pesan errornya menyebut variabel yang hilang. Server sengaja gagal saat boot, bukan saat upload pertama |

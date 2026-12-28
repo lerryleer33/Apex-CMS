@@ -8,6 +8,26 @@
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
 }
 
+/* The editorial palette as real Tailwind colors. These used to be plain
+   CSS classes (.bg-paper, .text-ink, ...), which look identical in markup
+   but generate no variants: every hover:, focus:, group-hover: and
+   opacity modifier (bg-ink/70 modal overlays included) silently did
+   nothing. @theme inline keeps the values pointing at the :root/.dark
+   variables below, so one class still flips with the theme. */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-wash: var(--wash);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-code: var(--code-bg);
+  --color-code-fg: var(--code-fg);
+}
+
 /* ============ Editorial tokens ============
    Light: paper on ink. Dark: ink paper, paper ink.
    Every color resolves through CSS variables so one class flips the theme. */
@@ -21,6 +41,7 @@
   --rule-strong: #161616; /* emphasized borders */
   --wash: #f0f0ea;    /* subtle fills / hovers */
   --accent: #d92c1f;  /* the single red accent */
+  --accent-soft: color-mix(in srgb, #d92c1f 20%, transparent);
   --code-bg: #161616; /* code blocks: always dark */
   --code-fg: #fafaf7;
 }
@@ -34,6 +55,7 @@
   --rule-strong: #fafaf7;
   --wash: #1f1f1c;
   --accent: #ff4d3d;
+  --accent-soft: color-mix(in srgb, #ff4d3d 20%, transparent);
   --code-bg: #101010;
   --code-fg: #fafaf7;
 }
@@ -46,31 +68,6 @@ body {
   background: var(--paper);
   color: var(--ink);
 }
-
-/* ============ Utility mappings (theme-aware) ============ */
-
-.bg-paper { background-color: var(--paper); }
-.bg-ink { background-color: var(--ink); }
-.bg-wash { background-color: var(--wash); }
-.bg-accent { background-color: var(--accent); }
-.bg-code { background-color: var(--code-bg); }
-
-.text-ink { color: var(--ink); }
-.text-ink-soft { color: var(--ink-soft); }
-.text-ink-faint { color: var(--ink-faint); }
-.text-paper { color: var(--paper); }
-.text-accent { color: var(--accent); }
-.text-code-fg { color: var(--code-fg); }
-
-.border-ink { border-color: var(--ink); }
-.border-rule { border-color: var(--rule); }
-.border-paper { border-color: var(--paper); }
-.border-accent { border-color: var(--accent); }
-.divide-rule > * + * { border-color: var(--rule); }
-
-.ring-accent-soft { --tw-ring-color: color-mix(in srgb, var(--accent) 20%, transparent); }
-
-.accent-accent { accent-color: var(--accent); }
 
 .shadow-editorial { box-shadow: 6px 6px 0 0 var(--ink); }
 .shadow-editorial-lg { box-shadow: 10px 10px 0 0 var(--ink); }

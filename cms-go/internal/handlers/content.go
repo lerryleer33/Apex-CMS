@@ -27,6 +27,12 @@ func (d *Deps) ListContent(c *gin.Context) {
 	// reach one endpoint under weaker rules than another, and the request is
 	// charged to its quota exactly once.
 	status := c.Query("status")
+	// Public readers (anonymous, Viewer keys) only ever see published
+	// content. The status filter is theirs to narrow, never to widen:
+	// asking for drafts must not return drafts.
+	if !middleware.CanReadUnpublished(c) {
+		status = string(store.StatusPublished)
+	}
 	search := strings.ToLower(c.Query("search"))
 	sortExpr := c.Query("sort")
 	limit := atoiDefault(c.Query("limit"), 50)
@@ -145,7 +151,9 @@ func sortValue(item store.ContentItem, field string) interface{} {
 func (d *Deps) GetContent(c *gin.Context) {
 	collection, idOrSlug := c.Param("collection"), c.Param("idOrSlug")
 	item, err := d.Queries.GetContent(c.Request.Context(), collection, idOrSlug)
-	if err != nil {
+	// A draft is indistinguishable from a missing item to public readers:
+	// confirming it exists would leak the slug they are guessing at.
+	if err != nil || (item.Status != store.StatusPublished && !middleware.CanReadUnpublished(c)) {
 		fail(c, http.StatusNotFound, "Content item not found")
 		return
 	}
@@ -244,7 +252,7 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		}
 	}
 
-	go d.Dispatcher.Dispatch(store.EventCreate, collection, item)
+	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventCreate, collection, item)
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": item})
 }
 
@@ -347,7 +355,7 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 		}
 	}
 
-	go d.Dispatcher.Dispatch(store.EventUpdate, collection, *updated)
+	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventUpdate, collection, *updated)
 	ok(c, updated, nil)
 }
 
@@ -411,7 +419,7 @@ func (d *Deps) RestoreRevision(c *gin.Context) {
 		}
 	}
 
-	go d.Dispatcher.Dispatch(store.EventUpdate, collection, *updated)
+	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventUpdate, collection, *updated)
 	ok(c, updated, gin.H{"message": "Restored content from revision v" + strconv.Itoa(rev.Version)})
 }
 
@@ -442,7 +450,7 @@ func (d *Deps) DeleteContent(c *gin.Context) {
 		return
 	}
 
-	go d.Dispatcher.Dispatch(store.EventDelete, collection, *deleted)
+	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventDelete, collection, *deleted)
 	ok(c, nil, gin.H{"message": "Item moved to trash"})
 }
 
@@ -486,7 +494,7 @@ func (d *Deps) BatchStatus(c *gin.Context) {
 	}
 
 	for _, item := range updatedItems {
-		go d.Dispatcher.Dispatch(store.EventUpdate, item.CollectionSlug, item)
+		go d.Dispatcher.Dispatch(c.Request.Context(), store.EventUpdate, item.CollectionSlug, item)
 	}
 
 	ok(c, nil, gin.H{
@@ -519,7 +527,7 @@ func (d *Deps) BatchDelete(c *gin.Context) {
 	deletedIDs := make([]string, len(deletedItems))
 	for i, item := range deletedItems {
 		deletedIDs[i] = item.ID
-		go d.Dispatcher.Dispatch(store.EventDelete, item.CollectionSlug, item)
+		go d.Dispatcher.Dispatch(c.Request.Context(), store.EventDelete, item.CollectionSlug, item)
 	}
 
 	ok(c, nil, gin.H{

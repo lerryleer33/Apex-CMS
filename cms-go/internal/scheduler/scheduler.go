@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"moderncms/internal/auth"
 	"moderncms/internal/handlers"
 	"moderncms/internal/store"
 	"moderncms/internal/webhook"
@@ -66,7 +67,7 @@ func (s *Scheduler) tick(ctx context.Context) {
 		if published == nil {
 			continue
 		}
-		go s.Dispatcher.Dispatch(store.EventPublish, published.CollectionSlug, *published)
+		go s.Dispatcher.Dispatch(auth.WithWorkspace(ctx, published.WorkspaceID), store.EventPublish, published.CollectionSlug, *published)
 		log.Printf("[scheduler] published %s (%s/%s)", published.ID, published.CollectionSlug, published.Slug)
 	}
 }
@@ -80,7 +81,7 @@ func (s *Scheduler) purgeTrash(ctx context.Context) {
 		return
 	}
 	for _, p := range purged {
-		go s.Dispatcher.Dispatch(store.EventDelete, p.CollectionSlug, store.ContentItem{
+		go s.Dispatcher.Dispatch(auth.WithWorkspace(ctx, p.WorkspaceID), store.EventDelete, p.CollectionSlug, store.ContentItem{
 			ID: p.ID, CollectionSlug: p.CollectionSlug, Slug: p.Slug,
 			Status: store.ContentStatus(p.Status),
 		})

@@ -32,7 +32,9 @@ export const ApiExplorer: React.FC<ApiExplorerProps> = ({ collections }) => {
     const [sortParam, setSortParam] = useState<string>('createdAt:desc');
     const [searchParam, setSearchParam] = useState<string>('');
     const [fieldsParam, setFieldsParam] = useState<string>('');
-    const [apiKeyParam, setApiKeyParam] = useState<string>('cms_live_e93a7d4b12c8491f9b33a2');
+    // No bundled sample credential: the field starts empty and only ever
+    // holds a key the operator created or pasted.
+    const [apiKeyParam, setApiKeyParam] = useState<string>('');
 
     const [responseJson, setResponseJson] = useState<string>('Click "Send Request" to fetch live JSON.');
     const [responseStatus, setResponseStatus] = useState<number | null>(null);

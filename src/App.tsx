@@ -25,6 +25,7 @@ import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
 import { AiSettings } from './components/AiSettings';
 import { TrashView } from './components/TrashView';
+import { readJsonResponse, readFailure } from './utils/apiResponse';
 
 /**
  * Router map:
@@ -80,6 +81,24 @@ export default function App() {
   const [collections, setCollections] = useState<CollectionSchema[]>([]);
   const [items, setItems] = useState<ContentItem[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // A failed write says so here. Local state only ever changes after the
+  // server confirms — the studio used to apply the change locally and
+  // report success whatever the API answered, so a 403 looked saved
+  // until the next reload.
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // apiOrThrow reads the envelope and throws the server's own error
+  // message when the call did not succeed.
+  const apiOrThrow = async (res: Response) => {
+    const data = await readJsonResponse<any>(res);
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || `Request failed (HTTP ${res.status})`);
+    }
+    return data;
+  };
+  const reportActionError = (what: string, err: unknown) => {
+    setActionError(`${what} failed: ${readFailure(err)}`);
+  };
 
   // Refs keep the loaders on the newest token and schema list: `authFetch`
   // closes over the session token, so a function captured at mount would keep
@@ -107,18 +126,21 @@ export default function App() {
       setItems([]);
       return;
     }
+    const failed: string[] = [];
     const pages = await Promise.all(cols.map(async (col) => {
       try {
         const res = await authFetchRef.current(`/api/content/${encodeURIComponent(col.slug)}?limit=1000`);
-        if (!res.ok) return [] as ContentItem[];
-        const data: ApiResponse<ContentItem[]> = await res.json();
-        return data.success && Array.isArray(data.data) ? data.data : [];
+        const data = await apiOrThrow(res);
+        return Array.isArray(data.data) ? data.data as ContentItem[] : [];
       } catch (e) {
-        console.warn(`Items for "${col.slug}" failed to load:`, e);
+        failed.push(col.slug);
         return [] as ContentItem[];
       }
     }));
     setItems(pages.flat());
+    if (failed.length > 0) {
+      setLoadError(`Could not load items for: ${failed.join(', ')}. What is shown for them is not the server's state.`);
+    }
   };
 
   const [selectedColSlug, setSelectedColSlug] = useState<string>('');
@@ -133,12 +155,14 @@ export default function App() {
   const refreshTrash = React.useCallback(async () => {
     try {
       const res = await authFetch('/api/trash');
-      if (res.ok) {
-        const data: ApiResponse<ContentItem[]> = await res.json();
-        if (data.success) setTrashItems(data.data || []);
-      }
+      const data = await apiOrThrow(res);
+      setTrashItems(data.data || []);
     } catch (e) {
-      console.warn('Trash fetch failed:', e);
+      // A Viewer has no trash access; that is a permission, not an error
+      // worth a banner. Anything else is reported, not hidden as "empty".
+      if (!String(readFailure(e)).includes('privileges')) {
+        reportActionError('Loading trash', e);
+      }
     }
   }, [authFetch]);
 
@@ -149,19 +173,14 @@ export default function App() {
 
       try {
         const colRes = await authFetchRef.current('/api/collections');
-        if (colRes.ok) {
-          const colData: ApiResponse<CollectionSchema[]> = await colRes.json();
-          if (colData.success && Array.isArray(colData.data)) {
-            schemas = colData.data;
-            setCollections(schemas);
-          }
-        }
+        const colData = await apiOrThrow(colRes);
+        schemas = Array.isArray(colData.data) ? colData.data : [];
+        setCollections(schemas);
         setLoadError(schemas.length === 0
           ? 'The API reported no collections, so there is no content to show yet.'
           : null);
       } catch (err) {
-        console.warn('Collections failed to load:', err);
-        setLoadError('Could not reach the CMS API, so no content could be loaded.');
+        setLoadError(`Could not load collections: ${readFailure(err)}`);
       }
 
       await refreshItems(schemas);
@@ -192,48 +211,41 @@ export default function App() {
   // Save content item
   const handleSaveItem = async (itemToSave: ContentItem) => {
     const isExisting = items.some(i => i.id === itemToSave.id);
-
     try {
-      if (isExisting) {
-        await authFetch(`/api/content/${itemToSave.collectionSlug}/${itemToSave.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(itemToSave)
-        });
-      } else {
-        await authFetch(`/api/content/${itemToSave.collectionSlug}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(itemToSave)
-        });
-      }
-    } catch (e) {
-      console.warn('Saved in client state:', e);
+      const res = isExisting
+        ? await authFetch(`/api/content/${itemToSave.collectionSlug}/${itemToSave.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(itemToSave)
+          })
+        : await authFetch(`/api/content/${itemToSave.collectionSlug}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(itemToSave)
+          });
+      await apiOrThrow(res);
+    } catch (err) {
+      // Stay in the editor with the work intact; closing it would read as
+      // "saved" for a change the server refused.
+      reportActionError('Saving', err);
+      return;
     }
-
-    setItems(prev => {
-      if (isExisting) {
-        return prev.map(i => i.id === itemToSave.id ? itemToSave : i);
-      }
-      return [itemToSave, ...prev];
-    });
-
+    setActionError(null);
     setEditingItem(null);
-    // The optimistic row above is replaced by the server's copy, so the list
-    // ends up carrying the real id and the timestamps the server assigned.
     refreshItems();
   };
 
   // Delete content item (soft delete — lands in trash, recoverable)
   const handleDeleteItem = async (id: string) => {
     const target = items.find(i => i.id === id);
-    if (target) {
-      try {
-        await authFetch(`/api/content/${target.collectionSlug}/${id}`, { method: 'DELETE' });
-      } catch (e) {
-        console.warn(e);
-      }
+    if (!target) return;
+    try {
+      await apiOrThrow(await authFetch(`/api/content/${target.collectionSlug}/${id}`, { method: 'DELETE' }));
+    } catch (err) {
+      reportActionError('Deleting', err);
+      return;
     }
+    setActionError(null);
     setItems(prev => prev.filter(i => i.id !== id));
     if (editingItem?.id === id) {
       setEditingItem(null);
@@ -250,42 +262,11 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids, status: newStatus })
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to update items');
-      }
-
-      const now = new Date().toISOString();
-      setItems(prev => prev.map(item => {
-        if (ids.includes(item.id)) {
-          const isNowPublished = newStatus === 'published' && item.status !== 'published';
-          return {
-            ...item,
-            status: newStatus,
-            updatedAt: now,
-            publishedAt: isNowPublished ? now : item.publishedAt
-          };
-        }
-        return item;
-      }));
+      const data = await apiOrThrow(res);
       refreshItems();
-      return { success: true, count: data.updatedCount || ids.length, message: data.message };
+      return { success: true, count: data.updatedCount ?? ids.length, message: data.message };
     } catch (err) {
-      console.warn('Batch status update fallback:', err);
-      const now = new Date().toISOString();
-      setItems(prev => prev.map(item => {
-        if (ids.includes(item.id)) {
-          const isNowPublished = newStatus === 'published' && item.status !== 'published';
-          return {
-            ...item,
-            status: newStatus,
-            updatedAt: now,
-            publishedAt: isNowPublished ? now : item.publishedAt
-          };
-        }
-        return item;
-      }));
-      return { success: true, count: ids.length, message: `Updated ${ids.length} items to ${newStatus}` };
+      return { success: false, count: 0, message: readFailure(err) };
     }
   };
 
@@ -297,60 +278,53 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids })
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to delete items');
-      }
-
-      setItems(prev => prev.filter(item => !ids.includes(item.id)));
+      const data = await apiOrThrow(res);
       if (editingItem && ids.includes(editingItem.id)) {
         setEditingItem(null);
       }
       refreshTrash();
       refreshItems();
-
-      return { success: true, count: data.deletedCount || ids.length, message: data.message };
+      return { success: true, count: data.deletedCount ?? ids.length, message: data.message };
     } catch (err) {
-      console.warn('Batch delete fallback:', err);
-      setItems(prev => prev.filter(item => !ids.includes(item.id)));
-      if (editingItem && ids.includes(editingItem.id)) {
-        setEditingItem(null);
-      }
-      refreshTrash();
-      return { success: true, count: ids.length, message: `Deleted ${ids.length} items` };
+      return { success: false, count: 0, message: readFailure(err) };
     }
   };
 
   // Restore an item from trash back into the active list
   const handleRestoreFromTrash = async (item: ContentItem) => {
     try {
-      await authFetch(`/api/trash/${item.id}/restore`, { method: 'POST' });
-    } catch (e) {
-      console.warn('Restore failed:', e);
+      await apiOrThrow(await authFetch(`/api/trash/${item.id}/restore`, { method: 'POST' }));
+    } catch (err) {
+      reportActionError('Restoring', err);
+      return;
     }
-    setTrashItems(prev => prev.filter(i => i.id !== item.id));
-    setItems(prev => [item, ...prev.filter(i => i.id !== item.id)]);
+    setActionError(null);
+    refreshTrash();
     refreshItems();
   };
 
   // Permanently delete one trashed item
   const handlePurgeTrashedItem = async (id: string) => {
     try {
-      await authFetch(`/api/trash/${id}`, { method: 'DELETE' });
-    } catch (e) {
-      console.warn('Purge failed:', e);
+      await apiOrThrow(await authFetch(`/api/trash/${id}`, { method: 'DELETE' }));
+    } catch (err) {
+      reportActionError('Permanently deleting', err);
+      return;
     }
-    setTrashItems(prev => prev.filter(i => i.id !== id));
+    setActionError(null);
+    refreshTrash();
   };
 
   // Empty the entire trash (Admin only)
   const handleEmptyTrash = async () => {
     try {
-      await authFetch('/api/trash/empty', { method: 'POST' });
-    } catch (e) {
-      console.warn('Empty trash failed:', e);
+      await apiOrThrow(await authFetch('/api/trash/empty', { method: 'POST' }));
+    } catch (err) {
+      reportActionError('Emptying trash', err);
+      return;
     }
-    setTrashItems([]);
+    setActionError(null);
+    refreshTrash();
   };
 
   // Create new content item
@@ -392,58 +366,46 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(collectionData)
       });
-      const resData = await res.json();
-
-      if (resData.success && resData.data) {
-        const next = [...collectionsRef.current, resData.data];
-        setCollections(next);
-        // The server creates the collection's seedItems, so read the items back
-        // instead of trusting the shapes the client sent.
-        await refreshItems(next);
-        setSelectedColSlug(resData.data.slug);
-        return;
-      }
-    } catch (e) {
-      console.warn(e);
+      const resData = await apiOrThrow(res);
+      const next = [...collectionsRef.current, resData.data];
+      setCollections(next);
+      // The server creates the collection's seedItems, so read the items back
+      // instead of trusting the shapes the client sent.
+      await refreshItems(next);
+      setSelectedColSlug(resData.data.slug);
+      setActionError(null);
+    } catch (err) {
+      // No ghost collection: a slug the server refused (duplicate, role,
+      // offline) must not appear in the studio as if it existed.
+      reportActionError('Creating collection', err);
     }
-
-    const newCol: CollectionSchema = {
-      id: `col_${Date.now()}`,
-      name: collectionData.name || 'New Collection',
-      slug: collectionData.slug || `col-${Date.now()}`,
-      description: collectionData.description || '',
-      icon: 'Database',
-      fields: collectionData.fields || [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-    // Offline fallback: show the shell locally, but never invent content — the
-    // item list stays whatever the server last confirmed.
-    setCollections(prev => [...prev, newCol]);
-    setSelectedColSlug(newCol.slug);
   };
 
   // Update collection
   const handleUpdateCollection = async (updated: CollectionSchema) => {
     try {
-      await authFetch(`/api/collections/${updated.id}`, {
+      const res = await authFetch(`/api/collections/${updated.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updated)
       });
-    } catch (e) {
-      console.warn(e);
+      const data = await apiOrThrow(res);
+      setCollections(prev => prev.map(c => c.id === updated.id ? (data.data || updated) : c));
+      setActionError(null);
+    } catch (err) {
+      reportActionError('Updating collection', err);
     }
-    setCollections(prev => prev.map(c => c.id === updated.id ? updated : c));
   };
 
   // Delete collection
   const handleDeleteCollection = async (id: string) => {
     try {
-      await authFetch(`/api/collections/${id}`, { method: 'DELETE' });
-    } catch (e) {
-      console.warn(e);
+      await apiOrThrow(await authFetch(`/api/collections/${id}`, { method: 'DELETE' }));
+    } catch (err) {
+      reportActionError('Deleting collection', err);
+      return;
     }
+    setActionError(null);
     const remaining = collectionsRef.current.filter(c => c.id !== id);
     setCollections(remaining);
     // Deleting a collection can take its items with it, so let the server say
@@ -481,11 +443,16 @@ export default function App() {
     <RoleBanner />
 
     {/* An unreachable API must not look like content that simply is not there */}
-    {loadError && (
+    {(actionError || loadError) && (
       <div className="border-b border-ink bg-paper px-4 sm:px-6 lg:px-8 py-2.5">
         <div className="max-w-7xl mx-auto flex items-start gap-2">
           <AlertTriangle className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-soft">{loadError}</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-soft">{actionError || loadError}</p>
+          {actionError && (
+            <button type="button" onClick={() => setActionError(null)} className="ml-auto font-mono text-[10px] uppercase tracking-[0.2em] text-accent cursor-pointer">
+              Dismiss
+            </button>
+          )}
         </div>
       </div>
     )}

@@ -1,4 +1,4 @@
-// Package store defines the CMS domain types and the in-memory data store.
+// Package store defines the CMS domain types and PostgreSQL persistence.
 //
 // Dynamic content fields are kept as json.RawMessage so the Go backend accepts
 // exactly the same JSON payloads the React frontend produced for the previous
@@ -6,9 +6,7 @@
 package store
 
 import (
-	_ "embed"
 	"encoding/json"
-	"sync"
 	"time"
 )
 
@@ -79,6 +77,7 @@ type SeoMetadata struct {
 
 // ContentItem is a single document inside a collection.
 type ContentItem struct {
+	WorkspaceID    string                     `json:"-"`
 	ID             string                     `json:"id"`
 	CollectionSlug string                     `json:"collectionSlug"`
 	Status         ContentStatus              `json:"status"`
@@ -237,69 +236,3 @@ type User struct {
 }
 
 // Store is the concurrency-safe in-memory database.
-type Store struct {
-	mu                sync.RWMutex
-	Collections       []CollectionSchema
-	ContentItems      []ContentItem
-	MediaAssets       []MediaAsset
-	APIKeys           []APIKey
-	Webhooks          []WebhookSubscription
-	WebhookDeliveries []WebhookDeliveryLog
-}
-
-// New creates a Store loaded with the embedded seed data.
-func New() *Store {
-	s := &Store{}
-
-	mustUnmarshal(seedCollectionsJSON, &s.Collections)
-	mustUnmarshal(seedContentItemsJSON, &s.ContentItems)
-	mustUnmarshal(seedMediaAssetsJSON, &s.MediaAssets)
-	mustUnmarshal(seedRateLimitsJSON, &s.APIKeys)
-
-	// Seed webhooks (mirrors the previous Express defaults).
-	now := time.Now().UTC()
-	s.Webhooks = []WebhookSubscription{
-		{
-			ID:          "wh_sample_frontend_revalidate",
-			Name:        "Frontend On-Demand Revalidate (Next.js / Astro ISR)",
-			URL:         "/api/webhooks/mock-receiver",
-			Events:      []WebhookEvent{EventCreate, EventUpdate, EventDelete},
-			Collections: []string{"*"},
-			Secret:      "whsec_prod_99f471cb789b882",
-			Enabled:     true,
-			CreatedAt:   now, UpdatedAt: now,
-			LastDeliveryStatus: "idle",
-		},
-		{
-			ID:          "wh_sample_search_indexer",
-			Name:        "Algolia Search Index Synchronizer",
-			URL:         "https://api.search-sync.example.com/webhooks/v1/content",
-			Events:      []WebhookEvent{EventCreate, EventUpdate, EventDelete},
-			Collections: []string{"articles"},
-			Secret:      "whsec_algolia_sync_key_4432",
-			Enabled:     false,
-			CreatedAt:   now, UpdatedAt: now,
-			LastDeliveryStatus: "idle",
-		},
-	}
-
-	return s
-}
-
-// Lock exposes the write lock for handlers performing multi-step mutations.
-func (s *Store) Lock() { s.mu.Lock() }
-
-// Unlock releases the write lock.
-func (s *Store) Unlock() { s.mu.Unlock() }
-
-// RLock exposes the read lock.
-func (s *Store) RLock() { s.mu.RLock() }
-
-// RUnlock releases the read lock.
-func (s *Store) RUnlock() { s.mu.RUnlock() }
-
-func mustUnmarshal(data []byte, v interface{}) {
-	if err := json.Unmarshal(data, v); err != nil {
-		panic("store: bad seed JSON: " + err.Error())
-	}
-}

@@ -156,6 +156,20 @@ assert_json "empty name rejected"             "$body" '.success' "false"
 body=$(ROLE=Admin http POST /webhooks "{\"name\":\"NoURL $(uid)\"}")
 assert_json "missing URL rejected"            "$body" '.success' "false"
 
+# Subscriptions carry signing secrets and deliveries carry payloads: both
+# lists are Admin-only, and targets must be public (no SSRF into internal
+# services or the cloud metadata endpoint).
+assert_status "anonymous cannot list webhooks"   "/webhooks" 401
+assert_status "viewer cannot list webhooks"      "/webhooks" 403 GET "" Viewer
+assert_status "anonymous cannot list deliveries" "/webhooks/deliveries" 401
+assert_status "viewer cannot list deliveries"    "/webhooks/deliveries" 403 GET "" Viewer
+body=$(ROLE=Admin http POST /webhooks '{"name":"SSRF","url":"http://169.254.169.254/latest/meta-data/"}')
+assert_json "metadata webhook URL rejected"      "$body" '.success' "false"
+body=$(ROLE=Admin http POST /webhooks '{"name":"SSRF","url":"http://127.0.0.1:3000/api/auth/users"}')
+assert_json "loopback webhook URL rejected"      "$body" '.success' "false"
+body=$(ROLE=Admin http POST /webhooks '{"name":"SSRF","url":"/api/auth/users"}')
+assert_json "relative non-mock URL rejected"     "$body" '.success' "false"
+
 ROLE=Admin http DELETE "/webhooks/$WH_ID" > /dev/null
 assert_status "deleted webhook is 404"        "/webhooks/$WH_ID/test" 404 POST "" Admin
 ROLE=Admin http DELETE "/collections/$NSLUG" > /dev/null

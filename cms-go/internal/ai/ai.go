@@ -438,10 +438,13 @@ func generateGemini(ctx context.Context, cfg Config, prompt string) (string, err
 		},
 		"generationConfig": map[string]any{"responseMimeType": "application/json"},
 	}
+	// The key travels in a header, never the URL: a transport error wraps
+	// the whole URL, and those errors are logged and shown to editors.
 	url := endpoint(cfg, ProviderGemini) +
-		"/models/" + cfg.Model + ":generateContent?key=" + cfg.APIKey
+		"/models/" + url.PathEscape(cfg.Model) + ":generateContent"
 
-	raw, err := postJSON(ctx, ProviderGemini, url, nil, body, generateBudget())
+	raw, err := postJSON(ctx, ProviderGemini, url,
+		map[string]string{"x-goog-api-key": cfg.APIKey}, body, generateBudget())
 	if err != nil {
 		return "", err
 	}
@@ -590,8 +593,9 @@ func listCompatibleModels(ctx context.Context, cfg Config) ([]Model, error) {
 }
 
 func listGeminiModels(ctx context.Context, cfg Config) ([]Model, error) {
-	url := endpoint(cfg, ProviderGemini) + "/models?key=" + cfg.APIKey
-	raw, err := getJSON(ctx, ProviderGemini, url, nil, probeTimeout)
+	url := endpoint(cfg, ProviderGemini) + "/models"
+	raw, err := getJSON(ctx, ProviderGemini, url,
+		map[string]string{"x-goog-api-key": cfg.APIKey}, probeTimeout)
 	if err != nil {
 		return nil, err
 	}

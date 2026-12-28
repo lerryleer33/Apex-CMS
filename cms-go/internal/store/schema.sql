@@ -245,5 +245,14 @@ CREATE INDEX IF NOT EXISTS idx_collections_ws ON collections(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_content_ws ON content_items(workspace_id, collection_slug);
 CREATE INDEX IF NOT EXISTS idx_webhooks_ws ON webhooks(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_api_keys_ws ON api_keys(workspace_id);
+
+-- API keys are stored as SHA-256 digests, never plaintext. Rows written
+-- before that change still hold the key itself; hash them in place. The
+-- LIKE guard makes this a no-op once migrated (a hex digest cannot start
+-- with cms_), and existing keys keep working because authentication hashes
+-- the presented key the same way.
+UPDATE api_keys
+   SET full_key = encode(sha256(convert_to(full_key, 'UTF8')), 'hex')
+ WHERE full_key LIKE 'cms\_%';
 CREATE INDEX IF NOT EXISTS idx_media_ws ON media_assets(workspace_id, folder);
 CREATE INDEX IF NOT EXISTS idx_users_ws ON users(workspace_id);

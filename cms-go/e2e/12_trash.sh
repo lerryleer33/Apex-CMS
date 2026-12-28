@@ -100,4 +100,10 @@ for ID in "$ID_A" "$ID_C"; do
   curl -s -o /dev/null -X DELETE "$BASE/trash/$ID" -H "Authorization: Bearer $ADMIN_TOKEN"
 done
 
+# ---- 9. trash list is not public
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/trash")
+assert_eq "anon cannot list trash" "$CODE" "401"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/trash" -H "Authorization: Bearer $VIEWER_TOKEN")
+assert_eq "viewer cannot list trash" "$CODE" "403"
+
 summary

@@ -8,12 +8,36 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/introspect"
 	"moderncms/internal/middleware"
 	"moderncms/internal/store"
+	"moderncms/internal/webhook"
 )
 
-// ListWebhooks mirrors GET /api/webhooks.
+// validateWebhookURL refuses targets the dispatcher must never POST to:
+// anything that is not a public http(s) URL, plus every relative path
+// except the built-in mock receiver. Without this, a webhook was an SSRF
+// primitive whose internal response body landed in the delivery log.
+func validateWebhookURL(c *gin.Context, raw string) string {
+	url := strings.TrimSpace(raw)
+	if url == webhook.MockReceiverPath {
+		return ""
+	}
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return "Target URL must be a public http(s) URL or " + webhook.MockReceiverPath
+	}
+	if err := introspect.ValidatePublicURL(c.Request.Context(), url); err != nil {
+		return "Target URL is not reachable as a public address: " + err.Error()
+	}
+	return ""
+}
+
+// ListWebhooks mirrors GET /api/webhooks. Admin-only: subscriptions carry
+// their signing secret, which must not be readable by Viewer/Editor keys.
 func (d *Deps) ListWebhooks(c *gin.Context) {
+	if blocked := requireAdmin(c); blocked {
+		return
+	}
 	webhooks, err := d.Queries.ListWebhooks(c.Request.Context())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
@@ -45,6 +69,10 @@ func (d *Deps) CreateWebhook(c *gin.Context) {
 	}
 	if strings.TrimSpace(body.URL) == "" {
 		fail(c, http.StatusBadRequest, "Target URL is required")
+		return
+	}
+	if msg := validateWebhookURL(c, body.URL); msg != "" {
+		fail(c, http.StatusBadRequest, msg)
 		return
 	}
 
@@ -88,6 +116,26 @@ func (d *Deps) UpdateWebhook(c *gin.Context) {
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
+	}
+	// The patch path used to skip create's validation entirely, so an
+	// update could blank the name/URL or point the webhook at an internal
+	// address that create would have refused.
+	if v, ok := body["name"]; ok {
+		if s, ok := v.(string); !ok || strings.TrimSpace(s) == "" {
+			fail(c, http.StatusBadRequest, "Webhook name is required")
+			return
+		}
+	}
+	if v, ok := body["url"]; ok {
+		s, ok := v.(string)
+		if !ok || strings.TrimSpace(s) == "" {
+			fail(c, http.StatusBadRequest, "Target URL is required")
+			return
+		}
+		if msg := validateWebhookURL(c, s); msg != "" {
+			fail(c, http.StatusBadRequest, msg)
+			return
+		}
 	}
 
 	updated, err := d.Queries.UpdateWebhook(c.Request.Context(), id, body)
@@ -134,9 +182,6 @@ func (d *Deps) TestWebhook(c *gin.Context) {
 			break
 		}
 	}
-	if testItem.ID == "" && len(items) > 0 {
-		testItem = items[0]
-	}
 	if testItem.ID == "" {
 		testItem = store.ContentItem{
 			ID: "item_sample_test", CollectionSlug: "articles", Slug: "sample-test-article",
@@ -154,7 +199,7 @@ func (d *Deps) TestWebhook(c *gin.Context) {
 	if collection == "" {
 		collection = "articles"
 	}
-	log := d.Dispatcher.Deliver(&whCopy, store.EventPing, collection,
+	log := d.Dispatcher.Deliver(c.Request.Context(), &whCopy, store.EventPing, collection,
 		gin.H{"message": "Test notification triggered manually from Modern Headless CMS", "item": testItem},
 		"del_test_")
 
@@ -168,8 +213,12 @@ func (d *Deps) TestWebhook(c *gin.Context) {
 	ok(c, nil, gin.H{"delivery": log})
 }
 
-// ListDeliveries mirrors GET /api/webhooks/deliveries.
+// ListDeliveries mirrors GET /api/webhooks/deliveries. Admin-only: logs
+// carry full content payloads, signatures and response bodies.
 func (d *Deps) ListDeliveries(c *gin.Context) {
+	if blocked := requireAdmin(c); blocked {
+		return
+	}
 	logs, err := d.Queries.ListDeliveries(c.Request.Context(), 100)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())

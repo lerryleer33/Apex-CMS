@@ -12,10 +12,11 @@
 //   - Nothing here touches the network. It is a pure function of the
 //     environment, so it is safe to run before anything is opened and it can be
 //     unit-tested by setting variables.
-//   - It never decides severity on its own. A setting that stops the process is
-//     Fatal; a setting that lets the server run into a broken state (a public
-//     signing secret, a public Admin login) is a Warning, because refusing to
-//     boot over it would turn a security problem into an outage.
+//   - Severity follows whether running is worse than not running. A public
+//     signing secret is Fatal — every session it issues is forgeable —
+//     unless the operator explicitly opted into it for local development.
+//     A placeholder Admin login only warns: no account is seeded, and the
+//     deployment still works.
 package configcheck
 
 import (
@@ -120,13 +121,19 @@ func Env() []Problem {
 			"either shorten nothing and use a longer password, or remove ADMIN_EMAIL/ADMIN_PASSWORD and register through the UI"))
 	}
 
-	// Session signing. Non-fatal on purpose: refusing to boot would convert a
-	// security problem into an outage, and the fallback keeps local development
-	// and the e2e suites frictionless.
+	// Session signing. Fatal by default: with the published fallback secret
+	// anyone who has read the source can forge an Admin token for any
+	// workspace, and stored AI keys are sealed under the same secret. Local
+	// development opts in explicitly with ALLOW_DEV_JWT_SECRET=1, which
+	// downgrades this to a warning that still shows on every boot.
 	if auth.UsingDevelopmentSecret() {
-		problems = append(problems, Warn("auth",
-			"JWT_SECRET is not set (or is the documented placeholder) — sessions are signed with a secret published in this repository, so anyone who has read the source can forge an Admin token.",
-			"generate one with: openssl rand -hex 32"))
+		detail := "JWT_SECRET is not set (or is the documented placeholder) — sessions would be signed with a secret published in this repository, so anyone who has read the source can forge an Admin token."
+		fix := "generate one with: openssl rand -hex 32 (local development only: ALLOW_DEV_JWT_SECRET=1)"
+		if auth.DevSecretAllowed() {
+			problems = append(problems, Warn("auth", detail+" ALLOW_DEV_JWT_SECRET is set, so boot continues.", fix))
+		} else {
+			problems = append(problems, Fatal("auth", detail, fix))
+		}
 	}
 
 	// AI provider credentials. AI is optional, so none of this stops the boot.

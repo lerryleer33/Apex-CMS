@@ -2,7 +2,7 @@
 
 A modern, lightweight headless CMS with a **Go (Gin)** backend and a **React 19 + TypeScript** frontend. Dynamic collections, a template library, a Directus-style REST content API with per-key rate limiting, webhook delivery with HMAC signing, a media/DAM library, an SEO suite, and role-based access control — all in a single deployable binary.
 
-> ⚠️ **Before exposing this publicly.** Content lives in PostgreSQL and sessions are real JWTs signed with `JWT_SECRET` — set a random `JWT_SECRET`, set or clear `ADMIN_EMAIL`/`ADMIN_PASSWORD` (a leftover template value re-creates a public Admin account on every restart), and keep `DEV_HEADER_AUTH` off. See [DEPLOY-DOKPLOY.md](DEPLOY-DOKPLOY.md).
+> ⚠️ **Before exposing this publicly.** Content lives in PostgreSQL and sessions are real JWTs signed with `JWT_SECRET` — the server refuses to boot without a real one (local development can opt into the published dev secret with `ALLOW_DEV_JWT_SECRET=1`). Set or clear `ADMIN_EMAIL`/`ADMIN_PASSWORD` (a leftover template value re-creates a public Admin account on every restart), and keep `DEV_HEADER_AUTH` off. See [DEPLOY-DOKPLOY.md](DEPLOY-DOKPLOY.md).
 
 ---
 

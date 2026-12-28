@@ -79,6 +79,21 @@ func APIKeyAuth(checker KeyChecker) gin.HandlerFunc {
 			c.Header("X-RateLimit-Reset", res.Reset.UTC().Format(time.RFC3339Nano))
 		}
 
+		// A collection-restricted key may only touch collection routes.
+		// Scope used to be checked only when a route carried a collection
+		// parameter, so a key scoped to one collection could still batch-
+		// delete across collections, empty the trash, list media, or — with
+		// an admin role — manage users and mint new keys. MCP is allowed
+		// through because its tools re-enter this middleware on the nested
+		// request, where the same rule applies to the actual operation.
+		if res.Allowed && !scopeAllowsRoute(res.AllowedCollections, c.Request.URL.Path) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"error":   "This API key is restricted to specific collections and cannot use this endpoint.",
+			})
+			return
+		}
+
 		if !res.Allowed {
 			if res.RetryAfter > 0 {
 				c.Header("Retry-After", strconv.Itoa(res.RetryAfter))
@@ -111,6 +126,27 @@ func APIKeyAuth(checker KeyChecker) gin.HandlerFunc {
 		c.Set(apiKeyIdentityKey, true)
 		c.Next()
 	}
+}
+
+// scopeAllowsRoute reports whether a key with this collection scope may use
+// a route at all. Unrestricted ("*") keys may use anything their role
+// allows; restricted keys only collection content, its revisions, whoami,
+// and MCP (whose nested calls are checked again here).
+func scopeAllowsRoute(allowed []string, path string) bool {
+	for _, a := range allowed {
+		if a == "*" {
+			return true
+		}
+	}
+	switch {
+	case path == "/api/keys/whoami", path == "/api/mcp":
+		return true
+	case strings.HasPrefix(path, "/api/content/batch/"), strings.HasPrefix(path, "/api/content-batch/"):
+		return false // batch items span collections; scope cannot be proven per item here
+	case strings.HasPrefix(path, "/api/content/"), strings.HasPrefix(path, "/api/revisions/"):
+		return true
+	}
+	return false
 }
 
 // apiKeyIdentityKey marks a gin context whose identity was established by an

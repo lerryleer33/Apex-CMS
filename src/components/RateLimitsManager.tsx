@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { ApiKeyRole, ApiKeyRateLimit, RateLimitStrategy, RateLimitActionOnBreach, CollectionSchema } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { INITIAL_RATE_LIMITS } from '../data/initialRateLimits';
+import { readJsonResponse, readFailure } from '../utils/apiResponse';
 
 interface RateLimitsManagerProps {
     collections: CollectionSchema[];
@@ -41,7 +41,10 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
     const { role, permissions, setShowRoleModal, authFetch } = useAuth();
     const isAdmin = role === 'Admin';
 
-    const [keys, setKeys] = useState<ApiKeyRateLimit[]>(INITIAL_RATE_LIMITS);
+    // Only what the server reports. This used to start from bundled sample
+    // keys with invented usage, which stayed on screen as if real whenever
+    // the API call failed.
+    const [keys, setKeys] = useState<ApiKeyRateLimit[]>([]);
     const [loading, setLoading] = useState(false);
     const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
     const [revealedKeyIds, setRevealedKeyIds] = useState<Record<string, boolean>>({});
@@ -73,7 +76,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
     const [newKeyTier, setNewKeyTier] = useState<'standard' | 'high' | 'strict' | 'custom'>('standard');
 
     // Traffic simulation test state
-    const [simKeyId, setSimKeyId] = useState<string>(INITIAL_RATE_LIMITS[0]?.id || '');
+    const [simKeyId, setSimKeyId] = useState<string>('');
     const [simLoading, setSimLoading] = useState(false);
     const [simResult, setSimResult] = useState<{
         status: number;
@@ -97,17 +100,17 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
         setLoading(true);
         try {
             const res = await authFetch('/api/rate-limits/keys');
-            if (res.ok) {
-                const json = await res.json();
-                if (json.data && Array.isArray(json.data)) {
-                    setKeys(json.data);
-                    if (!simKeyId && json.data.length > 0) {
-                        setSimKeyId(json.data[0].id);
-                    }
-                }
+            const json = await readJsonResponse<any>(res);
+            if (!res.ok || !json.success || !Array.isArray(json.data)) {
+                throw new Error(json.error || `Request failed (HTTP ${res.status})`);
+            }
+            setKeys(json.data);
+            if (json.data.length > 0) {
+                setSimKeyId(prev => prev || json.data[0].id);
             }
         } catch (err) {
-            console.warn('Using client-side rate limits cache:', err);
+            setKeys([]);
+            showToast(`Could not load API keys: ${readFailure(err)}`, 'error');
         } finally {
             setLoading(false);
         }
@@ -117,12 +120,22 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
         fetchKeys();
     }, []);
 
-    const handleCopyKey = (key: ApiKeyRateLimit) => {
-        const textToCopy = key.fullKey || key.keyPrefix;
-        navigator.clipboard.writeText(textToCopy);
-        setCopiedKeyId(key.id);
-        setTimeout(() => setCopiedKeyId(null), 2000);
-        showToast(`API Key "${key.name}" copied to clipboard!`);
+    const handleCopyKey = async (key: ApiKeyRateLimit) => {
+        // Keys are hashed at rest and shown once, at creation. Copying the
+        // prefix instead would hand over a string that does not
+        // authenticate, dressed as the key.
+        if (!key.fullKey) {
+            showToast('This key was shown once at creation and cannot be revealed again. Create a new key if it is lost.', 'warning');
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(key.fullKey);
+            setCopiedKeyId(key.id);
+            setTimeout(() => setCopiedKeyId(null), 2000);
+            showToast(`API Key "${key.name}" copied to clipboard!`);
+        } catch {
+            showToast('Copy failed — select the key text and copy it manually.', 'error');
+        }
     };
 
     const toggleRevealKey = (keyId: string) => {
@@ -154,7 +167,6 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
             setShowRoleModal(true);
             return;
         }
-
         const payload = {
             requestsPerMinute: editRpm,
             requestsPerHour: editRph,
@@ -165,29 +177,20 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
             allowedCollections: editCollections,
             role: editRole,
             enabled: editEnabled
-        }; try {
+        };
+        try {
             const res = await authFetch(`/api/rate-limits/keys/${editingKey.id}`, {
                 method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
-
-            if (res.ok) {
-                const updated = await res.json();
-                setKeys(prev => prev.map(k => (k.id === editingKey.id ? updated.data : k)));
-                showToast(`Rate limits updated for "${editingKey.name}"`);
-            } else {
-                // Local state update fallback
-                setKeys(prev => prev.map(k => (k.id === editingKey.id ? { ...k, ...payload, updatedAt: new Date().toISOString() } : k)));
-                showToast(`Rate limits updated for "${editingKey.name}"`);
-            }
-        } catch (err) {
-            setKeys(prev => prev.map(k => (k.id === editingKey.id ? { ...k, ...payload, updatedAt: new Date().toISOString() } : k)));
+            const updated = await readJsonResponse<any>(res);
+            if (!res.ok || !updated.success) throw new Error(updated.error || `Request failed (HTTP ${res.status})`);
+            setKeys(prev => prev.map(k => (k.id === editingKey.id ? { ...updated.data, fullKey: k.fullKey } : k)));
             showToast(`Rate limits updated for "${editingKey.name}"`);
-        } finally {
             setEditingKey(null);
+        } catch (err) {
+            showToast(`Update failed: ${readFailure(err)}`, 'error');
         }
     };
 
@@ -196,48 +199,15 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
         if (!isAdmin) {
             setShowRoleModal(true);
             return;
-        } try {
-            const res = await authFetch(`/api/rate-limits/keys/${key.id}/reset`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                }
-            });
-
-            if (res.ok) {
-                const json = await res.json();
-                setKeys(prev => prev.map(k => (k.id === key.id ? json.data : k)));
-            } else {
-                setKeys(prev => prev.map(k => {
-                    if (k.id !== key.id) return k;
-                    return {
-                        ...k,
-                        currentUsage: {
-                            ...k.currentUsage,
-                            minuteCount: 0,
-                            hourCount: 0,
-                            breachCount: 0,
-                            resetMinuteAt: new Date(Date.now() + 60000).toISOString()
-                        }
-                    };
-                }));
-            }
+        }
+        try {
+            const res = await authFetch(`/api/rate-limits/keys/${key.id}/reset`, { method: 'POST' });
+            const json = await readJsonResponse<any>(res);
+            if (!res.ok || !json.success) throw new Error(json.error || `Request failed (HTTP ${res.status})`);
+            setKeys(prev => prev.map(k => (k.id === key.id ? { ...json.data, fullKey: k.fullKey } : k)));
             showToast(`Quota window counters reset for "${key.name}"`);
         } catch (err) {
-            setKeys(prev => prev.map(k => {
-                if (k.id !== key.id) return k;
-                return {
-                    ...k,
-                    currentUsage: {
-                        ...k.currentUsage,
-                        minuteCount: 0,
-                        hourCount: 0,
-                        breachCount: 0,
-                        resetMinuteAt: new Date(Date.now() + 60000).toISOString()
-                    }
-                };
-            }));
-            showToast(`Quota window counters reset for "${key.name}"`);
+            showToast(`Reset failed: ${readFailure(err)}`, 'error');
         }
     };
 
@@ -247,19 +217,20 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
             setShowRoleModal(true);
             return;
         }
-
-        const nextState = !key.enabled; try {
-            await authFetch(`/api/rate-limits/keys/${key.id}`, {
+        const nextState = !key.enabled;
+        try {
+            const res = await authFetch(`/api/rate-limits/keys/${key.id}`, {
                 method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ enabled: nextState })
             });
-        } catch { }
-
-        setKeys(prev => prev.map(k => (k.id === key.id ? { ...k, enabled: nextState } : k)));
-        showToast(`API Key "${key.name}" ${nextState ? 'enabled' : 'disabled'}`);
+            const json = await readJsonResponse<any>(res);
+            if (!res.ok || !json.success) throw new Error(json.error || `Request failed (HTTP ${res.status})`);
+            setKeys(prev => prev.map(k => (k.id === key.id ? { ...json.data, fullKey: k.fullKey } : k)));
+            showToast(`API Key "${key.name}" ${nextState ? 'enabled' : 'disabled'}`);
+        } catch (err) {
+            showToast(`Could not ${nextState ? 'enable' : 'disable'} key: ${readFailure(err)}`, 'error');
+        }
     };
 
     // Delete API Key
@@ -268,17 +239,18 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
             setShowRoleModal(true);
             return;
         }
-
         if (!confirm(`Are you sure you want to delete API key "${key.name}"? Client requests using this key will immediately receive 401 Unauthorized.`)) {
             return;
-        } try {
-            await authFetch(`/api/rate-limits/keys/${key.id}`, {
-                method: 'DELETE'
-            });
-        } catch { }
-
-        setKeys(prev => prev.filter(k => k.id !== key.id));
-        showToast(`API Key "${key.name}" deleted`, 'warning');
+        }
+        try {
+            const res = await authFetch(`/api/rate-limits/keys/${key.id}`, { method: 'DELETE' });
+            const json = await readJsonResponse<any>(res);
+            if (!res.ok || !json.success) throw new Error(json.error || `Request failed (HTTP ${res.status})`);
+            setKeys(prev => prev.filter(k => k.id !== key.id));
+            showToast(`API Key "${key.name}" deleted`, 'warning');
+        } catch (err) {
+            showToast(`Delete failed: ${readFailure(err)}`, 'error');
+        }
     };
 
     // Preset Tier Selection for New Key
@@ -311,12 +283,10 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
             setShowRoleModal(true);
             return;
         }
-
         if (!newKeyName.trim()) {
             showToast('Please enter an API Key name', 'warning');
             return;
         }
-
         const payload = {
             name: newKeyName.trim(),
             environment: newKeyEnv,
@@ -329,89 +299,28 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
             allowedCollections: newKeyCollections,
             role: newKeyRole,
             enabled: true
-        }; try {
+        };
+        try {
             const res = await authFetch('/api/rate-limits/keys', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
-
-            if (res.ok) {
-                const json = await res.json();
-                setKeys(prev => [json.data, ...prev]);
-                showToast(`Created API Key "${newKeyName}" with configured rate limits`);
-            } else {
-                // Fallback local key
-                const randomHex = Math.random().toString(36).substring(2, 10);
-                const prefix = newKeyEnv === 'production' ? 'cms_live_' : 'cms_test_';
-                const fallbackKey: ApiKeyRateLimit = {
-                    id: `key_${Date.now()}`,
-                    name: newKeyName.trim(),
-                    keyPrefix: `${prefix}${randomHex.slice(0, 6)}`,
-                    fullKey: `${prefix}${randomHex}9283fbc7`,
-                    environment: newKeyEnv,
-                    role: newKeyRole,
-                    allowedCollections: newKeyCollections,
-                    requestsPerMinute: newKeyRpm,
-                    requestsPerHour: newKeyRph,
-                    requestsPerDay: newKeyRpd,
-                    burstLimit: newKeyBurst,
-                    strategy: newKeyStrategy,
-                    actionOnBreach: newKeyAction,
-                    enabled: true,
-                    currentUsage: {
-                        minuteCount: 0,
-                        hourCount: 0,
-                        dayCount: 0,
-                        resetMinuteAt: new Date(Date.now() + 60000).toISOString(),
-                        resetHourAt: new Date(Date.now() + 3600000).toISOString(),
-                        resetDayAt: new Date(Date.now() + 86400000).toISOString(),
-                        breachCount: 0
-                    },
-                    createdAt: new Date().toISOString(),
-                    updatedAt: new Date().toISOString()
-                };
-                setKeys(prev => [fallbackKey, ...prev]);
-                showToast(`Created API Key "${newKeyName}" with configured rate limits`);
+            const json = await readJsonResponse<any>(res);
+            if (!res.ok || !json.success || !json.data?.fullKey) {
+                throw new Error(json.error || `Request failed (HTTP ${res.status})`);
             }
-        } catch {
-            // Local fallback
-            const randomHex = Math.random().toString(36).substring(2, 10);
-            const prefix = newKeyEnv === 'production' ? 'cms_live_' : 'cms_test_';
-            const fallbackKey: ApiKeyRateLimit = {
-                id: `key_${Date.now()}`,
-                name: newKeyName.trim(),
-                keyPrefix: `${prefix}${randomHex.slice(0, 6)}`,
-                fullKey: `${prefix}${randomHex}9283fbc7`,
-                environment: newKeyEnv,
-                role: newKeyRole,
-                allowedCollections: newKeyCollections,
-                requestsPerMinute: newKeyRpm,
-                requestsPerHour: newKeyRph,
-                requestsPerDay: newKeyRpd,
-                burstLimit: newKeyBurst,
-                strategy: newKeyStrategy,
-                actionOnBreach: newKeyAction,
-                enabled: true,
-                currentUsage: {
-                    minuteCount: 0,
-                    hourCount: 0,
-                    dayCount: 0,
-                    resetMinuteAt: new Date(Date.now() + 60000).toISOString(),
-                    resetHourAt: new Date(Date.now() + 3600000).toISOString(),
-                    resetDayAt: new Date(Date.now() + 86400000).toISOString(),
-                    breachCount: 0
-                },
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString()
-            };
-            setKeys(prev => [fallbackKey, ...prev]);
-            showToast(`Created API Key "${newKeyName}" with configured rate limits`);
-        } finally {
+            // The create response is the one time the full key exists on
+            // the client; keep it visible so it can be copied now.
+            setKeys(prev => [json.data, ...prev]);
+            setRevealedKeyIds(prev => ({ ...prev, [json.data.id]: true }));
+            showToast(`Created API Key "${newKeyName}" — copy it now, it will not be shown again`);
             setShowNewKeyModal(false);
             setNewKeyName('');
+        } catch (err) {
+            // No locally invented key: a string the server never issued
+            // would only fail later, somewhere harder to debug.
+            showToast(`Create failed: ${readFailure(err)}`, 'error');
         }
     };
 
@@ -419,94 +328,41 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
     const handleRunSimulation = async (count: number = 1) => {
         const targetKey = keys.find(k => k.id === simKeyId) || keys[0];
         if (!targetKey) return;
-
         setSimLoading(true);
         try {
             const res = await authFetch('/api/rate-limits/simulate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    keyId: targetKey.id,
-                    count
-                })
+                body: JSON.stringify({ keyId: targetKey.id, count })
             });
-
-            const json = await res.json();
-            const status = res.status;
-
+            const json = await readJsonResponse<any>(res);
+            // 429 is a successful simulation outcome, not a transport
+            // failure; anything else non-2xx is reported as itself.
+            if (res.status !== 200 && res.status !== 429) {
+                throw new Error(json.error || `Simulation failed (HTTP ${res.status})`);
+            }
             setSimResult({
-                status,
+                status: res.status,
                 headers: {
-                    'X-RateLimit-Limit': res.headers.get('x-ratelimit-limit') || json.headers?.['X-RateLimit-Limit'] || targetKey.requestsPerMinute.toString(),
-                    'X-RateLimit-Remaining': res.headers.get('x-ratelimit-remaining') || json.headers?.['X-RateLimit-Remaining'] || '0',
-                    'X-RateLimit-Reset': res.headers.get('x-ratelimit-reset') || json.headers?.['X-RateLimit-Reset'] || targetKey.currentUsage.resetMinuteAt,
-                    ...(res.headers.get('retry-after') || json.retryAfter ? { 'Retry-After': (res.headers.get('retry-after') || json.retryAfter).toString() + 's' } : {})
+                    'X-RateLimit-Limit': String(json.headers?.['X-RateLimit-Limit'] ?? targetKey.requestsPerMinute),
+                    'X-RateLimit-Remaining': String(json.headers?.['X-RateLimit-Remaining'] ?? '0'),
+                    ...(json.headers?.['X-RateLimit-Reset'] ? { 'X-RateLimit-Reset': json.headers['X-RateLimit-Reset'] } : {}),
+                    ...(json.retryAfter ? { 'Retry-After': `${json.retryAfter}s` } : {})
                 },
                 error: json.error,
                 timestamp: new Date().toLocaleTimeString(),
-                remaining: json.headers?.['X-RateLimit-Remaining'] ?? Math.max(0, targetKey.requestsPerMinute - targetKey.currentUsage.minuteCount - count),
-                limit: targetKey.requestsPerMinute
+                remaining: json.headers?.['X-RateLimit-Remaining'] ?? 0,
+                limit: json.headers?.['X-RateLimit-Limit'] ?? targetKey.requestsPerMinute
             });
-
-            // Update local key state with latest usage
             if (json.key) {
-                setKeys(prev => prev.map(k => (k.id === targetKey.id ? json.key : k)));
-            } else {
-                setKeys(prev => prev.map(k => {
-                    if (k.id !== targetKey.id) return k;
-                    const newMinCount = k.currentUsage.minuteCount + count;
-                    const isBreach = newMinCount > k.requestsPerMinute;
-                    return {
-                        ...k,
-                        currentUsage: {
-                            ...k.currentUsage,
-                            minuteCount: newMinCount,
-                            breachCount: isBreach ? k.currentUsage.breachCount + 1 : k.currentUsage.breachCount,
-                            lastRequestAt: new Date().toISOString()
-                        }
-                    };
-                }));
+                setKeys(prev => prev.map(k => (k.id === targetKey.id ? { ...json.key, fullKey: k.fullKey } : k)));
             }
-
-            if (status === 429) {
+            if (res.status === 429) {
                 showToast(`Rate limit reached: HTTP 429 Too Many Requests returned for "${targetKey.name}"!`, 'warning');
             }
-        } catch {
-            // Local fallback simulation
-            const newMinCount = targetKey.currentUsage.minuteCount + count;
-            const isBreached = newMinCount > targetKey.requestsPerMinute;
-            const statusCode = isBreached ? 429 : 200;
-
-            setSimResult({
-                status: statusCode,
-                headers: {
-                    'X-RateLimit-Limit': targetKey.requestsPerMinute.toString(),
-                    'X-RateLimit-Remaining': Math.max(0, targetKey.requestsPerMinute - newMinCount).toString(),
-                    'X-RateLimit-Reset': targetKey.currentUsage.resetMinuteAt,
-                    ...(isBreached ? { 'Retry-After': '45s' } : {})
-                },
-                error: isBreached ? `Rate limit exceeded: Maximum ${targetKey.requestsPerMinute} req/min threshold reached.` : undefined,
-                timestamp: new Date().toLocaleTimeString(),
-                remaining: Math.max(0, targetKey.requestsPerMinute - newMinCount),
-                limit: targetKey.requestsPerMinute
-            });
-
-            setKeys(prev => prev.map(k => {
-                if (k.id !== targetKey.id) return k;
-                return {
-                    ...k,
-                    currentUsage: {
-                        ...k.currentUsage,
-                        minuteCount: newMinCount,
-                        breachCount: isBreached ? k.currentUsage.breachCount + 1 : k.currentUsage.breachCount,
-                        lastRequestAt: new Date().toISOString()
-                    }
-                };
-            }));
-
-            if (statusCode === 429) {
-                showToast(`Simulated Rate Limit Breach: HTTP 429 Too Many Requests!`, 'warning');
-            }
+        } catch (err) {
+            setSimResult(null);
+            showToast(`Simulation failed: ${readFailure(err)}`, 'error');
         } finally {
             setSimLoading(false);
         }
@@ -672,6 +528,16 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
 
             {/* API Key Cards List */}
             <div className="space-y-4">
+                {keys.length === 0 && !loading && (
+                    <div className="bg-paper border border-rule p-8 text-center">
+                        <p className="text-sm font-bold text-ink">No API keys</p>
+                        <p className="text-xs text-ink-soft mt-1">
+                            {isAdmin
+                                ? 'Create one to give a frontend or service scoped, rate-limited access.'
+                                : 'An Admin has not created any keys for this workspace yet.'}
+                        </p>
+                    </div>
+                )}
                 {keys.map((key) => {
                     const isRevealed = !!revealedKeyIds[key.id];
                     const isCopied = copiedKeyId === key.id;
@@ -736,14 +602,16 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
                                             <code className="text-xs font-mono bg-paper text-ink px-2 py-0.5 rounded border border-rule">
                                                 {displayKey}
                                             </code>
-                                            <button
-                                                type="button"
-                                                onClick={() => toggleRevealKey(key.id)}
-                                                className="p-1 text-ink-faint hover:text-ink rounded hover:bg-wash transition-colors cursor-pointer"
-                                                title={isRevealed ? 'Hide Key' : 'Reveal Full Key'}
-                                            >
-                                                {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                            </button>
+                                            {key.fullKey && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleRevealKey(key.id)}
+                                                    className="p-1 text-ink-faint hover:text-ink rounded hover:bg-wash transition-colors cursor-pointer"
+                                                    title={isRevealed ? 'Hide Key' : 'Reveal Full Key'}
+                                                >
+                                                    {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                                </button>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={() => handleCopyKey(key)}
@@ -758,10 +626,10 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
 
                                 {/* Right side Action controls */}
                                 <div className="flex items-center gap-2 self-end sm:self-center">
-                                    {onSelectKeyForPlayground && (
+                                    {onSelectKeyForPlayground && key.fullKey && (
                                         <button
                                             type="button"
-                                            onClick={() => onSelectKeyForPlayground(key.fullKey || key.keyPrefix)}
+                                            onClick={() => onSelectKeyForPlayground(key.fullKey!)}
                                             className="px-2.5 py-1.5 bg-paper hover:bg-wash text-ink text-xs font-semibold border border-rule flex items-center gap-1.5 cursor-pointer "
                                             title="Use this API Key in API Playground"
                                         >

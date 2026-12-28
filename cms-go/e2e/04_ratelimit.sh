@@ -17,6 +17,20 @@ assert_json "empty key name rejected"         "$body" '.success' "false"
 
 ROLE=Editor assert_status "editor cannot create keys" "/rate-limits/keys" 403 POST '{"name":"X","environment":"test"}' Editor
 
+section "Rate limiting: keys are not readable or guessable"
+# The list used to answer without any login, full keys included.
+assert_status "anonymous cannot list keys"      "/rate-limits/keys" 401
+assert_status "viewer cannot list keys"         "/rate-limits/keys" 403 GET "" Viewer
+assert_status "anonymous cannot simulate"       "/rate-limits/simulate" 401 POST "{\"keyId\":\"$KEY_ID\",\"count\":1}"
+body=$(ROLE=Admin http GET /rate-limits/keys)
+assert_json "admin list has no fullKey"         "$body" '[.data[] | has("fullKey")] | any' "false"
+# The prefix and the id are display identifiers, not credentials.
+KEY_PREFIX=$(echo "$FULL_KEY" | cut -c1-15)
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/content/articles?limit=1" -H "x-api-key: $KEY_PREFIX")
+assert_eq "key prefix does not authenticate"    "$CODE" "401"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/content/articles?limit=1" -H "x-api-key: $KEY_ID")
+assert_eq "key id does not authenticate"        "$CODE" "401"
+
 section "Rate limiting: 429 on burst"
 
 # drive the key to its 3/min limit via the simulator
@@ -64,6 +78,18 @@ assert_eq "scoped key allows articles"        "$CODE" "200"
 # products (not in scope)
 RL=$(curl -s "$BASE/content/products?limit=1" -H "x-api-key: $SCOPED_KEY")
 assert_json "scoped key rejects products"     "$RL" '.success' "false"
+
+# Scope confines the key to collection routes entirely: endpoints without a
+# collection parameter used to skip the scope check, so this key could
+# batch-delete, list media, or read the trash.
+for path in "/media" "/trash" "/collections" "/auth/users" "/settings/ai"; do
+  CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$path" -H "x-api-key: $SCOPED_KEY")
+  assert_eq "scoped key blocked from $path" "$CODE" "403"
+done
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/content/batch/delete" -H "x-api-key: $SCOPED_KEY" -H 'Content-Type: application/json' -d '{"ids":["x"]}')
+assert_eq "scoped key blocked from batch delete" "$CODE" "403"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/keys/whoami" -H "x-api-key: $SCOPED_KEY")
+assert_eq "scoped key can still whoami" "$CODE" "200"
 assert_contains "rejection mentions scope"    "$RL" "does not have permissions"
 
 section "Rate limiting: invalid key"

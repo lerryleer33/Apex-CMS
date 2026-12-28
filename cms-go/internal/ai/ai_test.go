@@ -101,10 +101,10 @@ func TestGenerateOpenRouter_SendsTheExpectedRequest(t *testing.T) {
 	}
 }
 
-func TestGenerateGemini_PutsTheKeyAndModelInTheURL(t *testing.T) {
-	var seenPath, seenQuery, seenPrompt string
+func TestGenerateGemini_PutsTheModelInThePathAndKeyInAHeader(t *testing.T) {
+	var seenPath, seenQuery, seenPrompt, seenKey string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seenPath, seenQuery = r.URL.Path, r.URL.RawQuery
+		seenPath, seenQuery, seenKey = r.URL.Path, r.URL.RawQuery, r.Header.Get("x-goog-api-key")
 		body, _ := io.ReadAll(r.Body)
 		var payload struct {
 			Contents []struct {
@@ -132,8 +132,13 @@ func TestGenerateGemini_PutsTheKeyAndModelInTheURL(t *testing.T) {
 	if seenPath != "/models/gemini-2.0-flash:generateContent" {
 		t.Errorf("path = %q — the configured model is not in the path", seenPath)
 	}
-	if !strings.Contains(seenQuery, "key=AIza-test-key") {
-		t.Errorf("query = %q, want the API key", seenQuery)
+	if seenKey != "AIza-test-key" {
+		t.Errorf("x-goog-api-key = %q, want the API key in the header", seenKey)
+	}
+	// The key must never ride in the URL: transport errors wrap the whole
+	// URL and those errors are logged and shown to editors.
+	if strings.Contains(seenQuery, "AIza-test-key") {
+		t.Errorf("query = %q, the API key leaked into the URL", seenQuery)
 	}
 	if seenPrompt != "give me json" {
 		t.Errorf("prompt = %q", seenPrompt)
@@ -238,8 +243,11 @@ func TestListModels_FallsBackToCuratedWhenTheProviderIsDown(t *testing.T) {
 // ones, which cannot answer a prompt at all.
 func TestListModels_GeminiKeepsOnlyGeneratingModels(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.URL.RawQuery, "key=AIza-test-key") {
-			t.Error("the catalogue was requested without the key")
+		if r.Header.Get("x-goog-api-key") != "AIza-test-key" {
+			t.Error("the catalogue was requested without the key header")
+		}
+		if strings.Contains(r.URL.RawQuery, "AIza-test-key") {
+			t.Error("the API key leaked into the catalogue URL")
 		}
 		_, _ = w.Write([]byte(`{"models":[
 			{"name":"models/gemini-2.0-flash","displayName":"Gemini 2.0 Flash","supportedGenerationMethods":["generateContent","countTokens"]},

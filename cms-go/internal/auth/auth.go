@@ -68,9 +68,11 @@ func CheckPassword(hash, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }
 
-// devFallbackSecret keeps local development and the end-to-end suites
-// frictionless: tokens survive a restart without anyone managing a secret.
-// Every real deployment must override it.
+// devFallbackSecret is the signing secret printed in this repository. It is
+// only ever used when the operator explicitly opts in with
+// ALLOW_DEV_JWT_SECRET=1 (local development); configcheck refuses to boot
+// otherwise, because anyone who has read the source can forge an Admin
+// token for any workspace with it.
 const devFallbackSecret = "dev-only-insecure-secret-change-me"
 
 // ServerSecret resolves the JWT signing secret. A fixed dev secret keeps
@@ -98,6 +100,18 @@ func ServerSecret() []byte {
 func UsingDevelopmentSecret() bool {
 	s := strings.TrimSpace(os.Getenv("JWT_SECRET"))
 	return s == "" || placeholder.Is(s)
+}
+
+// DevSecretAllowed reports the explicit local-development opt-in to the
+// published fallback secret. It is never implied by a missing JWT_SECRET:
+// forgetting the variable on a deployment must stop the boot, not silently
+// sign sessions with a public secret.
+func DevSecretAllowed() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ALLOW_DEV_JWT_SECRET"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // SignToken issues an HS256 session token valid for 24 hours.

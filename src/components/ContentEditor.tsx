@@ -212,14 +212,15 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
       });
 
       const data = await readJsonResponse<any>(res);
-      if (data.success && data.seo) {
+      const seoResult = data.data?.seo;
+      if (data.success && seoResult) {
         setSeo(prev => ({
           ...prev,
-          metaTitle: data.seo.metaTitle || prev.metaTitle,
-          metaDescription: data.seo.metaDescription || prev.metaDescription,
-          focusKeyword: data.seo.focusKeyword || prev.focusKeyword,
-          schemaType: data.seo.schemaType || prev.schemaType,
-          schemaJsonLd: data.seo.schemaJsonLd || prev.schemaJsonLd
+          metaTitle: seoResult.metaTitle || prev.metaTitle,
+          metaDescription: seoResult.metaDescription || prev.metaDescription,
+          focusKeyword: seoResult.focusKeyword || prev.focusKeyword,
+          schemaType: seoResult.schemaType || prev.schemaType,
+          schemaJsonLd: seoResult.schemaJsonLd || prev.schemaJsonLd
         }));
         // A local answer has to say it is local, or it reads as a weak model.
         setAiMessage(

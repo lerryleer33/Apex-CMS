@@ -10,10 +10,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
+	"moderncms/internal/auth"
+	"moderncms/internal/introspect"
 	"moderncms/internal/store"
 )
 
@@ -21,32 +25,51 @@ const (
 	timeout   = 6 * time.Second
 	logLimit  = 100
 	userAgent = "Modern-Headless-CMS-Webhooks/1.0"
-	baseURL   = "http://127.0.0.1:3000"
+
+	// MockReceiverPath is the only relative webhook target: the built-in
+	// test receiver on this same server. Any other relative path would be
+	// a POST to an arbitrary local endpoint, so registration refuses it
+	// and delivery never resolves it.
+	MockReceiverPath = "/api/webhooks/mock-receiver"
 )
 
-// Dispatcher delivers webhooks for a shared store.
+// Dispatcher delivers webhooks for the workspace carried in the context.
 type Dispatcher struct {
-	Store   *store.Store
 	Queries *store.Queries
-	Client  *http.Client
+	// Client reaches public targets only: its dialer refuses private,
+	// loopback, link-local and metadata addresses, and it does not follow
+	// redirects into them either.
+	Client *http.Client
+	// localClient exists solely for MockReceiverPath on this server.
+	localClient *http.Client
 }
 
-// NewDispatcher builds a Dispatcher with a timeout-guarded HTTP client.
-func NewDispatcher(s *store.Store, q *store.Queries) *Dispatcher {
+// NewDispatcher builds a Dispatcher with timeout-guarded HTTP clients.
+func NewDispatcher(q *store.Queries) *Dispatcher {
 	return &Dispatcher{
-		Store:   s,
-		Queries: q,
-		Client:  &http.Client{Timeout: timeout},
+		Queries:     q,
+		Client:      introspect.PublicHTTPClient(timeout),
+		localClient: &http.Client{Timeout: timeout},
 	}
 }
 
 // Deliver posts the payload to one webhook, signs it, records the log,
-// and updates the subscription's last-delivery status.
-func (d *Dispatcher) Deliver(wh *store.WebhookSubscription, event store.WebhookEvent, collection string, data interface{}, logPrefix string) store.WebhookDeliveryLog {
+// and updates the subscription's last-delivery status. The context carries
+// the owning workspace; cancellation is detached because dispatch runs
+// after the triggering request has finished, but the workspace value must
+// survive — without it every delivery was recorded under "default".
+func (d *Dispatcher) Deliver(ctx context.Context, wh *store.WebhookSubscription, event store.WebhookEvent, collection string, data interface{}, logPrefix string) store.WebhookDeliveryLog {
+	ctx = context.WithoutCancel(ctx)
 	deliveryID := fmt.Sprintf("%s%d_%s", logPrefix, time.Now().UnixMilli(), randomSuffix())
 	targetURL := wh.URL
-	if strings.HasPrefix(wh.URL, "/") {
-		targetURL = baseURL + wh.URL
+	client := d.Client
+	if wh.URL == MockReceiverPath {
+		port := strings.TrimSpace(os.Getenv("PORT"))
+		if port == "" {
+			port = "3000"
+		}
+		targetURL = "http://127.0.0.1:" + port + wh.URL
+		client = d.localClient
 	}
 
 	payload := store.WebhookPayload{
@@ -78,7 +101,7 @@ func (d *Dispatcher) Deliver(wh *store.WebhookSubscription, event store.WebhookE
 		Timestamp:   time.Now().UTC(),
 	}
 
-	req, err := http.NewRequest(http.MethodPost, targetURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err == nil {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", userAgent)
@@ -87,13 +110,14 @@ func (d *Dispatcher) Deliver(wh *store.WebhookSubscription, event store.WebhookE
 		if signature != "" {
 			req.Header.Set("X-CMS-Signature-256", signature)
 		}
-		resp, err := d.Client.Do(req)
+		resp, err := client.Do(req)
 		if err == nil {
 			defer resp.Body.Close()
-			buf := new(bytes.Buffer)
-			_, _ = buf.ReadFrom(resp.Body)
+			// Only the first kilobyte is ever stored; do not read a
+			// hostile endpoint's unbounded stream into memory first.
+			buf, _ := io.ReadAll(io.LimitReader(resp.Body, 1000))
 			log.StatusCode = resp.StatusCode
-			log.ResponseBody = truncate(buf.String(), 1000)
+			log.ResponseBody = string(buf)
 			log.Status = statusOf(resp.StatusCode)
 			wh.LastDeliveryStatus = log.Status
 			wh.LastDeliveryStatusCode = resp.StatusCode
@@ -112,20 +136,23 @@ func (d *Dispatcher) Deliver(wh *store.WebhookSubscription, event store.WebhookE
 	// Persist the subscription's last-delivery status for every dispatch
 	// (previously only test pings updated it).
 	if log.Status != "" {
-		ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx2, cancel2 := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel2()
 		_ = d.Queries.UpdateWebhookDeliveryStatus(ctx2, wh.ID, log.Status, log.StatusCode, wh.LastDeliveryAt)
 	}
 
-	d.record(log)
+	d.record(ctx, log)
 	return log
 }
 
 // Dispatch asynchronously delivers to every enabled webhook matching
-// the event and collection. Fire-and-forget, never blocks the caller.
-func (d *Dispatcher) Dispatch(event store.WebhookEvent, collectionSlug string, item interface{}) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	_ = cancel
+// the event and collection in the context's workspace. Fire-and-forget,
+// never blocks the caller. The workspace is the whole point: dispatch used
+// to start from context.Background(), so every tenant's events went to the
+// "default" workspace's webhooks and tenant webhooks never fired.
+func (d *Dispatcher) Dispatch(ctx context.Context, event store.WebhookEvent, collectionSlug string, item interface{}) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 
 	webhooks, err := d.Queries.ListWebhooks(ctx)
 	if err != nil {
@@ -136,7 +163,7 @@ func (d *Dispatcher) Dispatch(event store.WebhookEvent, collectionSlug string, i
 		if !wh.Enabled || !matches(wh, event, collectionSlug) {
 			continue
 		}
-		go d.Deliver(wh, event, collectionSlug, item, "del_")
+		go d.Deliver(ctx, wh, event, collectionSlug, item, "del_")
 	}
 }
 
@@ -158,15 +185,17 @@ func matches(wh *store.WebhookSubscription, event store.WebhookEvent, collection
 	return eventOK && colOK
 }
 
-func (d *Dispatcher) record(log store.WebhookDeliveryLog) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (d *Dispatcher) record(ctx context.Context, log store.WebhookDeliveryLog) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_ = d.Queries.InsertDelivery(ctx, log)
-	// Enforce a rolling window of recent deliveries.
+	// Enforce a rolling window of recent deliveries, per workspace: one
+	// tenant's traffic must not prune another tenant's log.
 	_, _ = d.Queries.Pool.Exec(ctx, `
-		DELETE FROM webhook_deliveries WHERE id IN (
-			SELECT id FROM webhook_deliveries ORDER BY timestamp DESC OFFSET $1
-		)`, logLimit)
+		DELETE FROM webhook_deliveries WHERE workspace_id = $1 AND id IN (
+			SELECT id FROM webhook_deliveries WHERE workspace_id = $1
+			ORDER BY timestamp DESC OFFSET $2
+		)`, auth.WorkspaceFromContext(ctx), logLimit)
 }
 
 func statusOf(code int) string {
@@ -174,13 +203,6 @@ func statusOf(code int) string {
 		return "success"
 	}
 	return "failed"
-}
-
-func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
 }
 
 func randomSuffix() string {

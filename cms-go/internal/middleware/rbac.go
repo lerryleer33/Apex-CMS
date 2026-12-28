@@ -205,6 +205,35 @@ func RequireRole(allowed ...Role) gin.HandlerFunc {
 	}
 }
 
+// CanReadUnpublished reports whether the caller may see draft and archived
+// content: an authenticated Editor or Admin (session or API key). Anonymous
+// callers and Viewer keys are public readers — published content only, no
+// matter what status filter they ask for.
+func CanReadUnpublished(c *gin.Context) bool {
+	if !authenticated(c) {
+		return false
+	}
+	role := GetRequestRole(c)
+	return role == RoleAdmin || role == RoleEditor
+}
+
+// RequireAuthenticated rejects anonymous callers while accepting any real
+// identity (session or API key, any role). For inventory-style reads — the
+// media library — that are not public content.
+func RequireAuthenticated() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !authenticated(c) {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"success": false,
+				"error":   "Authentication required. Sign in with POST /api/auth/login or present an API key.",
+				"code":    "unauthenticated",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
 // authenticated reports whether AuthRequired attached a verified identity.
 // A token that failed to verify never reaches this point: AuthRequired already
 // rejected the request with 401.
