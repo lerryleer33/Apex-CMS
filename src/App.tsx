@@ -6,7 +6,7 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { ApiResponse, CollectionSchema, ContentItem, ContentStatus, FieldValue, WebhookSubscription } from './types';
-import { Navbar, ActiveTab } from './components/Navbar';
+import { Sidebar, ActiveTab } from './components/Navbar';
 import { ContentStudio } from './components/ContentStudio';
 // Every studio screen except the content list loads on first visit: the
 // bundle used to ship all eleven tabs (editor, media, SEO, simulator…)
@@ -20,7 +20,6 @@ const WebhooksManager = lazy(() => import('./components/WebhooksManager').then(m
 const UsersManager = lazy(() => import('./components/UsersManager').then(m => ({ default: m.UsersManager })));
 const MediaLibrary = lazy(() => import('./components/MediaLibrary').then(m => ({ default: m.MediaLibrary })));
 const TemplateLibrary = lazy(() => import('./components/TemplateLibrary').then(m => ({ default: m.TemplateLibrary })));
-import { RoleBanner } from './components/RoleBanner';
 import { RoleModal } from './components/RoleModal';
 import { LandingPage } from './components/LandingPage';
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './components/AuthPages';
@@ -424,15 +423,14 @@ export default function App() {
     : undefined;
 
   return (<div className="min-h-screen bg-paper text-ink font-sans antialiased selection:bg-accent selection:text-paper page-enter">
-    {/* Top Navbar */}
-    <Navbar
+    {/* Sidebar navigation; content takes the full remaining width */}
+    <Sidebar
       activeTab={activeTab}
       setActiveTab={(tab) => {
         setActiveTab(tab);
         setEditingItem(null);
       }}
       onNewContent={handleNewItem}
-      onNewCollection={() => setActiveTab('schema')}
       searchQuery={searchQuery}
       setSearchQuery={setSearchQuery}
       collectionsCount={collections.length}
@@ -442,13 +440,11 @@ export default function App() {
       trashCount={trashItems.length}
     />
 
-    {/* Role Notice Banner (for non-admin roles) */}
-    <RoleBanner />
-
+    <div className="lg:pl-60">
     {/* An unreachable API must not look like content that simply is not there */}
     {(actionError || loadError) && (
       <div className="border-b border-ink bg-paper px-4 sm:px-6 lg:px-8 py-2.5">
-        <div className="max-w-7xl mx-auto flex items-start gap-2">
+        <div className="flex items-start gap-2">
           <AlertTriangle className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
           <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-soft">{actionError || loadError}</p>
           {actionError && (
@@ -465,7 +461,7 @@ export default function App() {
 
     {/* Primary Views */}
     <main>
-      <Suspense fallback={<div className="max-w-7xl mx-auto px-4 py-16 text-center text-sm text-ink-soft">Loading…</div>}>
+      <Suspense fallback={<div className="px-4 py-16 text-center text-sm text-ink-soft">Loading…</div>}>
       {editingItem && editingCollection ? (
         <ContentEditor
           item={editingItem}
@@ -570,6 +566,7 @@ export default function App() {
       )}
       </Suspense>
     </main>
+    </div>
   </div>
   );
 }

@@ -118,7 +118,7 @@ export const RoleModal: React.FC = () => {
                     </thead>
                     <tbody>
                         {permissionsList.map((row) => (
-                            <tr key={row.feature} className="border-b border-rule hover:bg-paper transition-colors">
+                            <tr key={row.feature} className="border-b border-rule hover:bg-wash transition-colors">
                                 <td className="px-5 py-3">
                                     <div className="flex items-start gap-2.5">
                                         <span className="text-accent mt-0.5">{row.icon}</span>

@@ -37,7 +37,7 @@ export const GoogleSerpPreview: React.FC<GoogleSerpPreviewProps> = ({
                     <button
                         type="button"
                         onClick={() => setViewMode('desktop')}
-                        className={`flex items-center gap-1 px-2.5 py-1 transition-colors ${viewMode === 'desktop' ? 'bg-paper text-ink font-medium' : 'hover:bg-paper'
+                        className={`flex items-center gap-1 px-2.5 py-1 transition-colors ${viewMode === 'desktop' ? 'bg-paper text-ink font-medium' : 'hover:bg-wash'
                             }`}
                     >
                         <Monitor className="w-3.5 h-3.5" />
@@ -46,7 +46,7 @@ export const GoogleSerpPreview: React.FC<GoogleSerpPreviewProps> = ({
                     <button
                         type="button"
                         onClick={() => setViewMode('mobile')}
-                        className={`flex items-center gap-1 px-2.5 py-1 transition-colors ${viewMode === 'mobile' ? 'bg-paper text-ink font-medium' : 'hover:bg-paper'
+                        className={`flex items-center gap-1 px-2.5 py-1 transition-colors ${viewMode === 'mobile' ? 'bg-paper text-ink font-medium' : 'hover:bg-wash'
                             }`}
                     >
                         <Smartphone className="w-3.5 h-3.5" />
@@ -55,7 +55,7 @@ export const GoogleSerpPreview: React.FC<GoogleSerpPreviewProps> = ({
                     <button
                         type="button"
                         onClick={() => setViewMode('social')}
-                        className={`flex items-center gap-1 px-2.5 py-1 transition-colors ${viewMode === 'social' ? 'bg-paper text-ink font-medium' : 'hover:bg-paper'
+                        className={`flex items-center gap-1 px-2.5 py-1 transition-colors ${viewMode === 'social' ? 'bg-paper text-ink font-medium' : 'hover:bg-wash'
                             }`}
                     >
                         <Share2 className="w-3.5 h-3.5" />
@@ -66,7 +66,7 @@ export const GoogleSerpPreview: React.FC<GoogleSerpPreviewProps> = ({
 
             <div className="p-4 sm:p-5">
                 {viewMode === 'desktop' && (
-                    <div className="font-sans max-w-2xl bg-paper">
+                    <div className="serp-light font-sans max-w-2xl p-4 border border-rule">
                         {/* Desktop URL breadcrumb */}
                         <div className="flex items-center gap-1.5 text-xs text-ink mb-1">
                             <div className="w-4 h-4 bg-wash flex items-center justify-center border border-rule">
@@ -99,7 +99,7 @@ export const GoogleSerpPreview: React.FC<GoogleSerpPreviewProps> = ({
                 )}
 
                 {viewMode === 'mobile' && (
-                    <div className="max-w-md mx-auto p-4 border border-rule bg-paper font-sans">
+                    <div className="serp-light max-w-md mx-auto p-4 border border-rule font-sans">
                         <div className="flex items-center gap-2 mb-2">
                             <div className="w-6 h-6 bg-wash flex items-center justify-center text-ink font-bold text-xs">
                                 M

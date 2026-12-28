@@ -337,7 +337,7 @@ export const WebhooksManager: React.FC<WebhooksManagerProps> = ({ collections })
     const successRate = deliveries.length > 0 ? Math.round((successfulDeliveries / deliveries.length) * 100) : 100;
 
     return (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        <div className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-8">
             {/* Top Banner & Stat Cards */}
             <div className="space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -768,7 +768,7 @@ export const WebhooksManager: React.FC<WebhooksManagerProps> = ({ collections })
                                     </thead>
                                     <tbody className="divide-y divide-rule text-ink">
                                         {deliveries.map((del) => (
-                                            <tr key={del.id} className="hover:bg-paper/80 transition-colors">
+                                            <tr key={del.id} className="hover:bg-wash/80 transition-colors">
                                                 <td className="py-3 px-4">
                                                     <span
                                                         className={`inline-flex items-center gap-1 font-mono font-bold px-2 py-0.5 text-[11px] ${del.status === 'success'
@@ -1139,7 +1139,7 @@ export async function POST(req: Request) {
                                 <button
                                     type="button"
                                     onClick={() => setIsModalOpen(false)}
-                                    className="px-4 py-2 border border-rule text-ink-soft hover:bg-paper font-semibold cursor-pointer"
+                                    className="px-4 py-2 border border-rule text-ink-soft hover:bg-wash font-semibold cursor-pointer"
                                 >
                                     Cancel
                                 </button>

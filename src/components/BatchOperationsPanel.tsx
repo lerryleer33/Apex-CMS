@@ -475,7 +475,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                                         <div
                                             key={item.id}
                                             onClick={() => handleToggleSelect(item.id)}
-                                            className={`px-4 py-3 flex items-center justify-between gap-3 transition-colors cursor-pointer select-none border-l-2 ${isSelected ? 'bg-paper border-l-[#d92c1f]' : 'border-l-transparent hover:bg-paper'
+                                            className={`px-4 py-3 flex items-center justify-between gap-3 transition-colors cursor-pointer select-none border-l-2 ${isSelected ? 'bg-paper border-l-accent' : 'border-l-transparent hover:bg-wash'
                                                 }`}
                                         >
                                             <div className="flex items-center gap-3 min-w-0 flex-1">

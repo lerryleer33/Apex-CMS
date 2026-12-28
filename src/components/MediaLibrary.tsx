@@ -564,7 +564,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
     };
 
     return (
-        <div className={`p-4 sm:p-6 max-w-7xl mx-auto space-y-6 ${isModalPicker ? 'bg-paper ' : ''}`}>
+        <div className={`p-4 sm:p-6 lg:p-8 w-full space-y-6 ${isModalPicker ? 'bg-paper ' : ''}`}>
             {/* Toast notification */}
             {successToast && (
                 <div className="fixed bottom-6 right-6 z-50 bg-ink text-paper text-xs px-4 py-3 flex items-center gap-2 border border-rule animate-in slide-in-">
@@ -918,7 +918,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                         <button
                                             type="button"
                                             onClick={() => setActiveAsset(asset)}
-                                            className="p-2 bg-paper/95 text-ink hover:bg-paper text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                                            className="p-2 bg-paper/95 text-ink hover:bg-wash text-xs font-semibold flex items-center gap-1 cursor-pointer"
                                             title="Inspect resolution, edit alt-text, convert WebP"
                                         >
                                             <Eye className="w-3.5 h-3.5 text-accent" />
@@ -1020,7 +1020,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                 {filteredAssets.map((asset) => {
                                     const hasAlt = asset.altText && asset.altText.trim().length > 0;
                                     return (
-                                        <tr key={asset.id} className="hover:bg-paper/70 transition-colors">
+                                        <tr key={asset.id} className="hover:bg-wash/70 transition-colors">
                                             <td className="py-2.5 px-4">
                                                 <div className="flex items-center gap-3">
                                                     <div className="w-12 h-9 bg-wash overflow-hidden shrink-0 border border-rule flex items-center justify-center">
@@ -1082,7 +1082,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={() => setActiveAsset(asset)}
-                                                        className="p-1.5 text-ink-soft hover:text-accent hover:bg-paper rounded transition-colors cursor-pointer"
+                                                        className="p-1.5 text-ink-soft hover:text-accent hover:bg-wash rounded transition-colors cursor-pointer"
                                                         title="Inspect & Edit"
                                                     >
                                                         <Edit3 className="w-3.5 h-3.5" />
@@ -1608,7 +1608,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                     onClick={() => fileInputRef.current?.click()}
                                     className={`border-2 border-dashed p-8 text-center transition-all cursor-pointer ${uploadDragging
                                             ? 'border-ink bg-paper scale-[0.99]'
-                                            : 'border-rule hover:border-rule bg-paper/50 hover:bg-paper'
+                                            : 'border-rule hover:border-rule bg-paper/50 hover:bg-wash'
                                         }`}
                                 >
                                     <input
@@ -1646,7 +1646,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                             </p>
                                             <button
                                                 type="button"
-                                                className="mt-4 px-3.5 py-1.5 bg-paper border border-rule text-ink text-xs font-semibold hover:bg-paper transition-colors pointer-events-none"
+                                                className="mt-4 px-3.5 py-1.5 bg-paper border border-rule text-ink text-xs font-semibold hover:bg-wash transition-colors pointer-events-none"
                                             >
                                                 Browse Local Computer
                                             </button>
@@ -1714,7 +1714,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                                 type="button"
                                                 onClick={() => handleImportPreset(preset)}
                                                 disabled={isUploading}
-                                                className="px-3 py-1.5 bg-paper hover:bg-paper text-accent border border-rule text-xs font-semibold transition-colors cursor-pointer "
+                                                className="px-3 py-1.5 bg-paper hover:bg-wash text-accent border border-rule text-xs font-semibold transition-colors cursor-pointer "
                                             >
                                                 + Add to DAM
                                             </button>

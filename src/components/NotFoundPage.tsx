@@ -50,7 +50,7 @@ export const NotFoundPage: React.FC = () => {
                 key={l.screen}
                 type="button"
                 onClick={() => setAuthScreen(l.screen)}
-                className="w-full grid grid-cols-[2.5rem_1fr_auto] items-baseline gap-4 py-4 border-b border-rule text-left cursor-pointer hover:bg-paper transition-colors group"
+                className="w-full grid grid-cols-[2.5rem_1fr_auto] items-baseline gap-4 py-4 border-b border-rule text-left cursor-pointer hover:bg-wash transition-colors group"
               >
                 <span className="font-mono text-[10px] text-accent">{String(i + 1).padStart(2, '0')}</span>
                 <span className="font-serif text-lg tracking-tight">{l.label}</span>

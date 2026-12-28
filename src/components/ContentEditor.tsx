@@ -698,7 +698,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
       )}
 
       {/* Navigation Sub-tabs */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-4">
+      <div className="w-full px-4 sm:px-6 lg:px-8 pt-4">
         <div className="flex border-b border-rule gap-6 text-sm">
           <button
             type="button"
@@ -753,7 +753,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
       </div>
 
       {/* Main Body */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-6">
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
         {/* TAB 1: CONTENT FIELDS */}
         {activeTab === 'content' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -852,7 +852,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                     type="button"
                     onClick={() => handleGenerateAiContent('draft')}
                     disabled={aiDraftLoading}
-                    className="flex items-center justify-center gap-2 bg-paper hover:bg-paper text-ink border border-rule px-3 py-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                    className="flex items-center justify-center gap-2 bg-paper hover:bg-wash text-ink border border-rule px-3 py-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
                   >
                     <FileText className={`w-3.5 h-3.5 ${aiGeneratingTarget === 'draft' ? 'animate-spin' : ''}`} />
                     <span>{aiGeneratingTarget === 'draft' ? 'Writing Draft...' : 'Draft Article'}</span>
@@ -862,7 +862,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                     type="button"
                     onClick={() => handleGenerateAiContent('summary')}
                     disabled={aiDraftLoading}
-                    className="flex items-center justify-center gap-2 bg-paper hover:bg-paper text-ink border border-rule px-3 py-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                    className="flex items-center justify-center gap-2 bg-paper hover:bg-wash text-ink border border-rule px-3 py-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
                   >
                     <Sparkles className={`w-3.5 h-3.5 ${aiGeneratingTarget === 'summary' ? 'animate-spin' : ''}`} />
                     <span>{aiGeneratingTarget === 'summary' ? 'Summarizing...' : 'Generate Summary'}</span>
@@ -872,7 +872,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                     type="button"
                     onClick={() => handleGenerateAiContent('seo')}
                     disabled={aiDraftLoading}
-                    className="flex items-center justify-center gap-2 bg-paper hover:bg-paper text-ink border border-rule px-3 py-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                    className="flex items-center justify-center gap-2 bg-paper hover:bg-wash text-ink border border-rule px-3 py-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
                   >
                     <Globe className={`w-3.5 h-3.5 ${aiGeneratingTarget === 'seo' ? 'animate-spin' : ''}`} />
                     <span>{aiGeneratingTarget === 'seo' ? 'Optimizing...' : 'Generate SEO'}</span>

@@ -254,7 +254,7 @@ export const TemplateLibrary: React.FC<TemplateLibraryProps> = ({
 	};
 
 	return (
-		<div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-in fade-in duration-200">
+		<div className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-8 animate-in fade-in duration-200">
 			{/* Header & Hero Showcase */}
 			<div className="bg-ink p-6 sm:p-10 text-paper relative overflow-hidden">
 				<div className="relative z-10 max-w-3xl space-y-3">
@@ -426,7 +426,7 @@ export const TemplateLibrary: React.FC<TemplateLibraryProps> = ({
 									{/* Top metadata row */}
 									<div className="flex items-start justify-between gap-3">
 										<div className="flex items-center gap-3">
-											<div className="w-11 h-11 bg-wash group-hover:bg-paper flex items-center justify-center transition-colors shrink-0">
+											<div className="w-11 h-11 bg-wash group-hover:bg-wash flex items-center justify-center transition-colors shrink-0">
 												{getTemplateIcon(template.icon)}
 											</div>
 											<div>
@@ -535,7 +535,7 @@ export const TemplateLibrary: React.FC<TemplateLibraryProps> = ({
 											</>
 										) : (
 											<>
-												<Zap className="w-3.5 h-3.5 text-accent fill-[#161616]" />
+												<Zap className="w-3.5 h-3.5 text-accent fill-current" />
 												<span>Generate Skema Instan</span>
 											</>
 										)}
@@ -610,7 +610,7 @@ export const TemplateLibrary: React.FC<TemplateLibraryProps> = ({
 
 								<div className="divide-y divide-rule border border-rule overflow-hidden ">
 									{previewTemplate.fields.map((f, i) => (
-										<div key={f.id} className="p-3.5 bg-paper flex items-center justify-between text-xs hover:bg-paper">
+										<div key={f.id} className="p-3.5 bg-paper flex items-center justify-between text-xs hover:bg-wash">
 											<div className="space-y-0.5">
 												<div className="font-semibold text-ink flex items-center gap-2">
 													<span className="w-4 h-4 bg-wash text-ink-soft text-[10px] flex items-center justify-center font-mono font-bold">
@@ -677,7 +677,7 @@ export const TemplateLibrary: React.FC<TemplateLibraryProps> = ({
 									}}
 									className="px-4 py-2 bg-ink hover:bg-accent text-paper text-xs font-bold cursor-pointer flex items-center gap-1.5"
 								>
-									<Zap className="w-3.5 h-3.5 text-accent fill-[#161616]" />
+									<Zap className="w-3.5 h-3.5 text-accent fill-current" />
 									<span>Generate Skema Ini Sekarang</span>
 								</button>
 							</div>

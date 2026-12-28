@@ -94,7 +94,7 @@ const StudioMockup: React.FC = () => (
             ['authors', '4'],
             ['tags', '—']
           ].map(([name, count]) => (
-            <div key={name} className="px-4 py-1.5 font-mono text-[11px] text-ink-soft flex justify-between hover:bg-paper">
+            <div key={name} className="px-4 py-1.5 font-mono text-[11px] text-ink-soft flex justify-between hover:bg-wash">
               <span>{name}</span><span>{count}</span>
             </div>
           ))}
@@ -125,7 +125,7 @@ const StudioMockup: React.FC = () => (
         ].map((row, i) => (
           <div
             key={row.t}
-            className={`flex items-center justify-between gap-3 px-4 py-3 hover:bg-paper ${i < 4 ? 'border-b border-rule' : ''
+            className={`flex items-center justify-between gap-3 px-4 py-3 hover:bg-wash ${i < 4 ? 'border-b border-rule' : ''
               }`}
           >
             <div className="min-w-0">
@@ -308,7 +308,7 @@ export const LandingPage: React.FC = () => {
       <div className="mt-12 grid grid-cols-1 md:grid-cols-3 border-t border-l border-ink">
         {SHOWCASE_POINTS.map((p, i) => (
           <Reveal key={p.index} delay={i * 100} direction="none">
-            <div className="h-full border-r border-b border-ink p-6 group hover:bg-paper transition-colors">
+            <div className="h-full border-r border-b border-ink p-6 group hover:bg-wash transition-colors">
               <div className="flex items-center justify-between mb-4">
                 <span className="font-mono text-[10px] text-accent">{p.index}</span>
                 <ArrowUpRight className="w-3.5 h-3.5 text-ink-faint group-hover:text-accent transition-colors" />
@@ -349,7 +349,7 @@ export const LandingPage: React.FC = () => {
       <div className="border-t border-ink">
         {FEATURES.map((f, i) => (
           <Reveal key={f.index} delay={Math.min(i * 60, 240)} direction="none">
-            <div className="group grid grid-cols-[3rem_1fr] sm:grid-cols-[5rem_16rem_1fr_auto] gap-4 sm:gap-8 items-baseline py-6 border-b border-rule hover:bg-paper transition-colors px-2 -mx-2">
+            <div className="group grid grid-cols-[3rem_1fr] sm:grid-cols-[5rem_16rem_1fr_auto] gap-4 sm:gap-8 items-baseline py-6 border-b border-rule hover:bg-wash transition-colors px-2 -mx-2">
               <span className="font-mono text-[11px] text-accent">{f.index}</span>
               <h3 className="font-serif text-xl sm:text-2xl tracking-tight">{f.title}</h3>
               <p className="text-[13px] text-ink-soft leading-relaxed col-span-2 sm:col-span-1 sm:pl-8">{f.desc}</p>

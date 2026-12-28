@@ -59,7 +59,6 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
 }) => {
     const { role, permissions, setShowRoleModal } = useAuth();
     const [statusFilter, setStatusFilter] = useState<string>('all');
-    const [localSearch, setLocalSearch] = useState<string>('');
 
     // Batch selection states
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
@@ -69,7 +68,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
 
     const currentCollection = collections.find(c => c.slug === selectedCollectionSlug) || collections[0];
 
-    const searchKeyword = (globalSearch || localSearch).toLowerCase().trim();
+    const searchKeyword = globalSearch.toLowerCase().trim();
 
     // Filter items for active collection
     const filteredItems = items.filter(item => {
@@ -167,7 +166,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
     };
 
     return (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 relative">
+        <div className="w-full px-4 sm:px-6 lg:px-8 py-6 relative">
             {/* Batch Operations Studio Modal */}
             <BatchOperationsPanel
                 isOpen={isBatchModalOpen}
@@ -271,7 +270,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
 
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
                 {/* Left Sidebar: Collections list (Directus style) */}
-                <div className="lg:col-span-1 space-y-4">
+                <div className="lg:col-span-1 space-y-4 min-w-0">
                     <div className="card-editorial p-4">
                         <div className="flex items-center justify-between mb-3 px-1 pb-2 border-b border-rule">
                             <span className="label-editorial">Collections</span>
@@ -341,7 +340,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                 </div>
 
                 {/* Right Main Table: Content Items List */}
-                <div className="lg:col-span-3 space-y-4">
+                <div className="lg:col-span-3 space-y-4 min-w-0">
                     {/* Header Bar */}
                     <div className="card-editorial p-4 flex flex-wrap items-center justify-between gap-4">
                         <div>
@@ -488,8 +487,8 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                             key={item.id}
                                             onClick={() => onEditItem(item)}
                                             className={`p-4 sm:p-5 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 group ${isSelected
-                                                    ? 'bg-paper border-l-4 border-l-[#d92c1f]'
-                                                    : 'hover:bg-paper border-l-4 border-l-transparent'
+                                                    ? 'bg-paper border-l-4 border-l-accent'
+                                                    : 'hover:bg-wash border-l-4 border-l-transparent'
                                                 }`}
                                         >
                                             <div className="flex items-start gap-3 min-w-0 max-w-xl">

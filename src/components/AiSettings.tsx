@@ -273,7 +273,7 @@ export const AiSettings: React.FC = () => {
 
   if (!isAdmin) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
         <div className="card-editorial p-6">
           <div className="flex items-start gap-3">
             <ShieldAlert className="w-4 h-4 text-accent shrink-0 mt-0.5" />

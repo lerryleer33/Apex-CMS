@@ -35,8 +35,8 @@
 :root {
   --paper: #fafaf7;   /* page background  */
   --ink: #161616;     /* primary text / solid fills */
-  --ink-soft: #52525a;/* secondary text */
-  --ink-faint: #a3a39b;/* tertiary text */
+  --ink-soft: #45454d;/* secondary text */
+  --ink-faint: #66665f;/* tertiary text — AA on paper and wash */
   --rule: #d9d9d2;    /* hairlines */
   --rule-strong: #161616; /* emphasized borders */
   --wash: #f0f0ea;    /* subtle fills / hovers */
@@ -49,8 +49,8 @@
 .dark {
   --paper: #161616;
   --ink: #fafaf7;
-  --ink-soft: #a3a39b;
-  --ink-faint: #6b6b66;
+  --ink-soft: #c9c9c2;
+  --ink-faint: #9a9a92;
   --rule: #2e2e2a;
   --rule-strong: #fafaf7;
   --wash: #1f1f1c;
@@ -62,11 +62,32 @@
 
 html {
   background: var(--paper);
+  overflow-x: clip;
 }
 
 body {
   background: var(--paper);
   color: var(--ink);
+  overflow-x: clip;
+}
+
+/* Form controls follow the theme: without color-scheme, native selects,
+   date pickers and scrollbars render light inside the dark studio. */
+:root { color-scheme: light; }
+.dark { color-scheme: dark; }
+
+select, input, textarea {
+  color: var(--ink);
+}
+select option {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* Keyboard focus is always visible, in both themes. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .shadow-editorial { box-shadow: 6px 6px 0 0 var(--ink); }

@@ -35,7 +35,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
 
   if (trashItems.length === 0) {
     return (
-      <div className="page-enter max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <div className="page-enter w-full px-4 sm:px-6 lg:px-8 py-6">
         <div className="border border-ink bg-paper">
           <div className="p-10 text-center">
             <Trash2 className="w-10 h-10 mx-auto mb-4 text-ink-soft" strokeWidth={1.5} />
@@ -53,7 +53,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
   }
 
   return (
-    <div className="page-enter max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="page-enter w-full px-4 sm:px-6 lg:px-8 py-6">
       {/* Header */}
       <div className="flex items-end justify-between gap-4 mb-6">
         <div>

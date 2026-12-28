@@ -210,7 +210,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
     };
 
     return (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
                 <div>
@@ -281,7 +281,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                             onClick={() => {
                                 onOpenTemplateLibrary();
                             }}
-                            className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-ink hover:text-ink bg-paper hover:bg-paper py-2 px-3 border border-rule transition-colors cursor-pointer"
+                            className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-ink hover:text-ink bg-paper hover:bg-wash py-2 px-3 border border-rule transition-colors cursor-pointer"
                         >
                             <span>Buka Template Library</span>
                             <ArrowRight className="w-3.5 h-3.5" />
@@ -654,14 +654,14 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                                     ? 'opacity-40 bg-paper border-2 border-dashed border-rule scale-[0.99]'
                                                     : isDragOver
                                                         ? 'bg-paper border-t-2 border-ink ring-2 ring-accent-soft '
-                                                        : 'hover:bg-paper/70 bg-paper'
+                                                        : 'hover:bg-wash/70 bg-paper'
                                                 }`}
                                         >
                                             {/* Col 1: Drag handle & Position badge */}
                                             <div className="col-span-1 flex items-center justify-center gap-1.5">
                                                 <div
                                                     className={`p-1 rounded transition-colors ${permissions.canManageCollections
-                                                            ? 'cursor-grab active:cursor-grabbing text-ink-faint group-hover:text-accent hover:bg-paper'
+                                                            ? 'cursor-grab active:cursor-grabbing text-ink-faint group-hover:text-accent hover:bg-wash'
                                                             : 'text-ink-faint cursor-not-allowed'
                                                         }`}
                                                     title={permissions.canManageCollections ? 'Tahan dan geser (drag) untuk memindahkan urutan kolom' : 'Perlu akses Admin'}
@@ -717,7 +717,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                                             onClick={() => handleReorderField(index, index - 1)}
                                                             className={`p-1 rounded transition-colors ${isFirst || reorderSaving
                                                                     ? 'text-paper cursor-not-allowed'
-                                                                    : 'text-ink-faint hover:text-accent hover:bg-paper cursor-pointer'
+                                                                    : 'text-ink-faint hover:text-accent hover:bg-wash cursor-pointer'
                                                                 }`}
                                                             title="Pindahkan ke atas (Move Up)"
                                                         >
@@ -729,7 +729,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                                             onClick={() => handleReorderField(index, index + 1)}
                                                             className={`p-1 rounded transition-colors ${isLast || reorderSaving
                                                                     ? 'text-paper cursor-not-allowed'
-                                                                    : 'text-ink-faint hover:text-accent hover:bg-paper cursor-pointer'
+                                                                    : 'text-ink-faint hover:text-accent hover:bg-wash cursor-pointer'
                                                                 }`}
                                                             title="Pindahkan ke bawah (Move Down)"
                                                         >

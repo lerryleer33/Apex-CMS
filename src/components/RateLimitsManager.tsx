@@ -497,7 +497,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
                     <button
                         type="button"
                         onClick={fetchKeys}
-                        className="p-2 bg-paper border border-rule text-ink-soft hover:text-ink hover:bg-paper cursor-pointer transition-colors"
+                        className="p-2 bg-paper border border-rule text-ink-soft hover:text-ink hover:bg-wash cursor-pointer transition-colors"
                         title="Refresh Real-Time Usage"
                     >
                         <RotateCcw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -643,7 +643,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
                                             <button
                                                 type="button"
                                                 onClick={() => handleResetQuota(key)}
-                                                className="p-1.5 text-ink-soft hover:text-accent hover:bg-paper transition-colors cursor-pointer"
+                                                className="p-1.5 text-ink-soft hover:text-accent hover:bg-wash transition-colors cursor-pointer"
                                                 title="Reset Active Quota Window Counters"
                                             >
                                                 <RotateCcw className="w-4 h-4" />
@@ -652,7 +652,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
                                             <button
                                                 type="button"
                                                 onClick={() => handleOpenEdit(key)}
-                                                className="flex items-center gap-1.5 px-3 py-1.5 bg-paper border border-rule hover:border-ink hover:bg-paper text-ink text-xs font-bold transition-colors cursor-pointer"
+                                                className="flex items-center gap-1.5 px-3 py-1.5 bg-paper border border-rule hover:border-ink hover:bg-wash text-ink text-xs font-bold transition-colors cursor-pointer"
                                             >
                                                 <Sliders className="w-3.5 h-3.5 text-accent" />
                                                 <span>Configure Thresholds</span>
@@ -765,7 +765,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-rule">
                     <div>
                         <div className="flex items-center gap-2">
-                            <Zap className="w-5 h-5 text-accent fill-[#161616]" />
+                            <Zap className="w-5 h-5 text-accent fill-current" />
                             <h3 className="text-base font-bold text-ink">Interactive Rate Limit & 429 Testing Console</h3>
                         </div>
                         <p className="text-xs text-ink-soft mt-1">
@@ -805,7 +805,7 @@ export const RateLimitsManager: React.FC<RateLimitsManagerProps> = ({
                         type="button"
                         disabled={simLoading}
                         onClick={() => handleRunSimulation(5)}
-                        className="flex items-center gap-2 px-4 py-2.5 bg-paper border border-rule hover:bg-paper text-ink text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                        className="flex items-center gap-2 px-4 py-2.5 bg-paper border border-rule hover:bg-wash text-ink text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors"
                     >
                         <Zap className="w-3.5 h-3.5 text-accent" />
                         <span>Simulate Small Burst (5 Requests)</span>

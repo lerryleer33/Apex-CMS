@@ -259,7 +259,7 @@ export const UsersManager: React.FC = () => {
 
   if (!permissions.canManageCollections) {
     return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
         <div className="border border-rule bg-wash p-5 flex items-start gap-3">
           <ShieldAlert className="w-5 h-5 text-accent shrink-0 mt-0.5" />
           <div className="space-y-1">
@@ -281,7 +281,7 @@ export const UsersManager: React.FC = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-in fade-in duration-200">
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6 animate-in fade-in duration-200">
       {/* Header */}
       <div className="bg-ink p-6 sm:p-10 text-paper">
         <div className="max-w-3xl space-y-3">

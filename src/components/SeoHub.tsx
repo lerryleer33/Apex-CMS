@@ -58,7 +58,7 @@ export const SeoHub: React.FC<SeoHubProps> = ({ items, onSelectItem }) => {
     };
 
     return (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        <div className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-8">
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -173,7 +173,7 @@ export const SeoHub: React.FC<SeoHubProps> = ({ items, onSelectItem }) => {
                                 <div
                                     key={item.id}
                                     onClick={() => onSelectItem(item)}
-                                    className="p-4 hover:bg-paper transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                                    className="p-4 hover:bg-wash transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                                 >
                                     <div className="space-y-1">
                                         <div className="flex items-center gap-2">
@@ -315,7 +315,7 @@ Sitemap: ${sitemapUrl}`}</pre>
                         />
                     </div>
 
-                    <div className="space-y-5 pt-2 max-w-2xl">
+                    <div className="serp-light space-y-5 max-w-2xl p-4 border border-rule">
                         {publishedItems
                             .filter(({ item }) => {
                                 if (!searchSimQuery) return true;

@@ -311,7 +311,7 @@ export const LoginPage: React.FC = () => {
                 key={d.email}
                 type="button"
                 onClick={() => fillDemo(d.email)}
-                className="w-full flex items-center justify-between py-2.5 border-b border-rule text-left cursor-pointer hover:bg-paper transition-colors group"
+                className="w-full flex items-center justify-between py-2.5 border-b border-rule text-left cursor-pointer hover:bg-wash transition-colors group"
               >
                 <span className="font-mono text-[10px] text-ink-soft group-hover:text-ink transition-colors">{d.email}</span>
                 <span className="font-mono text-[9px] uppercase tracking-[0.15em] text-accent">{d.role}</span>
