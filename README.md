@@ -468,8 +468,12 @@ All AI endpoints follow the same contract:
 
 ## SDK & Documentation
 
-TypeScript client in [`sdk/`](sdk/README.md) (`@apex-cms/sdk`, zero
-dependencies) and full guides in [`docs/`](docs/README.md): getting
+Official clients, all zero-dependency: [TypeScript](sdk/README.md)
+(`npm install @apex-cms/sdk`), [Python](sdk-python/README.md)
+(`pip install apex-cms`), [PHP](sdk-php/README.md)
+(`composer require apex-cms/sdk`), and [Go](sdk-go/README.md)
+(`go get github.com/lerryleer33/Modern-headless-CMS/sdk-go`).
+Full guides in [`docs/`](docs/README.md): getting
 started, content API, relations, permissions, media transforms,
 GraphQL, forms/comments/analytics, webhooks & hooks, AI, MCP, backup,
 deployment, and the complete API reference.

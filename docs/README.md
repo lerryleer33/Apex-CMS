@@ -19,4 +19,7 @@ backed by PostgreSQL.
 - [Backup & restore](backup.md)
 - [Deployment](deployment.md) — Docker/Dokploy, environment, scaling notes
 - [API reference](api-reference.md) — every endpoint
-- [SDK](../sdk/README.md) — TypeScript client
+- [TypeScript SDK](../sdk/README.md) — `npm install @apex-cms/sdk`
+- [Python SDK](../sdk-python/README.md) — `pip install apex-cms`
+- [PHP SDK](../sdk-php/README.md) — `composer require apex-cms/sdk`
+- [Go SDK](../sdk-go/README.md) — `go get github.com/lerryleer33/Modern-headless-CMS/sdk-go`

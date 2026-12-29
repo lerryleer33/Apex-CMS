@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "apex-cms"
+version = "1.0.0"
+description = "Official Python client for Apex CMS (Modern Headless CMS)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+keywords = ["headless-cms", "cms", "apex-cms", "sdk"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/lerryleer33/Modern-headless-CMS/tree/main/sdk-python"
+
+[tool.setuptools.packages.find]
+include = ["apex_cms*"]
