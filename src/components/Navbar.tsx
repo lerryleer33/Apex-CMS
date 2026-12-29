@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Plus, Lock, LogOut, Menu, X, FileText, Database, LayoutTemplate,
   Image, Trash2, SearchCheck, Braces, Webhook, MonitorSmartphone,
@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ThemeToggle } from './ThemeToggle';
+import { ApexMark } from './PublicHeader';
 
 export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview' | 'trash' | 'inbox' | 'comments' | 'calendar' | 'analytics' | 'users' | 'settings';
 
@@ -78,6 +79,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { currentUser, role, permissions, setShowRoleModal, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    if (!drawer) return;
+    if (!mobileOpen) {
+      if (drawer.open) drawer.close();
+      return;
+    }
+
+    if (!drawer.open) drawer.showModal();
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const onBreakpointChange = () => {
+      if (desktop.matches) setMobileOpen(false);
+    };
+    desktop.addEventListener('change', onBreakpointChange);
+    return () => desktop.removeEventListener('change', onBreakpointChange);
+  }, [mobileOpen]);
 
   const countFor = (key: ActiveTab): number | null => {
     switch (key) {
@@ -95,19 +114,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setMobileOpen(false);
   };
 
-  const body = (
+  const showPermissions = () => {
+    setMobileOpen(false);
+    setShowRoleModal(true);
+  };
+
+  const body = (withClose = false) => (
     <div className="flex flex-col h-full min-h-0">
       {/* Brand */}
       <div className="flex items-center gap-2.5 px-5 h-16 shrink-0 border-b border-rule">
         <button
           type="button"
           onClick={() => go('content')}
-          className="flex items-baseline gap-2.5 text-left cursor-pointer flex-1 min-w-0"
+          className="flex items-center gap-2.5 text-left cursor-pointer flex-1 min-w-0"
         >
-          <span className="font-serif text-2xl tracking-tight text-ink">Apex</span>
-          <span className="label-editorial">CMS Studio</span>
+          <ApexMark />
+          <span><span className="block text-sm font-semibold text-ink">Apex CMS</span><span className="label-editorial">Studio</span></span>
         </button>
         <ThemeToggle />
+        {withClose && (
+          <button type="button" onClick={() => setMobileOpen(false)} aria-label="Close navigation"
+            className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-rule text-ink cursor-pointer">
+            <X size={17} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {/* Search + primary action */}
@@ -130,7 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {permissions.canWriteContent ? (
           <button
             onClick={() => { setMobileOpen(false); onNewContent(); }}
-            className="btn-editorial w-full flex items-center justify-center gap-1.5 bg-ink hover:bg-accent text-paper px-3.5 py-2.5 cursor-pointer"
+            className="btn-editorial btn-primary-editorial w-full min-h-11 flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2.5 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             New content
@@ -138,7 +168,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ) : (
           <button
             type="button"
-            onClick={() => setShowRoleModal(true)}
+            onClick={showPermissions}
             className="btn-editorial w-full flex items-center justify-center gap-1.5 border border-rule bg-paper text-ink-soft px-3 py-2.5 cursor-pointer"
             title="Write actions restricted for Viewer role"
           >
@@ -168,16 +198,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       key={tab.key}
                       onClick={() => go(tab.key)}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] text-left transition-colors cursor-pointer border-l-2 ${
+                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] text-left transition-colors cursor-pointer border-l-2 rounded-md ${
                         isActive
-                          ? 'bg-wash text-ink font-semibold border-accent'
+                          ? 'bg-action-wash text-ink font-semibold border-action'
                           : 'text-ink-soft hover:text-ink hover:bg-wash border-transparent'
                       }`}
                     >
-                      <span className={isActive ? 'text-accent' : 'text-ink-soft'}>{tab.icon}</span>
+                      <span className={isActive ? 'text-action' : 'text-ink-soft'}>{tab.icon}</span>
                       <span className="flex-1">{tab.label}</span>
                       {count !== null && (
-                        <span className={`font-mono text-[10px] ${isActive ? 'text-accent' : 'text-ink-faint'}`}>{count}</span>
+                        <span className={`font-mono text-[10px] ${isActive ? 'text-action' : 'text-ink-faint'}`}>{count}</span>
                       )}
                     </button>
                   );
@@ -205,7 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => setShowRoleModal(true)}
+            onClick={showPermissions}
             className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-soft hover:text-accent border border-rule px-1 py-2 transition-colors cursor-pointer"
           >
             Permissions
@@ -227,9 +257,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       {/* Mobile top bar */}
       <header className="lg:hidden sticky top-0 z-40 bg-paper border-b border-ink flex items-center justify-between px-4 h-14">
-        <button type="button" onClick={() => go('content')} className="flex items-baseline gap-2 cursor-pointer">
-          <span className="font-serif text-xl tracking-tight text-ink">Apex</span>
-          <span className="label-editorial">CMS Studio</span>
+        <button type="button" onClick={() => go('content')} className="flex items-center gap-2.5 cursor-pointer">
+          <ApexMark />
+          <span className="font-semibold text-ink">Apex CMS</span>
+          <span className="label-editorial">Studio</span>
         </button>
         <div className="flex items-center gap-2">
           <ThemeToggle />
@@ -237,7 +268,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={() => setMobileOpen(true)}
             aria-label="Open navigation"
-            className="p-2 border border-rule text-ink cursor-pointer"
+            aria-expanded={mobileOpen}
+            aria-controls="studio-drawer"
+            className="min-w-11 min-h-11 grid place-items-center rounded-lg border border-rule text-ink cursor-pointer"
           >
             <Menu className="w-4 h-4" />
           </button>
@@ -246,26 +279,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Desktop sidebar */}
       <aside className="hidden lg:block fixed inset-y-0 left-0 w-60 bg-paper border-r border-rule z-40">
-        {body}
+        {body()}
       </aside>
 
       {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50">
-          <div className="absolute inset-0 bg-ink/60" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-paper border-r border-rule shadow-editorial">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(false)}
-              aria-label="Close navigation"
-              className="absolute top-4 right-4 p-1.5 border border-rule text-ink cursor-pointer z-10"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            {body}
-          </aside>
-        </div>
-      )}
+      <dialog ref={drawerRef} id="studio-drawer" aria-label="Studio navigation"
+        className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-72 max-w-[85vw] bg-paper text-ink border-r border-rule backdrop:bg-black/60"
+        onClose={() => setMobileOpen(false)}
+        onClick={event => { if (event.target === event.currentTarget) setMobileOpen(false); }}>
+        {mobileOpen && body(true)}
+      </dialog>
     </>
   );
 };

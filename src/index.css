@@ -26,6 +26,10 @@
   --color-accent-soft: var(--accent-soft);
   --color-code: var(--code-bg);
   --color-code-fg: var(--code-fg);
+  --color-action: var(--ui-action);
+  --color-action-hover: var(--ui-action-hover);
+  --color-action-ink: var(--ui-on-action);
+  --color-action-wash: var(--ui-action-wash);
 }
 
 /* ============ Editorial tokens ============
@@ -33,6 +37,13 @@
    Every color resolves through CSS variables so one class flips the theme. */
 
 :root {
+  --ui-action: #08624e;
+  --ui-action-hover: #064a3c;
+  --ui-on-action: #ffffff;
+  --ui-action-text: #08624e;
+  --ui-action-wash: #e2f4e9;
+  --ui-focus: #087859;
+  --ui-radius: 8px;
   --paper: #fafaf7;   /* page background  */
   --ink: #161616;     /* primary text / solid fills */
   --ink-soft: #45454d;/* secondary text */
@@ -47,6 +58,12 @@
 }
 
 .dark {
+  --ui-action: #a1e3b8;
+  --ui-action-hover: #bceec9;
+  --ui-on-action: #12291e;
+  --ui-action-text: #a1e3b8;
+  --ui-action-wash: #213d31;
+  --ui-focus: #a1e3b8;
   --paper: #161616;
   --ink: #fafaf7;
   --ink-soft: #c9c9c2;
@@ -83,7 +100,7 @@ select option {
 
 /* Keyboard focus is always visible, in both themes. */
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
 
@@ -137,13 +154,12 @@ select option {
 }
 
 .btn-primary-editorial {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--ui-action);
+  color: var(--ui-on-action);
 }
 
 .btn-primary-editorial:hover {
-  background: var(--accent);
-  color: #fff;
+  background: var(--ui-action-hover);
 }
 
 .tag-editorial {
@@ -172,6 +188,7 @@ select option {
 .input-editorial {
   background: transparent;
   border: 1px solid var(--rule);
+  border-radius: var(--ui-radius);
   color: var(--ink);
   font-size: 12px;
   padding: 6px 10px;
@@ -180,7 +197,8 @@ select option {
 }
 
 .input-editorial:focus {
-  border-color: var(--accent);
+  border-color: var(--ui-focus);
+  box-shadow: 0 0 0 1px var(--ui-focus);
 }
 
 .input-editorial::placeholder {

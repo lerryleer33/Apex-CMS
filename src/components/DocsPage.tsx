@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Braces, Plug, Search } from 'lucide-react';
 import { Markdown, headingId } from './Markdown';
 import { REPO_URL } from './PublicHeader';
 import tsSdk from '../../sdk/README.md?raw';
@@ -33,6 +33,11 @@ const pages = docsGroups.flatMap(group => Object.entries(group.pages).map(([slug
 }));
 
 const repoPath = (source: string) => source.replace(/^\.\.\/\.\.\//, '');
+const quickLinks = [
+  { href: '/docs/getting-started', title: 'Start here', text: 'Run Apex and publish your first entry.', icon: BookOpen },
+  { href: '/docs/sdks', title: 'Use an SDK', text: 'Connect your app to the content API.', icon: Braces },
+  { href: '/docs/mcp', title: 'Connect an agent', text: 'Set up MCP and scope its API key.', icon: Plug },
+];
 
 function resolveLink(source: string, href: string) {
   if (/^(https?:|mailto:|\/|#)/i.test(href)) return href;
@@ -45,8 +50,12 @@ function resolveLink(source: string, href: string) {
 export default function DocsPage() {
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const slug = window.location.pathname.replace(/^\/docs\/?|\/$/g, '');
-  const page = pages.find(entry => entry.slug === slug);
+  const pageIndex = pages.findIndex(entry => entry.slug === slug);
+  const page = pages[pageIndex];
+  const previous = pages[pageIndex - 1];
+  const next = pages[pageIndex + 1];
   const title = page?.title ?? 'Page not found';
   const body = page?.text?.replace(/^# .+\r?\n+/, '');
   const sections = body?.split(/^\x60\x60\x60[^\n]*$/m)
@@ -72,20 +81,37 @@ export default function DocsPage() {
     return () => { document.title = previousTitle; };
   }, [title]);
 
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      const target = event.target;
+      const isEditing = target instanceof HTMLElement
+        && (target.isContentEditable || target.matches('input, textarea, select'));
+      if (event.key === '/' && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditing) {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+    }
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
+
   return (
     <div className="public-wrap docs-layout">
       <aside className="docs-sidebar">
-        <div className="docs-search">
+        <label className="docs-search">
           <Search size={17} aria-hidden="true" />
-          <input aria-label="Search documentation" type="search" placeholder="Search docs" value={query} onChange={event => setQuery(event.target.value)} />
-        </div>
+          <input ref={searchRef} aria-label="Search documentation" type="search" placeholder="Search docs" value={query}
+            onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Escape') setQuery(''); }} />
+          <kbd aria-hidden="true">/</kbd>
+        </label>
         {terms.length === 0 && (
           <button className="docs-menu-toggle" type="button" aria-expanded={menuOpen} aria-controls="docs-navigation"
             onClick={() => setMenuOpen(open => !open)}>{menuOpen ? 'Hide topics' : 'Browse topics'}</button>
         )}
         {terms.length > 0 ? (
           <nav aria-label="Search results" className="docs-nav docs-nav-open">
-            <p role="status">{results.length ? `${results.length} matching pages` : 'No matching pages'}</p>
+            <p role="status">{results.length ? `${results.length} matching pages` : 'No matching pages. Try a different term.'}</p>
             {results.map(entry => <a key={entry.slug} href={docsHref(entry.slug)}>{entry.title}</a>)}
           </nav>
         ) : (
@@ -100,13 +126,28 @@ export default function DocsPage() {
           </nav>
         )}
       </aside>
-      <main className="docs-main" id="documentation">
+      <main className="docs-main" id="documentation" tabIndex={-1}>
         <a className="docs-breadcrumb" href="/docs">Documentation</a>
         <h1>{title}</h1>
         {body && page ? (
           <>
+            {pageIndex === 0 && (
+              <nav className="docs-quick-links" aria-label="Popular guides">
+                {quickLinks.map(({ href, icon: Icon, title: label, text }) => (
+                  <a key={href} href={href}>
+                    <Icon size={19} aria-hidden="true" />
+                    <strong>{label}</strong>
+                    <span>{text}</span>
+                  </a>
+                ))}
+              </nav>
+            )}
             <Markdown text={body} className="docs-markdown" resolveLink={href => resolveLink(page.source, href)} />
             <a className="docs-source" href={`${REPO_URL}/blob/main/${repoPath(page.source)}`}>View this page on GitHub <ArrowUpRight size={15} /></a>
+            <nav className="docs-pagination" aria-label="Adjacent guides">
+              {previous && <a href={docsHref(previous.slug)}><ArrowLeft size={16} aria-hidden="true" /><span><small>Previous</small>{previous.title}</span></a>}
+              {next && <a href={docsHref(next.slug)}><span><small>Next</small>{next.title}</span><ArrowRight size={16} aria-hidden="true" /></a>}
+            </nav>
           </>
         ) : (
           <p>This documentation page could not be found. <a className="public-card-link" href="/docs">Browse all documentation <ArrowRight size={16} /></a></p>

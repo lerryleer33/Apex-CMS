@@ -1,4 +1,4 @@
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Triangle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ThemeToggle } from './ThemeToggle';
 import './public.css';
@@ -10,9 +10,10 @@ export function PublicHeader({ docs = false }: { docs?: boolean }) {
 
   return (
     <header className="public-header">
+      <a className="public-skip" href={docs ? '#documentation' : '#main-content'}>Skip to content</a>
       <div className="public-wrap public-header-inner">
         <a className="public-brand" href="/" aria-label="Apex CMS home">
-          <span className="public-mark" aria-hidden="true">▲</span>
+          <ApexMark />
           Apex CMS
         </a>
         <nav className="public-nav" aria-label="Main navigation">
@@ -31,4 +32,8 @@ export function PublicHeader({ docs = false }: { docs?: boolean }) {
       </div>
     </header>
   );
+}
+
+export function ApexMark() {
+  return <span className="public-mark" aria-hidden="true"><Triangle size={17} fill="currentColor" /></span>;
 }

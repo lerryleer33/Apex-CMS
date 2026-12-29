@@ -298,7 +298,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
                 {/* Left Sidebar: Collections list (Directus style) */}
                 <div className="lg:col-span-1 space-y-4 min-w-0">
-                    <div className="card-editorial p-4">
+                    <div className="rounded-lg border border-rule bg-paper p-4">
                         <div className="flex items-center justify-between mb-3 px-1 pb-2 border-b border-rule">
                             <span className="label-editorial">Collections</span>
                             <span className="font-mono text-[10px] text-ink-soft">{collections.length} models</span>
@@ -315,18 +315,20 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                         onClick={() => {
                                             setSelectedCollectionSlug(col.slug);
                                         }}
-                                        className={`w-full flex items-center justify-between px-2.5 py-2 text-xs transition-colors cursor-pointer text-left border-b border-rule last:border-b-0 ${isActive
-                                                ? 'bg-ink text-paper font-medium'
-                                                : 'text-ink-soft hover:bg-paper hover:text-ink'
+                                        type="button"
+                                        aria-pressed={isActive}
+                                        className={`w-full flex items-center justify-between rounded-md px-2.5 py-2.5 text-sm transition-colors cursor-pointer text-left ${isActive
+                                                ? 'bg-action-wash text-ink font-semibold'
+                                                : 'text-ink-soft hover:bg-wash hover:text-ink'
                                             }`}
                                     >
                                         <div className="flex items-center gap-2.5 truncate">
-                                            <span className={isActive ? 'text-accent' : 'text-ink-faint'}>
+                                            <span className={isActive ? 'text-action' : 'text-ink-faint'}>
                                                 {getCollectionIcon(col.icon)}
                                             </span>
                                             <span className="truncate">{col.name}</span>
                                         </div>
-                                        <span className={`font-mono text-[10px] ${isActive ? 'text-accent' : 'text-ink-faint'}`}>
+                                        <span className={`font-mono text-[10px] ${isActive ? 'text-action' : 'text-ink-faint'}`}>
                                             {count}
                                         </span>
                                     </button>
@@ -337,7 +339,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
 
                     {/* Quick Collection Overview Card */}
                     {currentCollection && (
-                        <div className="card-inset p-4 text-xs space-y-3">
+                        <div className="card-inset rounded-lg p-4 text-xs space-y-3">
                             <div className="label-editorial">{currentCollection.name}</div>
                             <p className="text-ink-soft leading-relaxed">
                                 {currentCollection.description || 'Collection managing dynamic schema fields.'}
@@ -369,27 +371,27 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                 {/* Right Main Table: Content Items List */}
                 <div className="lg:col-span-3 space-y-4 min-w-0">
                     {/* Header Bar */}
-                    <div className="card-editorial p-4 flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                            <h1 className="font-serif text-2xl tracking-tight text-ink flex items-baseline gap-3">
+                    <div className="rounded-lg border border-rule bg-paper p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                        <div className="min-w-0">
+                            <h1 className="text-2xl font-semibold tracking-tight text-ink flex flex-wrap items-baseline gap-x-3">
                                 <span>{currentCollection?.name || 'Content Items'}</span>
-                                <span className="font-mono text-[10px] font-normal text-ink-soft tracking-normal">
-                                    /api/content/{currentCollection?.slug}
-                                </span>
                             </h1>
-                            <p className="font-mono text-[10px] uppercase tracking-[0.15em] text-ink-soft mt-1">
-                                {filteredItems.length} items
-                            </p>
+                            <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-xs text-ink-soft">
+                                <span>{filteredItems.length} {filteredItems.length === 1 ? 'item' : 'items'}</span>
+                                {currentCollection && <code className="break-all">/api/content/{currentCollection.slug}</code>}
+                            </div>
                         </div>
 
                         <div className="flex items-center gap-2.5 flex-wrap">
                             {/* Status filter pills */}
-                            <div className="flex items-center border border-ink divide-x divide-ink">
+                            <div className="flex items-center gap-1 rounded-lg border border-rule bg-wash p-1" role="group" aria-label="Filter by status">
                                 {(['all', 'published', 'draft'] as const).map((st) => (
                                     <button
                                         key={st}
+                                        type="button"
                                         onClick={() => setStatusFilter(st)}
-                                        className={`px-3 py-1.5 capitalize btn-editorial transition-colors cursor-pointer ${statusFilter === st ? 'bg-ink text-paper' : 'bg-paper text-ink-soft hover:text-ink'
+                                        aria-pressed={statusFilter === st}
+                                        className={`min-h-8 rounded-md px-2.5 py-1.5 text-xs capitalize transition-colors cursor-pointer ${statusFilter === st ? 'bg-action text-action-ink font-medium' : 'text-ink-soft hover:bg-paper hover:text-ink'
                                             }`}
                                     >
                                         {st}
@@ -418,7 +420,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                             {permissions.canWriteContent ? (
                                 <button
                                     onClick={onNewItem}
-                                    className="flex items-center gap-1.5 bg-ink hover:bg-accent text-paper px-4 py-2 btn-editorial transition-colors cursor-pointer"
+                                    className="flex items-center gap-1.5 min-h-11 rounded-lg px-4 py-2 btn-editorial btn-primary-editorial cursor-pointer"
                                 >
                                     <Plus className="w-4 h-4" />
                                     <span>Create Document</span>
@@ -438,15 +440,15 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                     </div>
 
                     {/* Table / List */}
-                    <div className="card-editorial overflow-hidden">
+                    <div className="rounded-lg border border-rule bg-paper overflow-hidden">
                         {/* Selection Subheader Toolbar when items exist */}
                         {filteredItems.length > 0 && (
-                            <div className="px-4 py-2.5 bg-paper border-b border-ink flex items-center justify-between gap-3 text-xs">
+                            <div className="px-4 py-2.5 bg-wash border-b border-rule flex items-center justify-between gap-3 text-xs">
                                 <div className="flex items-center gap-2.5">
                                     <button
                                         type="button"
                                         onClick={handleToggleSelectAll}
-                                        className="p-0.5 text-ink-soft hover:text-accent cursor-pointer"
+                                        className="grid min-h-7 min-w-7 place-items-center rounded text-ink-soft hover:text-action cursor-pointer"
                                         title={isAllFilteredSelected ? 'Deselect all' : 'Select all'}
                                     >
                                         {isAllFilteredSelected ? (
@@ -496,7 +498,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                 {permissions.canWriteContent && (
                                     <button
                                         onClick={onNewItem}
-                                        className="inline-flex items-center gap-1.5 bg-ink hover:bg-accent text-paper px-4 py-2 btn-editorial cursor-pointer transition-colors"
+                                        className="inline-flex items-center gap-1.5 min-h-11 rounded-lg px-4 py-2 btn-editorial btn-primary-editorial cursor-pointer"
                                     >
                                         <Plus className="w-4 h-4" />
                                         <span>Create Item</span>
@@ -536,7 +538,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                             }}
                                             onDragEnd={() => { setDragId(null); setOverId(null); setArmedId(null); }}
                                             className={`p-4 sm:p-5 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 group ${isSelected
-                                                    ? 'bg-paper border-l-4 border-l-accent'
+                                                    ? 'bg-action-wash border-l-4 border-l-action'
                                                     : 'hover:bg-wash border-l-4 border-l-transparent'
                                                 } ${dragId === item.id ? 'opacity-40' : ''} ${overId === item.id && dragId !== item.id ? 'border-t-2 border-t-accent' : ''}`}
                                         >
@@ -563,7 +565,9 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                                         e.stopPropagation();
                                                         handleToggleSelectItem(item.id);
                                                     }}
-                                                    className="mt-0.5 p-0.5 text-ink-faint hover:text-accent cursor-pointer shrink-0 transition-colors"
+                                                    className="grid min-h-7 min-w-7 place-items-center rounded text-ink-faint hover:text-action cursor-pointer shrink-0 transition-colors"
+                                                    aria-label={`Select ${title}`}
+                                                    aria-pressed={isSelected}
                                                     title={isSelected ? 'Deselect item' : 'Select item for batch operation'}
                                                 >
                                                     {isSelected ? (
@@ -577,7 +581,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                                     <div className="flex items-center gap-2 flex-wrap">
                                                         <span
                                                             className={`font-mono text-[9px] uppercase tracking-[0.15em] px-1.5 py-0.5 border ${item.status === 'published'
-                                                                    ? 'border-ink text-ink'
+                                                                    ? 'border-action bg-action-wash text-action'
                                                                     : item.status === 'draft'
                                                                         ? 'border-accent text-accent'
                                                                         : 'border-rule text-ink-soft'
@@ -603,8 +607,13 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                                         </span>
                                                     </div>
 
-                                                    <h3 className="font-serif text-lg tracking-tight text-ink group-hover:text-accent transition-colors truncate">
-                                                        {title}
+                                                    <h3 className="font-semibold tracking-tight text-ink">
+                                                        <button type="button" onClick={event => {
+                                                            event.stopPropagation();
+                                                            onEditItem(item);
+                                                        }} className="max-w-full rounded text-left cursor-pointer group-hover:text-action [overflow-wrap:anywhere]">
+                                                            {title}
+                                                        </button>
                                                     </h3>
 
                                                     {excerpt && (

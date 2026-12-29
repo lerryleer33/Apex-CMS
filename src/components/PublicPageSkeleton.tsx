@@ -59,8 +59,15 @@ function LandingSkeleton() {
               <Block width="9.75rem" height="2.875rem" />
             </div>
           </div>
-          <div className="public-example public-skeleton-stack">
-            <Block width="min(65%, 14rem)" height="1.4rem" />
+          <div className="public-example">
+            <div className="public-example-heading">
+              <Block width="min(65%, 14rem)" height="1.4rem" />
+              <Block width="5rem" height="1rem" />
+            </div>
+            <div className="public-example-schema">
+              <Block width="7rem" height="1.6rem" />
+              <Block width="min(45%, 10rem)" height="1.1rem" />
+            </div>
             <div className="public-example-body public-skeleton-stack">
               <Block width="8.5rem" height="1.65rem" />
               <Block width="8rem" height=".8rem" />
@@ -120,7 +127,7 @@ export function PublicPageSkeleton({ docs }: { docs: boolean }) {
   return (
     <>
       <p role="status" className="sr-only">Loading {docs ? 'documentation' : 'homepage'}…</p>
-      <main aria-busy="true" className="public-skeleton" data-page={docs ? 'docs' : 'landing'}>
+      <main id={docs ? 'documentation' : 'main-content'} tabIndex={-1} aria-busy="true" className="public-skeleton" data-page={docs ? 'docs' : 'landing'}>
         {docs ? <DocsSkeleton /> : <LandingSkeleton />}
       </main>
     </>

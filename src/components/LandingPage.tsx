@@ -46,8 +46,15 @@ function IntegrationExample() {
   return (
     <div className="public-example">
       <div className="public-example-heading">
-        <span><Terminal size={17} aria-hidden="true" /> Read your first collection</span>
-        <a href={example.href} aria-label={`Open ${active} guide`}><ArrowUpRight size={18} /></a>
+        <span><Terminal size={17} aria-hidden="true" /> Integration example</span>
+        <a href={example.href} aria-label={`Open ${active} guide`}>View guide <ArrowUpRight size={16} /></a>
+      </div>
+      <div className="public-example-schema">
+        <div><Database size={18} aria-hidden="true" /><div><p>Collection</p><strong>posts</strong></div></div>
+        <dl aria-label="Example collection fields">
+          <div><dt>title</dt><dd>text</dd></div>
+          <div><dt>body</dt><dd>markdown</dd></div>
+        </dl>
       </div>
       <div className="public-example-body">
         <div className="public-example-options" role="group" aria-label="Integration example">
@@ -63,8 +70,9 @@ function IntegrationExample() {
           </button>
         </div>
         <pre tabIndex={0} aria-label={`${active} code example`}><code>{example.code.split('\n').map((line, index) => (
-          <span className={/^.*(['"]|https?:)/.test(line) ? 'public-code-accent' : undefined} key={index}>
-            {line}{'\n'}
+          <span className="public-code-line" key={index}>
+            <span aria-hidden="true" className="public-code-number">{index + 1}</span>
+            <span className={/['"]/.test(line) ? 'public-code-accent' : undefined}>{line || ' '}</span>
           </span>
         ))}</code></pre>
         <p className="public-example-note" role="status">
@@ -131,14 +139,14 @@ export function LandingPage() {
 
   return (
     <>
-      <main>
+      <main id="main-content" tabIndex={-1}>
         <section className="public-hero">
           <div className="public-wrap public-hero-grid">
             <div>
               <p className="public-kicker"><span /> Self-hosted headless CMS</p>
-              <h1>One place to publish<span>.</span><br />Everywhere<br className="public-hero-break" /> to build<span>.</span></h1>
+              <h1>One place to publish. <em>Everywhere to build.</em></h1>
               <p className="public-intro">
-                Model, edit, and publish content in Apex Studio. Deliver it to websites, apps, and AI agents through REST, GraphQL, SDKs, and MCP.
+                Model and publish structured content in Apex Studio. Deliver it to your websites, apps, and AI agents through APIs, SDKs, and MCP.
               </p>
               <div className="public-actions">
                 <a className="public-button" href={isAuthenticated ? '/studio' : '/docs/getting-started'}>
@@ -153,7 +161,10 @@ export function LandingPage() {
         </section>
 
         <section className="public-wrap public-section" aria-labelledby="integrations">
-          <h2 id="integrations">Connect your stack.</h2>
+          <div className="public-section-heading">
+            <h2 id="integrations">Connect your stack</h2>
+            <a className="public-card-link" href="/docs">Browse documentation <ArrowUpRight size={16} /></a>
+          </div>
           <div className="public-card-grid">
             {integrations.map(({ title, icon: Icon, text, href, link }) => (
               <a key={title} className="public-card" href={href}>
@@ -168,7 +179,7 @@ export function LandingPage() {
 
         <section id="features" className="public-studio" aria-labelledby="features-title">
           <div className="public-wrap public-section">
-            <h2 id="features-title">Inside Apex Studio.</h2>
+            <h2 id="features-title">Inside Apex Studio</h2>
             <ul className="public-feature-grid">
               {studioFeatures.map(({ title, icon: Icon, text, href }) => (
                 <li key={title}>
@@ -187,7 +198,7 @@ export function LandingPage() {
         </section>
 
         <section className="public-wrap public-section public-deploy" aria-labelledby="deploy">
-          <div><h2 id="deploy">Run Apex on your infrastructure.</h2><p className="public-intro">Deploy the Go API and React Studio together, backed by PostgreSQL.</p></div>
+          <div><h2 id="deploy">Run Apex on your infrastructure</h2><p className="public-intro">Deploy the Go API and React Studio together, backed by PostgreSQL.</p></div>
           <a className="public-button" href="/docs/deployment">Deployment guide <ArrowRight size={18} /></a>
         </section>
       </main>
