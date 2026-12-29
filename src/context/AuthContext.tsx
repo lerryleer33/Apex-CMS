@@ -14,6 +14,8 @@ export interface DeploymentInfo {
    * its steps from this instead of guessing.
    */
   mail: string;
+  /** Social sign-in providers configured on this deployment. */
+  oauth: { google: boolean; github: boolean };
 }
 
 export const PRESET_USERS: UserProfile[] = [
@@ -84,6 +86,7 @@ export type AuthScreen =
   | 'forgot'
   | 'reset'
   | 'verify'
+  | 'oauth'
   | 'studio'
   | 'not-found';
 
@@ -135,6 +138,8 @@ interface AuthContextType {
   login: (email: string, password: string, totpCode?: string) => Promise<{ success: boolean; message: string; code?: string }>;
   applySessionToken: (token: string, user: UserProfile) => void;
   register: (name: string, email: string, password: string, inviteToken?: string) => Promise<{ success: boolean; message: string; requiresVerification?: boolean }>;
+  /** Spend the one-time code from the OAuth callback for a session. */
+  completeOAuth: (code: string) => Promise<{ success: boolean; message: string }>;
   verifyEmail: (token: string) => Promise<{ success: boolean; message: string }>;
   resendVerification: (email: string) => Promise<{ success: boolean; message: string }>;
   /**
@@ -205,7 +210,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [authScreen, setAuthScreenState] = useState<AuthScreen>(() => {
     const screen = resolveRoute(window.location.pathname, window.location.hash);
     // Gracefully rewrite legacy paths (e.g. /signin -> /login) in the address bar.
-    if (screen !== 'landing' && screen !== 'docs' && screen !== 'not-found') {
+    // The OAuth callback keeps its #code=... fragment until the page exchanges it.
+    if (screen !== 'landing' && screen !== 'docs' && screen !== 'not-found' && screen !== 'oauth') {
       canonicalizeLegacyPath(screen);
     }
     return screen;
@@ -216,7 +222,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setAuthScreenState(screen);
     const target = PATHS[screen];
     if (window.location.pathname !== target) {
-      window.history.pushState({}, '', target);
+      // Leaving the OAuth callback replaces it so Back cannot land on the
+      // spent-code screen again.
+      if (window.location.pathname === PATHS.oauth) {
+        window.history.replaceState({}, '', target);
+      } else {
+        window.history.pushState({}, '', target);
+      }
     }
   };
 
@@ -242,11 +254,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       .then((res) => res.json())
       .then((body) => {
         if (cancelled || !body?.capabilities) return;
+        const rawOAuth = body.capabilities.oauth;
         setDeployment({
           demoUsers: body.capabilities.demoUsers === true,
           ai: body.capabilities.aiOptimization === true,
           schemaImport: body.capabilities.schemaImport === true,
-          mail: typeof body.capabilities.mail === 'string' ? body.capabilities.mail : 'none'
+          mail: typeof body.capabilities.mail === 'string' ? body.capabilities.mail : 'none',
+          oauth: {
+            google: rawOAuth?.google === true,
+            github: rawOAuth?.github === true
+          }
         });
       })
       .catch(() => {
@@ -363,6 +380,29 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
       applySession({ token: data.data.token, user: data.data.user });
       return { success: true, message: `Account created. Welcome aboard, ${data.data.user.name.split(' ')[0]}!` };
+    } catch {
+      return { success: false, message: 'Could not reach the authentication server. Is the API running?' };
+    }
+  };
+
+  /** Real auth: exchange the one-time OAuth handoff code for a session JWT. */
+  const completeOAuth = async (code: string): Promise<{ success: boolean; message: string }> => {
+    const trimmed = code.trim();
+    if (!trimmed) {
+      return { success: false, message: 'Missing sign-in code. Please start again.' };
+    }
+    try {
+      const res = await fetch('/api/auth/oauth/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: trimmed })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, message: data.error || 'Could not complete sign-in. Please try again.' };
+      }
+      applySession({ token: data.data.token, user: data.data.user });
+      return { success: true, message: `Welcome back, ${data.data.user.name.split(' ')[0]}!` };
     } catch {
       return { success: false, message: 'Could not reach the authentication server. Is the API running?' };
     }
@@ -538,6 +578,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         login,
         applySessionToken: (token: string, user: UserProfile) => applySession({ token, user }),
         register,
+        completeOAuth,
         verifyEmail,
         resendVerification,
         requestPasswordReset,

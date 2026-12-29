@@ -146,6 +146,45 @@ func Env() []Problem {
 		}
 	}
 
+	// OAuth sign-in providers. Both are optional; a half-configured provider or
+	// one still carrying the documented placeholder would otherwise render a
+	// button that only fails after the user leaves the site, so warn at boot.
+	oauthConfigured := false
+	for _, c := range []struct {
+		name   string
+		idVar  string
+		secVar string
+	}{
+		{"Google", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"},
+		{"GitHub", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"},
+	} {
+		id := strings.TrimSpace(os.Getenv(c.idVar))
+		secret := strings.TrimSpace(os.Getenv(c.secVar))
+		switch {
+		case id == "" && secret == "":
+			// Not configured: sign-in buttons stay hidden, which is supported.
+		case id == "" || secret == "":
+			setVar, missingVar := c.idVar, c.secVar
+			if id == "" {
+				setVar, missingVar = c.secVar, c.idVar
+			}
+			problems = append(problems, Warn("oauth",
+				fmt.Sprintf("%s sign-in is half-configured: %s is set but %s is not, so its button stays hidden.", c.name, setVar, missingVar),
+				fmt.Sprintf("set both %s and %s, or remove both", c.idVar, c.secVar)))
+		case placeholder.Is(id) || placeholder.Is(secret):
+			problems = append(problems, Warn("oauth",
+				fmt.Sprintf("%s sign-in still uses a documented placeholder credential, so it is disabled.", c.name),
+				fmt.Sprintf("put the real client id and secret in %s / %s, or remove both to hide the button", c.idVar, c.secVar)))
+		default:
+			oauthConfigured = true
+		}
+	}
+	if oauthConfigured && strings.TrimSpace(os.Getenv("APP_URL")) == "" {
+		problems = append(problems, Warn("oauth",
+			"OAuth sign-in is configured but APP_URL is not set, so the callback URL is derived from the request Host header and may not match the URI registered with the provider.",
+			"set APP_URL to this deployment's public origin, e.g. APP_URL=https://cms.example.com"))
+	}
+
 	// AI provider credentials. AI is optional, so none of this stops the boot.
 	// What it stops is the confusion: a selected provider with no usable key, or
 	// a key that is really a documentation value, both read as "the AI is bad"

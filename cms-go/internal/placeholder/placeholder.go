@@ -39,6 +39,12 @@ var documented = []string{
 	"my_gemini_api_key",
 	"sk-or-v1-...",
 	"sk-your-dashscope-key",
+
+	// OAuth client credentials
+	"your-google-client-id.apps.googleusercontent.com",
+	"your-google-client-secret",
+	"your-github-client-id",
+	"your-github-client-secret",
 }
 
 // documentedSubstrings catch values embedded in a larger string, where an exact

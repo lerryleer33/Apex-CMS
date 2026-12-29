@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, CircleAlert, CircleCheck, Eye, EyeOff,
   KeyRound, Loader2, LockKeyhole, Mail, PenLine, ShieldCheck, UserRound,
@@ -105,8 +105,59 @@ function SubmitButton({ loading, label, pending }: { loading: boolean; label: st
 
 const demoIcons = { Admin: ShieldCheck, Editor: PenLine, Viewer: Eye };
 
+const GoogleMark = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#4285F4" d="M21.6 12.23c0-.71-.06-1.39-.18-2.05H12v3.88h5.38a4.6 4.6 0 0 1-2 3.02v2.5h3.24c1.9-1.75 2.98-4.32 2.98-7.35z" />
+    <path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.42l-3.24-2.5c-.9.6-2.05.96-3.38.96-2.6 0-4.8-1.75-5.6-4.1H3.05v2.58A10 10 0 0 0 12 22z" />
+    <path fill="#FBBC05" d="M6.4 13.94a6 6 0 0 1 0-3.88V7.48H3.05a10 10 0 0 0 0 9.04l3.35-2.58z" />
+    <path fill="#EA4335" d="M12 5.96c1.47 0 2.79.5 3.83 1.5l2.87-2.87A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.95 5.48l3.35 2.58C7.2 7.71 9.4 5.96 12 5.96z" />
+  </svg>
+);
+
+const GitHubMark = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+    <path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.17c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.73 0c2.19-1.49 3.15-1.18 3.15-1.18.62 1.58.23 2.75.11 3.04.73.8 1.18 1.82 1.18 3.08 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z" />
+  </svg>
+);
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  provider_disabled: 'That sign-in provider is not configured on this deployment.',
+  denied: 'Sign-in was cancelled before it finished.',
+  state: 'Your sign-in request expired or could not be verified. Please try again.',
+  email_unverified: 'That account has no verified email address, so it cannot sign in.',
+  failed: 'Could not complete sign-in with that provider. Please try again.'
+};
+
+const OAuthButtons: React.FC<{ providers?: { google: boolean; github: boolean } }> = ({ providers }) => {
+  if (!providers?.google && !providers?.github) return null;
+  return (
+    <div className="auth-oauth">
+      <div className="auth-oauth-divider"><span>or continue with</span></div>
+      <div className="auth-oauth-grid">
+        {providers.google && (
+          <a className="auth-oauth-button" href="/api/auth/oauth/google/start">
+            <GoogleMark /> Google
+          </a>
+        )}
+        {providers.github && (
+          <a className="auth-oauth-button" href="/api/auth/oauth/github/start">
+            <GitHubMark /> GitHub
+          </a>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const oauthErrorFromUrl = (): string => {
+  if (typeof window === 'undefined') return '';
+  const code = new URLSearchParams(window.location.search).get('oauth_error') || '';
+  return OAUTH_ERROR_MESSAGES[code] || (code ? OAUTH_ERROR_MESSAGES.failed : '');
+};
+
 export const LoginPage: React.FC = () => {
-  const { login, resendVerification, setAuthScreen, isAuthenticated, demoUsersEnabled } = useAuth();
+  const { login, resendVerification, setAuthScreen, isAuthenticated, demoUsersEnabled, deployment } = useAuth();
+  const [oauthError] = useState(oauthErrorFromUrl);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -171,9 +222,9 @@ export const LoginPage: React.FC = () => {
       )}
     >
       <form onSubmit={handleSubmit} className="auth-form">
-        {error && (
+        {(error || oauthError) && (
           <div>
-            <FormError message={error} />
+            <FormError message={error || oauthError} />
             {needsVerification && (
               <button type="button" onClick={handleResend} disabled={loading} className="auth-link mt-2">
                 Resend verification email
@@ -204,6 +255,7 @@ export const LoginPage: React.FC = () => {
         )}
         <SubmitButton loading={loading} label="Sign in" pending="Signing in…" />
       </form>
+      <OAuthButtons providers={deployment?.oauth} />
       {demoUsersEnabled && (
         <fieldset className="auth-demos" disabled={loading}>
           <legend>Try a demo account</legend>
@@ -229,7 +281,7 @@ export const LoginPage: React.FC = () => {
 };
 
 export const RegisterPage: React.FC = () => {
-  const { register, setAuthScreen } = useAuth();
+  const { register, setAuthScreen, deployment } = useAuth();
   const inviteToken = new URLSearchParams(window.location.search).get('invite') || '';
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -317,6 +369,7 @@ export const RegisterPage: React.FC = () => {
         </div>
         <SubmitButton loading={loading} label={inviteToken ? 'Join workspace' : 'Create account'} pending="Creating account…" />
       </form>
+      {!inviteToken && <OAuthButtons providers={deployment?.oauth} />}
     </AuthShell>
   );
 };
@@ -616,6 +669,58 @@ export const VerifyEmailPage: React.FC = () => {
         />
         <SubmitButton loading={loading} label="Verify email" pending="Verifying…" />
       </form>
+    </AuthShell>
+  );
+};
+
+/**
+ * Landing page for the OAuth callback redirect. The server puts a short-lived
+ * single-use code in the URL fragment (never sent to the server in a request
+ * line or stored in server logs); this page exchanges it for a session JWT and
+ * immediately strips it from the address bar.
+ */
+export const OAuthCallbackPage: React.FC = () => {
+  const { completeOAuth, setAuthScreen } = useAuth();
+  const [error, setError] = useState('');
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const code = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('code') || '';
+    window.history.replaceState({}, '', '/oauth/callback');
+    if (!code) {
+      setError('This sign-in callback is missing its code. Start again from the sign-in page.');
+      return;
+    }
+    void (async () => {
+      const result = await completeOAuth(code);
+      if (result.success) {
+        setAuthScreen('studio');
+      } else {
+        setError(result.message);
+      }
+    })();
+  }, [completeOAuth, setAuthScreen]);
+
+  return (
+    <AuthShell
+      title={error ? 'Sign-in didn’t finish' : 'Signing you in'}
+      subtitle={error
+        ? 'The provider sign-in could not be completed.'
+        : 'Checking your account and opening your workspace.'}
+      footer={error ? (
+        <button type="button" onClick={() => setAuthScreen('login')}>Back to sign in</button>
+      ) : null}
+    >
+      {error ? (
+        <FormError message={error} />
+      ) : (
+        <div className="auth-notice" role="status">
+          <Loader2 size={18} className="motion-safe:animate-spin" />
+          Finishing sign-in…
+        </div>
+      )}
     </AuthShell>
   );
 };

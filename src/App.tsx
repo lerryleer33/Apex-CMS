@@ -27,7 +27,7 @@ import { PublicHeader } from './components/PublicHeader';
 import { PublicPageSkeleton } from './components/PublicPageSkeleton';
 const LandingPage = lazy(() => import('./components/LandingPage').then(m => ({ default: m.LandingPage })));
 const DocsPage = lazy(() => import('./components/DocsPage'));
-import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './components/AuthPages';
+import { ForgotPasswordPage, LoginPage, OAuthCallbackPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './components/AuthPages';
 import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
 const AiSettings = lazy(() => import('./components/AiSettings').then(m => ({ default: m.AiSettings })));
@@ -47,6 +47,7 @@ import { findOrderField, formatOrder, orderValue } from './utils/orderField';
  * /register -> Registration page
  * /forgot-password -> Ask for a single-use reset link
  * /reset-password?token=... -> Spend that link to set a new password
+ * /oauth/callback#code=... -> Exchange the OAuth handoff code for a session
  * /studio -> CMS studio (requires sign-in; redirects to /login)
  * anything else -> 404 page (legacy paths are resolved in AuthContext/routes.ts)
  */
@@ -79,6 +80,10 @@ export default function App() {
 
   if (authScreen === 'verify') {
     return <VerifyEmailPage />;
+  }
+
+  if (authScreen === 'oauth') {
+    return <OAuthCallbackPage />;
   }
 
   if (authScreen === 'not-found') {

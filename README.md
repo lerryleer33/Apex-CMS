@@ -163,6 +163,9 @@ Base URL: `http://localhost:3000/api`
 | GET | `/health` | — | Health check + capability flags |
 | POST | `/auth/register` | — | Create an account (the role is assigned server-side, never from the body) |
 | POST | `/auth/login` | — | Exchange email + password for a JWT (24 h) |
+| GET | `/auth/oauth/:provider/start` | — | Start Google or GitHub sign-in (`provider` = `google` \| `github`); redirects to the provider |
+| GET | `/auth/oauth/:provider/callback` | — | Provider redirect target; links/creates the account and redirects to the SPA with a one-time code |
+| POST | `/auth/oauth/exchange` | — | Exchange the one-time OAuth code `{ code }` for a session JWT |
 | GET | `/auth/me` | — | Session user + permission set (anonymous → Viewer Guest) |
 | PUT | `/auth/password` | signed in | Change your own password |
 | POST | `/auth/forgot-password` | — | Ask for a single-use reset link, emailed when `RESEND_API_KEY` is set (answers identically for unknown emails) |
@@ -241,6 +244,20 @@ The status code tells a client what to do next, which matters because a session 
 | 403 | — | Signed in, but the account's role lacks the privilege; `currentRole` names the active role |
 
 A token that was presented but does not verify is always **401**; requests with no header at all stay anonymous (`/auth/me` answers the Viewer Guest and public reads keep working). 401 responses also carry `WWW-Authenticate: Bearer error="..."` per RFC 6750.
+
+### Social sign-in (Google / GitHub)
+
+Set both credentials for a provider and its button appears on the sign-in and registration screens; leave either unset and the provider stays hidden. Register these exact callback URLs in the provider consoles:
+
+```bash
+GOOGLE_CLIENT_ID="…apps.googleusercontent.com"
+GOOGLE_CLIENT_SECRET="…"
+GITHUB_CLIENT_ID="…"
+GITHUB_CLIENT_SECRET="…"
+APP_URL="https://cms.example.com"   # callbacks become <APP_URL>/api/auth/oauth/<provider>/callback
+```
+
+The flow uses the OAuth 2.0 authorization-code grant with a short-lived HttpOnly `state` cookie (CSRF protection) and requires a provider-verified email address. An existing account with that verified email is linked to the identity; an unverified pre-registration is claimed (its password is neutralised and its other sessions revoked); otherwise a new verified account with its own workspace is created. After the callback the browser receives a single-use, two-minute code in the URL fragment, which `POST /api/auth/oauth/exchange` swaps for the normal session JWT. `GET /api/health` reports configured providers under `capabilities.oauth`.
 
 ### Password reset
 
@@ -624,7 +641,10 @@ Not there yet: resources and prompts (only tools), no per-tool audit trail beyon
 | `CLOUDFLARE_API_TOKEN` | No | Cloudflare Workers AI token (`CLOUDFLARE_API_KEY` accepted too); the value stored in the studio wins over it |
 | `CLOUDFLARE_ACCOUNT_ID` | No | Cloudflare account id; builds the account-scoped Workers AI endpoint when no base URL is stored |
 | `OPENROUTER_API_BASE`, `GEMINI_API_BASE`, `CLOUDFLARE_API_BASE` | No | Override the provider API hosts (proxies, the e2e suite's stand-ins) |
-| `APP_URL` | With email | Public base URL used in `sitemap.xml` / `robots.txt` and emailed reset/verification links. Required when `RESEND_API_KEY` is set — emailed links are never built from the request Host header. Derived from the request host if unset and email is off |
+| `APP_URL` | With email / OAuth | Public base URL used in `sitemap.xml` / `robots.txt`, emailed reset/verification links, and OAuth callback URLs. Required when `RESEND_API_KEY` is set — emailed links are never built from the request Host header. Derived from the request host if unset and email/OAuth are off |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | No | Google OAuth 2.0 sign-in. Both must be real values; the Google button appears only when they are. Redirect URI: `<APP_URL>/api/auth/oauth/google/callback` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | No | GitHub OAuth App sign-in. Both must be real values; the GitHub button appears only when they are. Redirect URI: `<APP_URL>/api/auth/oauth/github/callback` |
+| `GOOGLE_REDIRECT_URI`, `GITHUB_REDIRECT_URI` | No | Explicit callback URL override when it differs from `<APP_URL>/api/auth/oauth/<provider>/callback` |
 | `TRUSTED_PROXIES` | No | Comma-separated proxy IPs/CIDRs whose `X-Forwarded-*` headers may be believed (client IP for auth throttling, forwarded proto). Unset = forwarded headers are ignored |
 | `PGHOST` | No | PostgreSQL host (default `localhost`) |
 | `PGPORT` | No | PostgreSQL port (default `5432`) |

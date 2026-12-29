@@ -18,6 +18,7 @@ import (
 	"moderncms/internal/introspect"
 	"moderncms/internal/mail"
 	"moderncms/internal/middleware"
+	"moderncms/internal/oauth"
 	"moderncms/internal/ratelimit"
 	"moderncms/internal/scheduler"
 	"moderncms/internal/storage"
@@ -122,6 +123,7 @@ func main() {
 		Storage:    mediaStore,
 		Introspect: scanner,
 		Mail:       mailSender,
+		OAuth:      oauth.FromEnv(),
 	}
 
 	// Background scheduler: publishes drafts whose publish_at has passed.
@@ -220,6 +222,12 @@ func main() {
 			// link, reset spends it. Both answer without revealing accounts.
 			authGroup.POST("/forgot-password", middleware.AuthAttemptThrottle(10), deps.ForgotPassword)
 			authGroup.POST("/reset-password", middleware.AuthAttemptThrottle(30), deps.ResetPassword)
+			// Social sign-in (Google / GitHub). Start sends the browser to
+			// the provider, callback resolves the identity and hands the SPA
+			// a single-use code, exchange spends that code for a session JWT.
+			authGroup.GET("/oauth/:provider/start", middleware.AuthAttemptThrottle(30), deps.OAuthStart)
+			authGroup.GET("/oauth/:provider/callback", middleware.AuthAttemptThrottle(30), deps.OAuthCallback)
+			authGroup.POST("/oauth/exchange", middleware.AuthAttemptThrottle(30), deps.OAuthExchange)
 			authGroup.GET("/me", deps.Me)
 			authGroup.PUT("/password", deps.ChangePassword)
 			authGroup.POST("/mfa/setup", deps.MFASetup)

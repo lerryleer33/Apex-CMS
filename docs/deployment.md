@@ -6,7 +6,9 @@ One binary + PostgreSQL. Docker/Dokploy files ship in the repo
 Required environment: `DATABASE_URL`, `JWT_SECRET`. Recommended:
 `APP_URL` (required when email is on), `TRUSTED_PROXIES` behind
 Traefik/Dokploy/Cloudflare so client IPs are real, `RESEND_API_KEY`
-for mail, S3 variables for object storage, AI provider keys as
+for mail, S3 variables for object storage, AI provider keys, and
+`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` or
+`GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` for social sign-in as
 desired. Schema migrations run automatically at boot.
 
 Put Cloudflare (or any CDN) in front: anonymous content reads and

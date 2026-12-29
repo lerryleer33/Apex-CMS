@@ -70,8 +70,16 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
       RESEND_API_BASE: ${RESEND_API_BASE:-}
-      # Absolute base URL this CMS is served from (emails, sitemaps).
+      # Absolute base URL this CMS is served from (emails, sitemaps, OAuth callbacks).
       APP_URL: ${APP_URL:-}
+      # Social sign-in (optional). A provider's button appears only when both
+      # its client id and secret are set to real values.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_REDIRECT_URI: ${GITHUB_REDIRECT_URI:-}
       # AI provider defaults. The studio's Settings -> AI & Models screen stores
       # the same choices in the database and takes precedence, so these exist for
       # a provider configured before anyone signs in — or as the fallback after a

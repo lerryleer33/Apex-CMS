@@ -366,3 +366,35 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     fields          JSONB,
     PRIMARY KEY (workspace_id, role, collection_slug)
 );
+
+-- ---------- OAuth sign-in (Google / GitHub) ----------
+
+-- One row per external identity linked to a CMS account. A user can link one
+-- identity per provider; an identity belongs to exactly one user. Email is
+-- kept for operator diagnostics only — lookups go through the provider's
+-- immutable subject id, never the address.
+CREATE TABLE IF NOT EXISTS oauth_identities (
+    provider         TEXT NOT NULL CHECK (provider IN ('google', 'github')),
+    provider_user_id TEXT NOT NULL,
+    user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email            TEXT NOT NULL DEFAULT '',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (provider, provider_user_id),
+    UNIQUE (provider, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_identities_user ON oauth_identities(user_id);
+
+-- Short-lived single-use handoff codes between the OAuth callback and the
+-- SPA. Only the SHA-256 digest is stored, so a database read cannot be
+-- replayed as a login; the browser receives the plaintext once in the
+-- redirect fragment and exchanges it for a session JWT immediately.
+CREATE TABLE IF NOT EXISTS oauth_login_codes (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash  TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_login_codes_user ON oauth_login_codes(user_id, created_at DESC);

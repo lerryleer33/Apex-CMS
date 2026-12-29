@@ -108,6 +108,52 @@ footer.auth-bar a:hover { color: var(--public-accent); }
 }
 .auth-demos svg { color: var(--public-accent); }
 .auth-demos button:hover { border-color: var(--public-accent); background: var(--public-tint); }
+.auth-oauth { margin-top: 1.45rem; }
+.auth-oauth-divider {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  color: var(--public-muted);
+  font-size: .8rem;
+}
+.auth-oauth-divider::before,
+.auth-oauth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--public-line);
+}
+.auth-oauth-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: .65rem;
+  margin-top: .9rem;
+}
+.auth-oauth-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  min-height: 46px;
+  padding: .6rem .9rem;
+  border: 1px solid color-mix(in srgb, var(--public-line) 80%, var(--public-muted));
+  border-radius: calc(var(--ui-radius) + 2px);
+  background: var(--public-panel);
+  color: var(--public-text);
+  font-size: .875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 150ms, background-color 150ms, transform 150ms;
+}
+.auth-oauth-button:hover {
+  border-color: var(--public-accent);
+  background: var(--public-tint);
+}
+.auth-oauth-button:focus-visible {
+  outline: 2px solid var(--public-focus);
+  outline-offset: 2px;
+}
+.auth-oauth-button:active { transform: scale(.98); }
 .auth-notice {
   display: flex;
   align-items: flex-start;
@@ -168,11 +214,12 @@ footer.auth-bar a:hover { color: var(--public-accent); }
 @media (prefers-reduced-motion: no-preference) {
   .auth-page { --auth-ease: cubic-bezier(.2, .75, .25, 1); }
 
-  .auth-main > :is(h1, .auth-subtitle, .auth-form, .auth-demos, .auth-switch) {
+  .auth-main > :is(h1, .auth-subtitle, .auth-form, .auth-oauth, .auth-demos, .auth-switch) {
     animation: page-enter 320ms var(--auth-ease) backwards;
   }
   .auth-main > .auth-subtitle { animation-delay: 40ms; }
   .auth-main > .auth-form { animation-delay: 80ms; }
+  .auth-main > .auth-oauth { animation-delay: 100ms; }
   .auth-main > :is(.auth-demos, .auth-switch) { animation-delay: 120ms; }
   .auth-notice, .auth-mismatch { animation: page-enter 200ms var(--auth-ease); }
   .auth-landscape path {
@@ -184,6 +231,7 @@ footer.auth-bar a:hover { color: var(--public-accent); }
   .auth-submit, .auth-demos button {
     transition: transform 150ms var(--auth-ease), border-color 150ms;
   }
+  .auth-oauth-button { transition: transform 150ms var(--auth-ease), border-color 150ms, background-color 150ms; }
   .auth-submit:enabled:active, .auth-demos button:enabled:active { transform: scale(.98); }
   .auth-control > svg, .auth-submit > svg, footer.auth-bar svg {
     transition: transform 180ms var(--auth-ease);

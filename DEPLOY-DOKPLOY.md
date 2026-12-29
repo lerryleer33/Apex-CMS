@@ -107,6 +107,15 @@ MAIL_FROM=Nama Studio <link@domain-anda>
 # ADMIN_PASSWORD=password-yang-kuat
 # ADMIN_NAME=Nama Anda
 
+# Login dengan Google / GitHub (opsional). Tombol hanya muncul kalau
+# client id DAN secret terisi. Callback yang didaftarkan di provider:
+#   https://domain-anda/api/auth/oauth/google/callback
+#   https://domain-anda/api/auth/oauth/github/callback
+# GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+# GOOGLE_CLIENT_SECRET=your-google-client-secret
+# GITHUB_CLIENT_ID=your-github-client-id
+# GITHUB_CLIENT_SECRET=your-github-client-secret
+
 # JANGAN set DATABASE_URL kalau database-nya service di Compose yang sama:
 # default compose sudah menunjuk ke sana. Isi hanya untuk Postgres di luar stack.
 # DATABASE_URL=postgres://cms:PASSWORD_ANDA@db:5432/cms?sslmode=disable

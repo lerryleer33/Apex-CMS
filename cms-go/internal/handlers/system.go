@@ -13,6 +13,7 @@ import (
 	"moderncms/internal/auth"
 	"moderncms/internal/introspect"
 	"moderncms/internal/mail"
+	"moderncms/internal/oauth"
 	"moderncms/internal/ratelimit"
 	"moderncms/internal/storage"
 	"moderncms/internal/store"
@@ -33,6 +34,7 @@ type Deps struct {
 	Storage    storage.Store       // media backend: local disk or S3-compatible
 	Mail       mail.Sender         // transactional email; nil falls back to the server log
 	Introspect *introspect.Scanner // frontend schema scanner (Admin-only)
+	OAuth      *oauth.Service      // Google / GitHub sign-in; nil reads provider env on demand
 	ScanGate   sync.Mutex          // one outbound scan at a time
 }
 
@@ -107,6 +109,9 @@ func (d *Deps) Health(c *gin.Context) {
 			// Where password-reset links are delivered: "resend" or "none" (the
 			// server log). The studio words its recovery steps from this.
 			"mail": d.mailKind(),
+			// Which social sign-in providers are configured on this
+			// deployment. The auth screens render only these buttons.
+			"oauth": d.oauthService().Enabled(),
 		},
 	})
 }
