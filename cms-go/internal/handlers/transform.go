@@ -12,6 +12,9 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"os"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -124,6 +127,17 @@ func transformETag(parts ...interface{}) string {
 // driver, external URLs through the SSRF guard.
 func (d *Deps) readAssetBytes(c *gin.Context, url string) ([]byte, error) {
 	if strings.HasPrefix(url, "/uploads/") && d.Storage != nil {
+		// LocalStore is deliberately not an Opener (that switches the
+		// /uploads route to the proxy), so read its files directly.
+		if local, ok := d.Storage.(*storage.LocalStore); ok {
+			key := strings.TrimPrefix(url, "/uploads/")
+			clean := path.Clean("/" + key)
+			full := filepath.Join(local.Dir, filepath.FromSlash(strings.TrimPrefix(clean, "/")))
+			if !strings.HasPrefix(full, filepath.Clean(local.Dir)+string(filepath.Separator)) {
+				return nil, fmt.Errorf("invalid asset path")
+			}
+			return os.ReadFile(full)
+		}
 		obj, err := storage.Open(c.Request.Context(), d.Storage, strings.TrimPrefix(url, "/uploads/"))
 		if err != nil {
 			return nil, err
