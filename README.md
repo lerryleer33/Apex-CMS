@@ -466,6 +466,14 @@ All AI endpoints follow the same contract:
 
 ---
 
+## SDK & Documentation
+
+TypeScript client in [`sdk/`](sdk/README.md) (`@apex-cms/sdk`, zero
+dependencies) and full guides in [`docs/`](docs/README.md): getting
+started, content API, relations, permissions, media transforms,
+GraphQL, forms/comments/analytics, webhooks & hooks, AI, MCP, backup,
+deployment, and the complete API reference.
+
 ## GraphQL
 
 `POST /api/graphql` with `{"query": "...", "variables": {...}}` reads the same

@@ -333,6 +333,7 @@ func main() {
 	media := api.Group("/media")
 	{
 		media.GET("", middleware.RequireAuthenticated(), deps.ListMedia)
+		media.GET("/transform", deps.TransformMedia)
 		media.POST("/ai-alt-text", aiWrite, deps.AIAltText)
 		media.POST("/upload", aiWrite, deps.UploadMedia)
 		media.POST("/import", aiWrite, deps.ImportMedia)

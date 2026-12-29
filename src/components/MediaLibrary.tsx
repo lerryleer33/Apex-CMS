@@ -969,6 +969,14 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                         <div className="flex items-center gap-1.5">
                                             <button
                                                 type="button"
+                                                onClick={() => handleCopy(`${window.location.origin}/api/media/transform?id=${asset.id}&w=800`, 'Transform URL')}
+                                                className="px-1.5 py-0.5 border border-rule hover:text-ink rounded transition-colors cursor-pointer text-[10px]"
+                                                title="Copy resized image URL (w=800; adjust w/h/fit/q/format)"
+                                            >
+                                                {copiedUrl === 'Transform URL' ? 'Copied' : 'w=800'}
+                                            </button>
+                                            <button
+                                                type="button"
                                                 onClick={() => handleCopy(asset.url, 'Asset URL')}
                                                 className="p-1 hover:text-ink rounded transition-colors cursor-pointer"
                                                 title="Copy direct asset URL"
