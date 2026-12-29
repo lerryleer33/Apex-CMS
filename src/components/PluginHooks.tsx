@@ -41,35 +41,46 @@ export const PluginHooks: React.FC = () => {
 
   if (!permissions.canManageWebhooks) return null;
 
-  const create = async () => {
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
     setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Permintaan gagal');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const create = () => run(async () => {
     const res = await authFetch('/api/hooks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(form),
     });
-    const payload = await res.json();
-    if (!res.ok || !payload.success) {
-      setError(payload.error || 'Gagal membuat hook');
-      return;
-    }
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || !payload?.success) throw new Error(payload?.error || 'Gagal membuat hook');
     setForm({ name: '', event: 'content.before_create', collection: '', url: '', secret: '', failClosed: false });
-    void load();
-  };
-
-  const toggle = async (hook: Hook) => {
-    await authFetch(`/api/hooks/${hook.id}`, {
+    await load();
+  });
+  const toggle = (hook: Hook) => run(async () => {
+    const res = await authFetch(`/api/hooks/${hook.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: !hook.enabled }),
     });
-    void load();
-  };
-
-  const remove = async (id: string) => {
-    await authFetch(`/api/hooks/${id}`, { method: 'DELETE' });
-    void load();
-  };
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || !payload?.success) throw new Error(payload?.error || 'Gagal mengubah hook');
+    await load();
+  });
+  const remove = (id: string) => run(async () => {
+    const res = await authFetch(`/api/hooks/${id}`, { method: 'DELETE' });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || !payload?.success) throw new Error(payload?.error || 'Gagal menghapus hook');
+    await load();
+  });
 
   const inputCls = 'bg-paper border border-rule px-2.5 py-1.5 text-sm text-ink w-full';
 
@@ -102,7 +113,7 @@ export const PluginHooks: React.FC = () => {
             onChange={e => setForm({ ...form, collection: e.target.value })} />
           <input className={inputCls} placeholder="https://endpoint-kamu/hook" value={form.url}
             onChange={e => setForm({ ...form, url: e.target.value })} />
-          <input className={inputCls} placeholder="Secret HMAC (opsional)" value={form.secret}
+          <input type="password" className={inputCls} placeholder="Secret HMAC (opsional)" value={form.secret}
             onChange={e => setForm({ ...form, secret: e.target.value })} />
           <label className="flex items-center gap-2 text-sm text-ink-soft px-1">
             <input type="checkbox" checked={form.failClosed}
@@ -110,7 +121,7 @@ export const PluginHooks: React.FC = () => {
             Fail-closed (error hook = simpan ditolak)
           </label>
         </div>
-        <button type="button" onClick={() => void create()} disabled={!form.url}
+        <button type="button" onClick={() => void create()} disabled={!form.url || busy}
           className="btn-editorial inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
           <Plus className="w-3.5 h-3.5" />
           <span className="font-mono text-[10px] uppercase tracking-[0.14em]">Tambah hook</span>

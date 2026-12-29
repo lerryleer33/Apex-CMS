@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquare, RefreshCw, Trash2, Check, ShieldAlert, Clock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -28,15 +28,18 @@ const FILTERS = [
  * author email or IP.
  */
 export const CommentsManager: React.FC = () => {
-  const { authFetch } = useAuth();
+  const { authFetch, currentUser } = useAuth();
   const [items, setItems] = useState<CommentItem[]>([]);
   const [total, setTotal] = useState(0);
   const [filter, setFilter] = useState<string>('pending');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const origin = window.location.origin;
+  const wsParam = currentUser?.workspaceId && currentUser.workspaceId !== 'default' ? `?workspace=${currentUser.workspaceId}` : '';
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
     try {
@@ -44,30 +47,32 @@ export const CommentsManager: React.FC = () => {
       const res = await authFetch(`/api/comments${q}`);
       const payload = await res.json();
       if (!res.ok || !payload.success) throw new Error(payload.error || 'Gagal memuat komentar');
+      if (seq !== loadSeq.current) return;
       setItems(payload.data || []);
       setTotal(payload.meta?.total ?? (payload.data || []).length);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Gagal memuat komentar');
+      if (seq === loadSeq.current) setError(e instanceof Error ? e.message : 'Gagal memuat komentar');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [authFetch, filter]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const setStatus = async (id: string, status: CommentItem['status']) => {
-    const res = await authFetch(`/api/comments/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) void load();
+  const mutate = async (id: string, init: RequestInit) => {
+    setError(null);
+    try {
+      const res = await authFetch(`/api/comments/${id}`, init);
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.success) throw new Error(payload?.error || 'Perubahan gagal disimpan');
+      void load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Perubahan gagal disimpan');
+    }
   };
-
-  const remove = async (id: string) => {
-    const res = await authFetch(`/api/comments/${id}`, { method: 'DELETE' });
-    if (res.ok) void load();
-  };
+  const setStatus = (id: string, status: CommentItem['status']) =>
+    mutate(id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
+  const remove = (id: string) => mutate(id, { method: 'DELETE' });
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-4">
@@ -83,7 +88,7 @@ export const CommentsManager: React.FC = () => {
         </div>
         <div className="px-5 py-4 space-y-3">
           <p className="text-ink-soft text-sm leading-relaxed max-w-2xl">
-            Website mengirim komentar ke <code className="font-mono">POST {origin}/api/comments/posts/&lt;slug-artikel&gt;</code> dengan
+            Website mengirim komentar ke <code className="font-mono">POST {origin}/api/comments/&lt;koleksi&gt;/&lt;slug-artikel&gt;{wsParam}</code> dengan
             JSON <code className="font-mono">{'{"name","email","body"}'}</code> dan membaca yang sudah disetujui dari endpoint yang sama (GET).
             Komentar baru berstatus menunggu sampai kamu setujui di sini; webhook <code className="font-mono">comment.create</code> memberi tahu setiap komentar masuk.
           </p>

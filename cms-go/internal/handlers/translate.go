@@ -29,6 +29,7 @@ func (d *Deps) TranslateContent(c *gin.Context) {
 	if blocked := requireWrite(c); blocked {
 		return
 	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 	var body translateBody
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())

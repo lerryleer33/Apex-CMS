@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Inbox, RefreshCw, Trash2, Archive, MailOpen, Copy, Check } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -25,16 +25,19 @@ const FILTERS = [
  * also fan out through webhooks subscribed to form.submit.
  */
 export const FormInbox: React.FC = () => {
-  const { authFetch } = useAuth();
+  const { authFetch, currentUser } = useAuth();
   const [items, setItems] = useState<Submission[]>([]);
   const [total, setTotal] = useState(0);
   const [filter, setFilter] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const endpoint = `${window.location.origin}/api/forms/kontak`;
+  const wsParam = currentUser?.workspaceId && currentUser.workspaceId !== 'default' ? `?workspace=${currentUser.workspaceId}` : '';
+  const endpoint = `${window.location.origin}/api/forms/kontak${wsParam}`;
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
     try {
@@ -42,30 +45,32 @@ export const FormInbox: React.FC = () => {
       const res = await authFetch(`/api/form-submissions${q}`);
       const payload = await res.json();
       if (!res.ok || !payload.success) throw new Error(payload.error || 'Gagal memuat inbox');
+      if (seq !== loadSeq.current) return;
       setItems(payload.data || []);
       setTotal(payload.meta?.total ?? (payload.data || []).length);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Gagal memuat inbox');
+      if (seq === loadSeq.current) setError(e instanceof Error ? e.message : 'Gagal memuat inbox');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [authFetch, filter]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const setStatus = async (id: string, status: Submission['status']) => {
-    const res = await authFetch(`/api/form-submissions/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) void load();
+  const mutate = async (id: string, init: RequestInit) => {
+    setError(null);
+    try {
+      const res = await authFetch(`/api/form-submissions/${id}`, init);
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.success) throw new Error(payload?.error || 'Perubahan gagal disimpan');
+      void load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Perubahan gagal disimpan');
+    }
   };
-
-  const remove = async (id: string) => {
-    const res = await authFetch(`/api/form-submissions/${id}`, { method: 'DELETE' });
-    if (res.ok) void load();
-  };
+  const setStatus = (id: string, status: Submission['status']) =>
+    mutate(id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
+  const remove = (id: string) => mutate(id, { method: 'DELETE' });
 
   const copyEndpoint = async () => {
     try {

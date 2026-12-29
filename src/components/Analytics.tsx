@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart3, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -19,32 +19,36 @@ const RANGES = [7, 30, 90] as const;
  * fetch on page load.
  */
 export const Analytics: React.FC = () => {
-  const { authFetch } = useAuth();
+  const { authFetch, currentUser } = useAuth();
   const [days, setDays] = useState<number>(30);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const origin = window.location.origin;
+  const wsParam = currentUser?.workspaceId && currentUser.workspaceId !== 'default' ? `?workspace=${currentUser.workspaceId}` : '';
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
     try {
       const res = await authFetch(`/api/analytics/summary?days=${days}`);
       const payload = await res.json();
       if (!res.ok || !payload.success) throw new Error(payload.error || 'Gagal memuat analytics');
+      if (seq !== loadSeq.current) return;
       setSummary(payload.data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Gagal memuat analytics');
+      if (seq === loadSeq.current) setError(e instanceof Error ? e.message : 'Gagal memuat analytics');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [authFetch, days]);
 
   useEffect(() => { void load(); }, [load]);
 
   const maxViews = Math.max(1, ...(summary?.series.map(s => s.views) || [1]));
-  const beacon = `fetch('${origin}/api/analytics/view', {\n  method: 'POST',\n  headers: { 'Content-Type': 'application/json' },\n  body: JSON.stringify({ path: location.pathname, referrer: document.referrer })\n})`;
+  const beacon = `fetch('${origin}/api/analytics/view${wsParam}', {\n  method: 'POST',\n  headers: { 'Content-Type': 'application/json' },\n  body: JSON.stringify({ path: location.pathname, referrer: document.referrer })\n})`;
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-4">
@@ -82,7 +86,7 @@ export const Analytics: React.FC = () => {
                   <p className="text-ink text-2xl font-semibold mt-1">{summary.views.toLocaleString('id-ID')}</p>
                 </div>
                 <div className="border border-rule p-3">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">Pengunjung unik</p>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">Unik harian terakumulasi</p>
                   <p className="text-ink text-2xl font-semibold mt-1">{summary.uniques.toLocaleString('id-ID')}</p>
                 </div>
                 <div className="border border-rule p-3">
@@ -125,7 +129,7 @@ export const Analytics: React.FC = () => {
         </div>
       </section>
 
-      {summary && summary.topPages.length > 0 && (
+      {summary && !loading && !error && summary.topPages.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <section className="card-editorial">
             <div className="border-b border-rule px-5 py-3">

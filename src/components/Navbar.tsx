@@ -152,7 +152,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <nav className="flex-1 overflow-y-auto studio-scroll px-3 py-4 space-y-5" aria-label="Studio">
         {GROUPS.map((group) => {
           const tabs = group.tabs.filter(
-            (tab) => (tab.key !== 'users' && tab.key !== 'settings') || permissions.canManageCollections
+            (tab) => ((tab.key !== 'users' && tab.key !== 'settings') || permissions.canManageCollections)
+              && ((tab.key !== 'inbox' && tab.key !== 'comments' && tab.key !== 'analytics') || permissions.canWriteContent)
           );
           if (tabs.length === 0) return null;
           return (

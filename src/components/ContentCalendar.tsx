@@ -17,6 +17,7 @@ function titleOf(item: ContentItem): string {
 }
 
 function dateOf(item: ContentItem): Date | null {
+  if (item.status === 'draft' && !item.publishAt) return null;
   const raw = item.status === 'draft' && item.publishAt
     ? item.publishAt
     : item.publishedAt || item.createdAt;
@@ -104,7 +105,7 @@ export const ContentCalendar: React.FC<Props> = ({ items, onSelectItem, onResche
         key={item.id}
         type="button"
         draggable={isScheduled && permissions.canWriteContent}
-        onDragStart={() => setDragId(item.id)}
+        onDragStart={(e) => { e.dataTransfer.setData('text/plain', item.id); setDragId(item.id); }}
         onDragEnd={() => setDragId(null)}
         onClick={() => onSelectItem(item)}
         title={`${titleOf(item)} · ${item.collectionSlug} · ${item.status}${time ? ` · ${time}` : ''}`}
@@ -169,7 +170,7 @@ export const ContentCalendar: React.FC<Props> = ({ items, onSelectItem, onResche
             return (
               <div
                 key={key}
-                onDragOver={e => { if (dragId) e.preventDefault(); }}
+                onDragOver={e => { if (dragId && day >= new Date(new Date().setHours(0, 0, 0, 0))) e.preventDefault(); }}
                 onDrop={e => {
                   e.preventDefault();
                   const item = items.find(i => i.id === dragId);

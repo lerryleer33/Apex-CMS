@@ -81,6 +81,14 @@ func (d *Deps) SubmitComment(c *gin.Context) {
 		return
 	}
 
+	if parentID := strings.TrimSpace(body.ParentID); parentID != "" {
+		parent, err := d.Queries.GetComment(ctx, parentID)
+		if err != nil || parent == nil || parent.CollectionSlug != collection || parent.ItemSlug != item.Slug || parent.Status == "spam" {
+			fail(c, http.StatusBadRequest, "parentId does not belong to this item")
+			return
+		}
+	}
+
 	status := "pending"
 	if strings.Count(strings.ToLower(text), "http") > 3 {
 		status = "spam"
@@ -123,9 +131,15 @@ func (d *Deps) ListPublicComments(c *gin.Context) {
 		}
 		ctx = auth.WithWorkspace(ctx, ws)
 	}
+	collection, slug := slugify(c.Param("collection")), slugify(c.Param("slug"))
+	item, err := d.Queries.GetContent(ctx, collection, slug)
+	if err != nil || item == nil || item.Status != store.StatusPublished {
+		ok(c, []store.Comment{}, gin.H{"meta": gin.H{"total": 0}})
+		return
+	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	comments, total, err := d.Queries.ListComments(ctx,
-		slugify(c.Param("collection")), slugify(c.Param("slug")), "approved", limit, true)
+		collection, item.Slug, "approved", limit, true)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return

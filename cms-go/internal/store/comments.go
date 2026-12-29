@@ -89,3 +89,17 @@ func (q *Queries) DeleteComment(ctx context.Context, id string) (bool, error) {
 	}
 	return tag.RowsAffected() > 0, nil
 }
+
+// GetComment reads one comment in the workspace, for parent validation.
+func (q *Queries) GetComment(ctx context.Context, id string) (*Comment, error) {
+	ws := auth.WorkspaceFromContext(ctx)
+	var cm Comment
+	err := q.Pool.QueryRow(ctx,
+		`SELECT id, collection_slug, item_slug, parent_id, author_name, author_email, body, status, source_ip, created_at
+		 FROM comments WHERE workspace_id=$1 AND id=$2`, ws, id).
+		Scan(&cm.ID, &cm.CollectionSlug, &cm.ItemSlug, &cm.ParentID, &cm.AuthorName, &cm.AuthorEmail, &cm.Body, &cm.Status, &cm.SourceIP, &cm.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &cm, nil
+}

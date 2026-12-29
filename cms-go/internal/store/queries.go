@@ -218,6 +218,26 @@ func (q *Queries) ListAllContent(ctx context.Context) ([]ContentItem, error) {
 	return scanContentItems(rows)
 }
 
+// GetContentBySlug matches the slug column only, unlike GetContent whose
+// id-or-slug match is for API convenience. Backup import needs the exact
+// row it would overwrite.
+func (q *Queries) GetContentBySlug(ctx context.Context, collection, slug string) (*ContentItem, error) {
+	ws := auth.WorkspaceFromContext(ctx)
+	var it ContentItem
+	var data, seo []byte
+	err := q.Pool.QueryRow(ctx,
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items WHERE workspace_id = $1 AND collection_slug = $2 AND slug = $3 AND deleted_at IS NULL`,
+		ws, collection, slug).
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy)
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(data, &it.Data)
+	_ = json.Unmarshal(seo, &it.SEO)
+	return &it, nil
+}
+
 func (q *Queries) GetContent(ctx context.Context, collection, idOrSlug string) (*ContentItem, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	var it ContentItem

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -106,6 +107,7 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 	counts := gin.H{"collections": 0, "contentCreated": 0, "contentUpdated": 0, "media": 0, "skipped": 0}
 
 	for _, col := range backup.Collections {
+		col.Slug = slugify(col.Slug)
 		if col.Slug == "" {
 			counts["skipped"] = counts["skipped"].(int) + 1
 			continue
@@ -134,6 +136,7 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 	}
 
 	for _, item := range backup.Content {
+		item.CollectionSlug = slugify(item.CollectionSlug)
 		if item.CollectionSlug == "" || item.Slug == "" {
 			counts["skipped"] = counts["skipped"].(int) + 1
 			continue
@@ -143,7 +146,23 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 		default:
 			item.Status = store.StatusDraft
 		}
-		existing, err := d.Queries.GetContent(ctx, item.CollectionSlug, item.Slug)
+		// Same rules as the normal write path: the collection must exist
+		// and the data must satisfy its schema, or the row is skipped
+		// and counted instead of landing as an orphan or corrupt item.
+		col, cerr := d.Queries.GetCollectionBySlugOrID(ctx, item.CollectionSlug)
+		if cerr != nil || col == nil {
+			counts["skipped"] = counts["skipped"].(int) + 1
+			continue
+		}
+		item.CollectionSlug = col.Slug
+		if err := validateContentData(col, item.Data, item.Status == store.StatusPublished); err != nil {
+			counts["skipped"] = counts["skipped"].(int) + 1
+			continue
+		}
+		if item.PublishAt != nil && item.Status != store.StatusDraft {
+			item.PublishAt = nil
+		}
+		existing, err := d.Queries.GetContentBySlug(ctx, item.CollectionSlug, item.Slug)
 		if err == nil && existing != nil {
 			dataPatch, _ := json.Marshal(item.Data)
 			seoPatch, _ := json.Marshal(item.SEO)
@@ -179,7 +198,11 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 	}
 
 	for _, asset := range backup.Media {
-		if asset.ID == "" || asset.URL == "" {
+		// A local /uploads URL in a backup could claim another tenant's
+		// file (deleting the row deletes the file), the exact hole
+		// CreateMedia closes. Only absolute http(s) media travels.
+		if asset.ID == "" || asset.URL == "" ||
+			!(strings.HasPrefix(asset.URL, "https://") || strings.HasPrefix(asset.URL, "http://")) {
 			counts["skipped"] = counts["skipped"].(int) + 1
 			continue
 		}

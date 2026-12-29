@@ -34,8 +34,9 @@ type gqlField struct {
 }
 
 type gqlParser struct {
-	src string
-	pos int
+	src   string
+	pos   int
+	depth int
 }
 
 func (p *gqlParser) skipSpace() {
@@ -165,6 +166,11 @@ func (p *gqlParser) value(vars map[string]any) (any, error) {
 }
 
 func (p *gqlParser) selectionSet(vars map[string]any) ([]gqlField, error) {
+	p.depth++
+	if p.depth > 12 {
+		return nil, fmt.Errorf("selection set nested too deeply")
+	}
+	defer func() { p.depth-- }()
 	if err := p.expect('{'); err != nil {
 		return nil, err
 	}
@@ -409,6 +415,7 @@ func argInt(args map[string]any, key string, fallback int) int {
 // follows the REST rules: anonymous and Viewer identities only ever see
 // published content, whatever status argument they pass.
 func (d *Deps) GraphQL(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 	var body struct {
 		Query     string         `json:"query"`
 		Variables map[string]any `json:"variables"`
@@ -427,6 +434,10 @@ func (d *Deps) GraphQL(c *gin.Context) {
 		return
 	}
 
+	if len(fields) > 20 {
+		c.JSON(http.StatusBadRequest, gin.H{"errors": []gin.H{{"message": "too many root fields (max 20)"}}})
+		return
+	}
 	ctx := c.Request.Context()
 	publicReader := !middleware.CanReadUnpublished(c)
 	data := map[string]any{}
@@ -434,6 +445,8 @@ func (d *Deps) GraphQL(c *gin.Context) {
 
 	for _, field := range fields {
 		switch field.Name {
+		case "__typename":
+			data[field.Alias] = "Query"
 		case "collections":
 			cols, err := d.Queries.ListCollections(ctx)
 			if err != nil {
@@ -458,8 +471,22 @@ func (d *Deps) GraphQL(c *gin.Context) {
 			if publicReader {
 				status = string(store.StatusPublished)
 			}
+			if status != "" && status != string(store.StatusDraft) && status != string(store.StatusPublished) && status != string(store.StatusArchived) {
+				errs = append(errs, gin.H{"message": "status must be draft, published or archived", "path": []string{field.Alias}})
+				data[field.Alias] = nil
+				continue
+			}
 			limit := argInt(field.Args, "limit", 50)
+			if limit < 1 {
+				limit = 1
+			}
+			if limit > 200 {
+				limit = 200
+			}
 			offset := argInt(field.Args, "offset", 0)
+			if offset < 0 {
+				offset = 0
+			}
 			items, _, err := d.Queries.ListContentPage(ctx, collection, status, argString(field.Args, "search"), "", true, limit, offset)
 			if err != nil {
 				errs = append(errs, gin.H{"message": err.Error(), "path": []string{field.Alias}})

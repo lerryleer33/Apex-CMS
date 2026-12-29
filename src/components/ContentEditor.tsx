@@ -412,9 +412,10 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
       }
       if (Object.keys(updates).length === 0) throw new Error('Provider tidak mengembalikan field yang bisa dipakai');
       setFormData(prev => ({ ...prev, ...updates }));
+      const missing = Object.keys(texts).filter(k => !(k in updates));
       setAiFeedbackToast({
-        text: `${Object.keys(updates).length} field diterjemahkan ke ${targetLang === 'en' ? 'English' : 'Bahasa Indonesia'}. Periksa lalu simpan.`,
-        type: 'success'
+        text: `${Object.keys(updates).length} field diterjemahkan ke ${targetLang === 'en' ? 'English' : 'Bahasa Indonesia'}${missing.length ? `; tidak kembali: ${missing.join(', ')}` : ''}. Periksa lalu simpan.`,
+        type: missing.length ? 'info' : 'success'
       });
     } catch (err) {
       setAiFeedbackToast({ text: `Translate error: ${readFailure(err) || 'periksa log backend'}`, type: 'error' });

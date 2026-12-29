@@ -133,7 +133,10 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	if body.Data != nil {
+	if c.GetHeader("X-CMS-Hook-Depth") == "" {
+		if body.Data == nil {
+			body.Data = map[string]json.RawMessage{}
+		}
 		hooked, herr := d.runHooks(ctx, store.HookBeforeCreate, collection, body.Slug, string(body.Status), body.Data)
 		if herr != nil {
 			fail(c, http.StatusUnprocessableEntity, herr.Error())
@@ -271,7 +274,7 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 		}
 	}
 
-	if patch.Data != nil {
+	if c.GetHeader("X-CMS-Hook-Depth") == "" {
 		merged := make(map[string]json.RawMessage, len(cur.Data))
 		for k, v := range cur.Data {
 			merged[k] = v
@@ -288,7 +291,31 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 			fail(c, http.StatusUnprocessableEntity, herr.Error())
 			return
 		}
-		patch.Data = hooked
+		if col, cerr := d.Queries.GetCollectionBySlugOrID(c.Request.Context(), cur.CollectionSlug); cerr == nil {
+			if err := validateContentData(col, hooked, effectiveStatus == store.StatusPublished); err != nil {
+				fail(c, http.StatusUnprocessableEntity, "hook output failed validation: "+err.Error())
+				return
+			}
+		}
+		// Only fields the hook actually changed become the patch, so a
+		// concurrent edit to another field is not overwritten by the
+		// snapshot the hook saw.
+		changed := map[string]json.RawMessage{}
+		for k, v := range hooked {
+			if old, present := merged[k]; !present || string(old) != string(v) {
+				changed[k] = v
+			}
+		}
+		if patch.Data == nil && len(changed) == 0 {
+			// status-only update, hook approved unchanged
+		} else {
+			if patch.Data == nil {
+				patch.Data = map[string]json.RawMessage{}
+			}
+			for k, v := range changed {
+				patch.Data[k] = v
+			}
+		}
 	}
 
 	var statusPtr, slugPtr *string

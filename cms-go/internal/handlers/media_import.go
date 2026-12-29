@@ -40,6 +40,8 @@ type importMediaBody struct {
 // and storage pipeline as a studio upload runs on the fetched or decoded
 // bytes, and the asset lands in the media library with a real URL.
 func (d *Deps) ImportMedia(c *gin.Context) {
+	// 25 MB of file is ~34 MB of base64; cap before decoding anything.
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 36<<20)
 	if blocked := requireWrite(c); blocked {
 		return
 	}
@@ -117,24 +119,50 @@ func fetchImportBytes(c *gin.Context, body importMediaBody) ([]byte, string, int
 		return raw, body.Filename, 0, ""
 	}
 
-	if err := introspect.ValidatePublicURL(c.Request.Context(), body.URL); err != nil {
-		return nil, "", http.StatusBadRequest, "url rejected: " + err.Error()
-	}
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, body.URL, nil)
-	if err != nil {
-		return nil, "", http.StatusBadRequest, "url is not a valid address"
-	}
-	req.Header.Set("User-Agent", "ApexCMS-MediaImport/1.0")
-	req.Header.Set("Accept", "image/*,application/pdf")
-	res, err := introspect.PublicHTTPClient(30 * time.Second).Do(req)
-	if err != nil {
-		return nil, "", http.StatusBadGateway, "could not fetch url: " + err.Error()
+	// Resolve normalizes the URL (bare host -> https, userinfo dropped)
+	// and validates it; fetch the normalized form, never the raw input.
+	// Redirects are followed manually, revalidating every hop, because
+	// CDN image URLs redirect as a matter of course.
+	fetcher := introspect.NewFetcher(introspect.DefaultConfig())
+	current := body.URL
+	var res *http.Response
+	for hop := 0; ; hop++ {
+		resolved, err := fetcher.Resolve(c.Request.Context(), current)
+		if err != nil {
+			return nil, "", http.StatusBadRequest, "url rejected: " + err.Error()
+		}
+		req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, resolved.String(), nil)
+		if err != nil {
+			return nil, "", http.StatusBadRequest, "url is not a valid address"
+		}
+		req.Header.Set("User-Agent", "ApexCMS-MediaImport/1.0")
+		req.Header.Set("Accept", "image/*,application/pdf")
+		res, err = introspect.PublicHTTPClient(30 * time.Second).Do(req)
+		if err != nil {
+			return nil, "", http.StatusBadGateway, "could not fetch url: " + err.Error()
+		}
+		if res.StatusCode >= 300 && res.StatusCode < 400 && res.Header.Get("Location") != "" {
+			next := res.Header.Get("Location")
+			res.Body.Close()
+			if hop >= 3 {
+				return nil, "", http.StatusBadGateway, "url redirected too many times"
+			}
+			if ref, err := url.Parse(next); err == nil && !ref.IsAbs() {
+				next = resolved.ResolveReference(ref).String()
+			}
+			current = next
+			continue
+		}
+		break
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return nil, "", http.StatusBadGateway, "url answered HTTP " + res.Status
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxUploadBytes+1))
+	if err == nil && len(raw) == 0 {
+		return nil, "", http.StatusBadGateway, "url answered with an empty file"
+	}
 	if err != nil {
 		return nil, "", http.StatusBadGateway, "could not read url response"
 	}

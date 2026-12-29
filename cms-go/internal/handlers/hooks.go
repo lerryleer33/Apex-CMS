@@ -39,6 +39,7 @@ func (d *Deps) ListHooks(c *gin.Context) {
 }
 
 func (d *Deps) CreateHook(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 	var body struct {
 		Name       string `json:"name"`
 		Event      string `json:"event"`
@@ -55,10 +56,12 @@ func (d *Deps) CreateHook(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "event must be content.before_create or content.before_update")
 		return
 	}
-	if err := introspect.ValidatePublicURL(c.Request.Context(), strings.TrimSpace(body.URL)); err != nil {
+	resolved, err := introspect.NewFetcher(introspect.DefaultConfig()).Resolve(c.Request.Context(), strings.TrimSpace(body.URL))
+	if err != nil {
 		fail(c, http.StatusBadRequest, "url must be a public https URL: "+err.Error())
 		return
 	}
+	body.URL = resolved.String()
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
 		name = body.Event
@@ -125,6 +128,9 @@ func (d *Deps) runHooks(ctx context.Context, event, collection, slug, status str
 		log.Printf("[hooks] lookup failed for %s/%s: %v", event, collection, err)
 		return data, nil // a broken hook table must not brick saving
 	}
+	if len(hooks) > 10 {
+		hooks = hooks[:10]
+	}
 	for _, hook := range hooks {
 		next, err := callHook(ctx, hook, event, collection, slug, status, data)
 		if err != nil {
@@ -156,6 +162,7 @@ func callHook(ctx context.Context, hook store.PluginHook, event, collection, slu
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-CMS-Hook", event)
+	req.Header.Set("X-CMS-Hook-Depth", "1")
 	if hook.Secret != "" {
 		mac := hmac.New(sha256.New, []byte(hook.Secret))
 		mac.Write(payload)
