@@ -473,7 +473,7 @@ Official clients, all zero-dependency: [TypeScript](sdk/README.md)
 (`pip install apex-cms`), [PHP](sdk-php/README.md)
 (`composer require apex-cms/sdk`), and [Go](sdk-go/README.md)
 (`go get github.com/lerryleer33/Modern-headless-CMS/sdk-go`).
-Full guides in [`docs/`](docs/README.md): getting
+Open `/docs` on any running Apex deployment, or browse the [documentation in this repository](docs/README.md). The guides cover getting
 started, content API, relations, permissions, media transforms,
 GraphQL, forms/comments/analytics, webhooks & hooks, AI, MCP, backup,
 deployment, and the complete API reference.

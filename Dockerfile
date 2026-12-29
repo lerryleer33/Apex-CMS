@@ -22,6 +22,11 @@ RUN pnpm install --frozen-lockfile
 
 COPY index.html vite.config.ts tsconfig.json ./
 COPY src ./src
+COPY docs ./docs
+COPY sdk/README.md ./sdk/README.md
+COPY sdk-go/README.md ./sdk-go/README.md
+COPY sdk-php/README.md ./sdk-php/README.md
+COPY sdk-python/README.md ./sdk-python/README.md
 COPY public ./public
 
 # No build-time secrets: the SPA talks to the API on the same origin.

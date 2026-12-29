@@ -1,6 +1,6 @@
 # Apex CMS Go SDK
 
-Official Go client for [Apex CMS](../../docs/README.md) (Modern Headless CMS).
+Official Go client for [Apex CMS](../docs/README.md) (Modern Headless CMS).
 Zero dependencies, Go 1.22+.
 
 ```bash

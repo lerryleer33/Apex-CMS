@@ -36,7 +36,7 @@ match field types, select values must be defined options, required
 fields must be filled when publishing, relation slugs must exist.
 Drafts may be incomplete. `publishAt` on a draft schedules automatic
 publishing. Every update stores a revision; restore via
-`GET /api/revisions/:itemId` and the studio History tab.
+`GET /api/revisions/:collection/:id` lists revisions. Restore from the Studio History tab or use `POST /api/revisions/:collection/:id/:revisionId/restore`.
 
 Anonymous published reads carry `Cache-Control: public, s-maxage=60,
 stale-while-revalidate=300` and gzip — put a CDN in front for edge

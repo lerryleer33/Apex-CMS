@@ -1,7 +1,7 @@
 # Deployment
 
 One binary + PostgreSQL. Docker/Dokploy files ship in the repo
-(`Dockerfile`, `docker-compose.dokploy.yml`, `DEPLOY-DOKPLOY.md`).
+(`Dockerfile`, `docker-compose.dokploy.yml`). Follow the [Dokploy deployment walkthrough](../DEPLOY-DOKPLOY.md) for platform setup, environment variables, and troubleshooting. See [Getting started](getting-started.md) for a local build.
 
 Required environment: `DATABASE_URL`, `JWT_SECRET`. Recommended:
 `APP_URL` (required when email is on), `TRUSTED_PROXIES` behind

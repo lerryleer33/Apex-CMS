@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useState, useEffect, ReactNode } from 'react';
 import { ManagedUser, UserProfile, UserRole, RolePermissions } from '../types';
-import { resolveRoute } from '../routes';
+import { PATHS, resolveRoute } from '../routes';
 
 /** Deployment capabilities reported by GET /api/health (public endpoint). */
 export interface DeploymentInfo {
@@ -78,6 +78,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
 
 export type AuthScreen =
   | 'landing'
+  | 'docs'
   | 'login'
   | 'register'
   | 'forgot'
@@ -86,30 +87,12 @@ export type AuthScreen =
   | 'studio'
   | 'not-found';
 
-/** Map an auth screen to its URL path. */
-const pathForScreen = (screen: AuthScreen): string =>
-  screen === 'login'
-    ? '/login'
-    : screen === 'register'
-      ? '/register'
-      : screen === 'forgot'
-        ? '/forgot-password'
-        : screen === 'reset'
-          ? '/reset-password'
-          : screen === 'verify'
-            ? '/verify-email'
-            : screen === 'studio'
-            ? '/studio'
-            : screen === 'not-found'
-              ? '/404'
-              : '/';
-
 /**
  * If the visitor arrived via a legacy path (e.g. /signin, /#/studio), rewrite
  * the URL to the canonical route so the address bar always shows the right path.
  */
 const canonicalizeLegacyPath = (screen: AuthScreen) => {
-  const canonical = pathForScreen(screen);
+  const canonical = PATHS[screen];
   if (screen !== 'landing' && window.location.pathname + window.location.hash !== canonical) {
     window.history.replaceState({}, '', canonical);
   }
@@ -222,7 +205,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [authScreen, setAuthScreenState] = useState<AuthScreen>(() => {
     const screen = resolveRoute(window.location.pathname, window.location.hash);
     // Gracefully rewrite legacy paths (e.g. /signin -> /login) in the address bar.
-    if (screen !== 'landing' && screen !== 'not-found') {
+    if (screen !== 'landing' && screen !== 'docs' && screen !== 'not-found') {
       canonicalizeLegacyPath(screen);
     }
     return screen;
@@ -231,7 +214,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // Keep the URL in sync with the current screen (pushState SPA navigation).
   const setAuthScreen = (screen: AuthScreen) => {
     setAuthScreenState(screen);
-    const target = pathForScreen(screen);
+    const target = PATHS[screen];
     if (window.location.pathname !== target) {
       window.history.pushState({}, '', target);
     }

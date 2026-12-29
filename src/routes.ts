@@ -1,4 +1,4 @@
-import { AuthScreen } from './context/AuthContext';
+import type { AuthScreen } from './context/AuthContext';
 
 /**
  * Canonical SPA routes. Add new routes here so the resolver,
@@ -9,6 +9,7 @@ export type AppRoute = AuthScreen | 'not-found';
 /** Canonical path for each route. */
 export const PATHS: Record<AppRoute, string> = {
   landing: '/',
+  docs: '/docs',
   login: '/login',
   register: '/register',
   // Password recovery: /forgot-password asks for a single-use link, and
@@ -51,6 +52,8 @@ const LEGACY_ROUTES: { pattern: RegExp; to: AppRoute }[] = [
 /** Resolve a URL pathname (plus optional hash) to an app route. */
 export function resolveRoute(pathname: string, hash = ''): AppRoute {
   const path = pathname.replace(/\/+$/, '') || '/';
+
+  if (/^\/docs(?:\/[a-z0-9-]+)?$/.test(path)) return 'docs';
 
   switch (path) {
     case '/':

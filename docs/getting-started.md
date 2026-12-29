@@ -1,36 +1,37 @@
 # Getting started
 
-## Run it
+Run Apex locally, publish a post in Studio, and fetch it from the REST API. You need Git and Docker with Compose.
+
+## Start Apex locally
+
+Clone the repository and start the app and PostgreSQL using the local Compose override. Replace `you@example.com` and `replace-with-a-strong-password` with your own credentials before starting the app. Apex skips the Admin bootstrap when it detects a placeholder.
 
 ```bash
 git clone https://github.com/lerryleer33/Modern-headless-CMS.git
 cd Modern-headless-CMS
-cp .env.deploy.example .env   # set JWT_SECRET and DATABASE_URL at minimum
-docker compose -f docker-compose.dokploy.yml up -d
+
+export JWT_SECRET="$(openssl rand -hex 32)"
+export ADMIN_EMAIL="you@example.com"
+export ADMIN_PASSWORD="replace-with-a-strong-password"
+
+docker compose -f docker-compose.dokploy.yml -f docker-compose.local.yml up --build -d
+curl --fail http://localhost:3000/api/health
 ```
 
-Or build from source: `cd cms-go && go build -o cms-server .` plus
-`pnpm install && pnpm build` for the studio. The binary serves the API
-and the studio from one port (default 3000).
+Keep the same JWT secret across restarts. For a hosted install, follow the [deployment guide](deployment.md).
 
-## First steps
+## Publish your first post
 
-1. Open the studio, register the first account — it becomes Admin of
-   the default workspace. Email verification applies when Resend is
-   configured (`RESEND_API_KEY` + `APP_URL`).
-2. **Schema** → create a collection (e.g. `posts`) and add fields.
-   Field types: text, textarea, markdown, number, boolean, date,
-   select, image, slug, json, relation.
-3. **Content** → create an item, publish it.
-4. Read it back anonymously:
+1. Open [Studio](http://localhost:3000/studio) and sign in with the Admin credentials you set.
+2. In **Schema**, create a collection with slug `posts`. Add a text field with key `title` and a Markdown field with key `body`.
+3. In **Content**, select the collection and create an item titled `Hello Apex` with slug `hello-apex`. Fill in the body and publish the item.
+
+## Read it over REST
 
 ```bash
-curl https://your-cms.example/api/content/posts
+curl --fail http://localhost:3000/api/content/posts/hello-apex
 ```
 
-5. Create an API key in **API & Keys** (Viewer for frontends, Editor
-   for integrations) and use the [SDK](../sdk/README.md) or REST.
+The response includes `success: true` and your item in `data`. If you receive a 404, check the collection slug, item slug, and published status.
 
-Demo users are **off** by default; set `SEED_DEMO_USERS=1` only for
-local evaluation. `JWT_SECRET` is required — the server refuses to
-boot with a placeholder.
+For public delivery, published items can be read anonymously. For an integration that needs a credential, create a scoped key in **API & Keys**. Continue with the [SDK quick starts](sdks.md), [MCP setup](mcp.md), or [REST guide](content-api.md).

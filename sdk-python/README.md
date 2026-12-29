@@ -1,6 +1,6 @@
 # Apex CMS Python SDK
 
-Official Python client for [Apex CMS](../../docs/README.md) (Modern Headless CMS).
+Official Python client for [Apex CMS](../docs/README.md) (Modern Headless CMS).
 Zero dependencies, Python 3.9+.
 
 ```bash

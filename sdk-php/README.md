@@ -1,6 +1,6 @@
 # Apex CMS PHP SDK
 
-Official PHP client for [Apex CMS](../../docs/README.md) (Modern Headless CMS).
+Official PHP client for [Apex CMS](../docs/README.md) (Modern Headless CMS).
 Zero dependencies (cURL), PHP 8.0+.
 
 ```bash

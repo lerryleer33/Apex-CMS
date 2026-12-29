@@ -23,6 +23,7 @@ const MediaLibrary = lazy(() => import('./components/MediaLibrary').then(m => ({
 const TemplateLibrary = lazy(() => import('./components/TemplateLibrary').then(m => ({ default: m.TemplateLibrary })));
 import { RoleModal } from './components/RoleModal';
 import { LandingPage } from './components/LandingPage';
+const DocsPage = lazy(() => import('./components/DocsPage'));
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './components/AuthPages';
 import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
@@ -38,6 +39,7 @@ import { findOrderField, formatOrder, orderValue } from './utils/orderField';
 /**
  * Router map:
  * / -> Landing page (always public)
+ * /docs/:slug? -> Public documentation
  * /login -> Login page
  * /register -> Registration page
  * /forgot-password -> Ask for a single-use reset link
@@ -74,6 +76,10 @@ export default function App() {
 
   if (authScreen === 'verify') {
     return <VerifyEmailPage />;
+  }
+
+  if (authScreen === 'docs') {
+    return <Suspense fallback={<p role="status" className="p-8">Loading documentation…</p>}><DocsPage /></Suspense>;
   }
 
   if (authScreen === 'not-found') {

@@ -12,16 +12,17 @@ import React from 'react';
 
 const INLINE = /(!\[[^\]]*\]\([^)\s]+\)|\[[^\]]+\]\([^)\s]+\)|\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|_[^_\n]+_|`[^`\n]+`)/g;
 
-function inline(text: string, keyPrefix: string): React.ReactNode[] {
+function renderInline(text: string, keyPrefix: string, resolveLink?: (href: string) => string): React.ReactNode[] {
   return text.split(INLINE).filter(Boolean).map((part, i) => {
     const key = `${keyPrefix}-${i}`;
     const image = part.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
     if (image) return <img key={key} src={image[2]} alt={image[1]} className="max-w-full my-2" loading="lazy" />;
     const link = part.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
     if (link) {
-      const safe = /^(https?:|mailto:|\/|#)/i.test(link[2]);
+      const href = resolveLink?.(link[2]) ?? link[2];
+      const safe = /^(https?:|mailto:|\/|#)/i.test(href);
       return safe
-        ? <a key={key} href={link[2]} target="_blank" rel="noreferrer" className="text-accent underline underline-offset-2">{link[1]}</a>
+        ? <a key={key} href={href} target={!resolveLink ? "_blank" : undefined} rel={!resolveLink ? "noreferrer" : undefined} className="text-accent underline underline-offset-2">{link[1]}</a>
         : <span key={key}>{link[1]}</span>;
     }
     if (/^(\*\*|__).+(\*\*|__)$/.test(part)) return <strong key={key}>{part.slice(2, -2)}</strong>;
@@ -33,7 +34,17 @@ function inline(text: string, keyPrefix: string): React.ReactNode[] {
 
 const HEADING_SIZES = ['text-2xl', 'text-xl', 'text-lg', 'text-base', 'text-sm', 'text-sm'];
 
-export const Markdown: React.FC<{ text: string; className?: string }> = ({ text, className }) => {
+export const headingId = (title: string) => title.toLowerCase()
+  .replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-');
+
+interface MarkdownProps {
+  text: string;
+  className?: string;
+  resolveLink?: (href: string) => string;
+}
+
+export const Markdown: React.FC<MarkdownProps> = ({ text, className, resolveLink }) => {
+  const inline = (value: string, key: string) => renderInline(value, key, resolveLink);
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const blocks: React.ReactNode[] = [];
   let paragraph: string[] = [];
@@ -58,15 +69,35 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({ text,
   };
   const flush = () => { flushParagraph(); flushList(); };
 
-  for (const line of lines) {
+  const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
+
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (code !== null) {
       if (/^```/.test(line)) {
-        blocks.push(<pre key={blocks.length} className="my-2 p-3 bg-wash overflow-x-auto font-mono text-xs">{code.join('\n')}</pre>);
+        blocks.push(<pre tabIndex={resolveLink ? 0 : undefined} key={blocks.length} className="my-2 p-3 bg-wash overflow-x-auto font-mono text-xs">{code.join('\n')}</pre>);
         code = null;
       } else code.push(line);
       continue;
     }
     if (/^```/.test(line)) { flush(); code = []; continue; }
+
+    if (resolveLink && line.trim().startsWith('|') && /^\s*\|\s*:?-{3,}/.test(lines[index + 1] ?? '')) {
+      flush();
+      const headers = tableCells(line);
+      const rows: string[][] = [];
+      index++;
+      while (lines[index + 1]?.trim().startsWith('|')) rows.push(tableCells(lines[++index]));
+      blocks.push(
+        <div className="docs-table" key={blocks.length} tabIndex={0} role="region" aria-label={headers.join(', ')}>
+          <table>
+            <thead><tr>{headers.map((cell, i) => <th key={i} scope="col">{inline(cell, `th${i}`)}</th>)}</tr></thead>
+            <tbody>{rows.map((row, i) => <tr key={i}>{headers.map((_, j) => <td key={j}>{inline(row[j] ?? '', `td${i}-${j}`)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
 
     const heading = line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
@@ -74,7 +105,7 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({ text,
       const level = heading[1].length;
       const Tag = `h${Math.min(level + 1, 6)}` as keyof React.JSX.IntrinsicElements;
       blocks.push(
-        <Tag key={blocks.length} className={`${HEADING_SIZES[level - 1]} font-bold text-ink mt-4 mb-2`}>
+        <Tag key={blocks.length} id={resolveLink ? headingId(heading[2]) : undefined} className={`${HEADING_SIZES[level - 1]} font-bold text-ink mt-4 mb-2`}>
           {inline(heading[2].replace(/\s+#+\s*$/, ''), `h${blocks.length}`)}
         </Tag>,
       );
@@ -101,7 +132,7 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({ text,
     paragraph.push(line.trim());
   }
   if (code !== null) {
-    blocks.push(<pre key={blocks.length} className="my-2 p-3 bg-wash overflow-x-auto font-mono text-xs">{code.join('\n')}</pre>);
+    blocks.push(<pre tabIndex={resolveLink ? 0 : undefined} key={blocks.length} className="my-2 p-3 bg-wash overflow-x-auto font-mono text-xs">{code.join('\n')}</pre>);
   }
   flush();
 
