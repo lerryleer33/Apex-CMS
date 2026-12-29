@@ -48,6 +48,8 @@ export const DataStudio: React.FC<DataStudioProps> = ({
     const [fieldRequired, setFieldRequired] = useState(false);
     const [fieldHelp, setFieldHelp] = useState('');
     const [fieldOptions, setFieldOptions] = useState('');
+    const [fieldRelationCol, setFieldRelationCol] = useState('');
+    const [fieldRelationMany, setFieldRelationMany] = useState(false);
 
     // Drag-and-drop & Reordering state
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -88,6 +90,10 @@ export const DataStudio: React.FC<DataStudioProps> = ({
             alert('A dropdown field needs at least one option (comma-separated).');
             return;
         }
+        if (fieldType === 'relation' && !fieldRelationCol) {
+            alert('A relation field needs a target collection.');
+            return;
+        }
         const newField: FieldDefinition = {
             id: `f_${Date.now()}`,
             name: fieldName,
@@ -95,7 +101,8 @@ export const DataStudio: React.FC<DataStudioProps> = ({
             type: fieldType,
             required: fieldRequired,
             helpText: fieldHelp,
-            ...(fieldType === 'select' ? { options } : {})
+            ...(fieldType === 'select' ? { options } : {}),
+            ...(fieldType === 'relation' ? { relation: { collection: fieldRelationCol, many: fieldRelationMany } } : {})
         };
 
         const updated: CollectionSchema = {
@@ -199,7 +206,8 @@ export const DataStudio: React.FC<DataStudioProps> = ({
             select: { label: 'Enum / Select', color: 'bg-accent text-paper border-accent' },
             image: { label: 'Media URL', color: 'bg-ink text-paper border-ink' },
             slug: { label: 'Slug', color: 'bg-ink text-paper border-ink' },
-            json: { label: 'JSON Object', color: 'bg-wash text-ink border-rule' }
+            json: { label: 'JSON Object', color: 'bg-wash text-ink border-rule' },
+            relation: { label: 'Relation', color: 'bg-wash text-accent border-accent' }
         };
         const info = map[type] || { label: type, color: 'bg-wash text-ink border-rule' };
         return (
@@ -417,9 +425,37 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                                 <option value="date">Date & Time</option>
                                                 <option value="select">Dropdown Select</option>
                                                 <option value="json">JSON Code Block</option>
+                                                <option value="relation">Relation (other collection)</option>
                                             </select>
                                         </div>
                                     </div>
+
+                                    {fieldType === 'relation' && (
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex-1">
+                                                <label className="text-[11px] font-semibold text-ink block mb-1">Target collection</label>
+                                                <select
+                                                    value={fieldRelationCol}
+                                                    onChange={(e) => setFieldRelationCol(e.target.value)}
+                                                    className="w-full text-xs bg-paper border border-rule p-2 text-ink focus:outline-hidden"
+                                                >
+                                                    <option value="">— Choose collection —</option>
+                                                    {collections.map(col => (
+                                                        <option key={col.id} value={col.slug}>{col.name} ({col.slug})</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <label className="flex items-center gap-2 text-xs text-ink cursor-pointer mt-4">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={fieldRelationMany}
+                                                    onChange={(e) => setFieldRelationMany(e.target.checked)}
+                                                    className="rounded text-accent focus:border-accent"
+                                                />
+                                                <span>Many (list)</span>
+                                            </label>
+                                        </div>
+                                    )}
 
                                     {fieldType === 'select' && (
                                         <div>

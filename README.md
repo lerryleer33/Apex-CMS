@@ -350,6 +350,20 @@ curl -X POST http://localhost:3000/api/collections \
 # → 401 { "code": "unauthenticated", "error": "Authentication required: ..." }
 ```
 
+Granular permissions narrow Editor/Viewer per collection (Admin always has
+full access): `GET/PUT /api/permissions` (Admin only) sets read/create/
+update/delete plus an optional field allowlist per role and collection.
+No rule means role defaults; `{"reset": true}` removes a rule. Rules govern
+signed-in users and API keys, never anonymous public reads. The studio
+matrix lives at the bottom of the Users screen.
+
+Relations connect collections: a `relation` field points at a target
+collection and stores target slug(s) — one string, or a list with
+`"many": true`. Writes verify targets exist. Reads accept
+`?populate=field1,field2` (or `populate=*`) to embed target items
+(`{id, slug, status, collectionSlug, data}`) in one bulk query per field;
+public readers only receive published targets, others become `null`.
+
 ---
 
 ## API Keys & Rate Limiting

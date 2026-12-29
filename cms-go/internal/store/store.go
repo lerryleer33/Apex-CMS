@@ -24,6 +24,7 @@ const (
 	FieldImage    FieldType = "image"
 	FieldSlug     FieldType = "slug"
 	FieldJSON     FieldType = "json"
+	FieldRelation FieldType = "relation"
 )
 
 // FieldDefinition describes one field of a collection schema.
@@ -38,6 +39,16 @@ type FieldDefinition struct {
 	Options      []string        `json:"options,omitempty"`
 	HelpText     string          `json:"helpText,omitempty"`
 	IsTitleField bool            `json:"isTitleField,omitempty"`
+	// Relation is set when Type is "relation": the target collection
+	// slug and whether the value is a list of slugs.
+	Relation *RelationDef `json:"relation,omitempty"`
+}
+
+// RelationDef points a relation field at another collection. Values
+// store target slugs (one string, or a list when Many).
+type RelationDef struct {
+	Collection string `json:"collection"`
+	Many       bool   `json:"many,omitempty"`
 }
 
 // CollectionSchema is a dynamic content collection definition.

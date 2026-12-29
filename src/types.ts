@@ -8,7 +8,8 @@ export type FieldType =
   | 'select'
   | 'image'
   | 'slug'
-  | 'json';
+  | 'json'
+  | 'relation';
 
 /**
  * Runtime value of a content field. Mirrors the FieldType options:
@@ -29,6 +30,8 @@ export interface FieldDefinition {
   options?: string[]; // for select
   helpText?: string;
   isTitleField?: boolean;
+  /** For type 'relation': target collection slug; value stores slug(s). */
+  relation?: { collection: string; many?: boolean };
 }
 
 export interface CollectionSchema {

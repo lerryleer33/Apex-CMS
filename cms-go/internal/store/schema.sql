@@ -351,3 +351,18 @@ CREATE TABLE IF NOT EXISTS plugin_hooks (
 );
 CREATE INDEX IF NOT EXISTS idx_plugin_hooks_ws
     ON plugin_hooks(workspace_id, event, enabled);
+
+-- Granular role permissions per collection. No row = role defaults
+-- (Editor full content access, Viewer read published). fields NULL =
+-- all fields; otherwise a JSON list of allowed data keys.
+CREATE TABLE IF NOT EXISTS role_permissions (
+    workspace_id    TEXT NOT NULL DEFAULT 'default',
+    role            TEXT NOT NULL CHECK (role IN ('Editor', 'Viewer')),
+    collection_slug TEXT NOT NULL,
+    can_read        BOOLEAN NOT NULL DEFAULT true,
+    can_create      BOOLEAN NOT NULL DEFAULT false,
+    can_update      BOOLEAN NOT NULL DEFAULT false,
+    can_delete      BOOLEAN NOT NULL DEFAULT false,
+    fields          JSONB,
+    PRIMARY KEY (workspace_id, role, collection_slug)
+);

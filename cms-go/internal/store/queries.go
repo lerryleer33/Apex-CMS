@@ -1460,3 +1460,31 @@ func (q *Queries) ListMediaIDs(ctx context.Context) (map[string]bool, error) {
 	}
 	return out, rows.Err()
 }
+
+// GetContentBySlugs loads items of one collection by slug in one query
+// (relation populate / existence checks).
+func (q *Queries) GetContentBySlugs(ctx context.Context, collection string, slugs []string) (map[string]*ContentItem, error) {
+	ws := auth.WorkspaceFromContext(ctx)
+	rows, err := q.Pool.Query(ctx,
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items WHERE workspace_id = $1 AND collection_slug = $2 AND slug = ANY($3) AND deleted_at IS NULL`,
+		ws, collection, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]*ContentItem{}
+	for rows.Next() {
+		var it ContentItem
+		var data, seo []byte
+		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy); err != nil {
+			return nil, err
+		}
+		if err := unmarshalItem(&it, data, seo); err != nil {
+			return nil, err
+		}
+		item := it
+		out[it.Slug] = &item
+	}
+	return out, rows.Err()
+}

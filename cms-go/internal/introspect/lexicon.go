@@ -20,12 +20,13 @@ const (
 	TypeImage    = "image"
 	TypeSlug     = "slug"
 	TypeJSON     = "json"
+	TypeRelation = "relation"
 )
 
 // AllowedFieldTypes is what a proposal — or an AI refinement — may emit.
 var AllowedFieldTypes = []string{
 	TypeText, TypeTextarea, TypeMarkdown, TypeNumber, TypeBoolean,
-	TypeDate, TypeSelect, TypeImage, TypeSlug, TypeJSON,
+	TypeDate, TypeSelect, TypeImage, TypeSlug, TypeJSON, TypeRelation,
 }
 
 // IsAllowedFieldType reports whether t is a type the CMS understands.

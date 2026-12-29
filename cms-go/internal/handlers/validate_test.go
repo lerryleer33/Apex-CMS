@@ -48,3 +48,18 @@ func TestValidateContentData(t *testing.T) {
 		t.Error("publishing with blank required title accepted")
 	}
 }
+
+func TestValidateRelationField(t *testing.T) {
+	col := &store.CollectionSchema{Slug: "posts", Fields: []store.FieldDefinition{
+		{Key: "author", Type: store.FieldRelation, Relation: &store.RelationDef{Collection: "authors"}},
+		{Key: "tags", Type: store.FieldRelation, Relation: &store.RelationDef{Collection: "tags", Many: true}},
+	}}
+	good := map[string]json.RawMessage{"author": json.RawMessage(`"rani"`), "tags": json.RawMessage(`["go","cms"]`)}
+	if err := validateContentData(col, good, true); err != nil {
+		t.Fatalf("valid relations rejected: %v", err)
+	}
+	bad := map[string]json.RawMessage{"author": json.RawMessage(`["rani"]`), "tags": json.RawMessage(`"go"`)}
+	if err := validateContentData(col, bad, true); err == nil {
+		t.Fatal("wrong relation shapes accepted")
+	}
+}

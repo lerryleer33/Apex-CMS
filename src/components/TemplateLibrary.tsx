@@ -100,7 +100,8 @@ export const TemplateLibrary: React.FC<TemplateLibraryProps> = ({
 			image: { label: 'Media URL', color: 'bg-ink text-paper border-ink' },
 			select: { label: 'Select', color: 'bg-ink text-paper border-ink' },
 			slug: { label: 'Slug', color: 'bg-wash text-ink border-rule' },
-			json: { label: 'JSON Object', color: 'bg-ink text-paper border-ink' }
+			json: { label: 'JSON Object', color: 'bg-ink text-paper border-ink' },
+			relation: { label: 'Relation', color: 'bg-ink text-paper border-ink' }
 		};
 		const b = map[type] || { label: type, color: 'bg-wash text-ink border-rule' };
 		return (

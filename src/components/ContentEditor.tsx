@@ -115,6 +115,23 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   const { role, permissions, setShowRoleModal, authFetch } = useAuth();
   const [activeTab, setActiveTab] = useState<'content' | 'seo' | 'history' | 'api'>('content');
   const [formData, setFormData] = useState<Record<string, FieldValue>>(item.data || {});
+  // Relation options per target collection slug, loaded once.
+  const [relationOptions, setRelationOptions] = useState<Record<string, { slug: string; label: string }[]>>({});
+  useEffect(() => {
+    const targets = [...new Set(collection.fields.filter(f => f.type === 'relation' && f.relation).map(f => f.relation!.collection))];
+    targets.forEach(async (target) => {
+      try {
+        const res = await authFetch(`/api/content/${encodeURIComponent(target)}?limit=200`);
+        const data = await res.json();
+        const rows = Array.isArray(data.data) ? data.data : [];
+        setRelationOptions(prev => ({
+          ...prev,
+          [target]: rows.map((r: any) => ({ slug: r.slug, label: String(r.data?.title || r.data?.name || r.slug) })),
+        }));
+      } catch { /* picker stays empty; slug can still be typed via API */ }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collection.id]);
   const [status, setStatus] = useState<ContentStatus>(item.status || 'draft');
   const [slug, setSlug] = useState<string>(item.slug || '');
   const [publishAt, setPublishAt] = useState<string>(toLocalInputValue(item.publishAt));
@@ -1251,6 +1268,59 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                       {(!field.options || field.options.length === 0) && (
                         <p className="text-[11px] text-accent mt-1">No options defined for this field — add them in Data Studio.</p>
                       )}
+                    </div>
+                  );
+                }
+
+                if (field.type === 'relation' && field.relation) {
+                  const options = relationOptions[field.relation.collection] || [];
+                  const selected: string[] = field.relation.many
+                    ? (Array.isArray(val) ? val.map(String) : [])
+                    : (fieldText(val) ? [fieldText(val)] : []);
+                  const toggle = (slug: string) => {
+                    if (field.relation!.many) {
+                      handleFieldChange(field.key, selected.includes(slug) ? selected.filter(x => x !== slug) : [...selected, slug]);
+                    } else {
+                      handleFieldChange(field.key, slug);
+                    }
+                  };
+                  return (
+                    <div key={field.id} className="bg-paper p-5 border border-rule">
+                      <label className="text-xs font-bold text-ink flex items-center gap-1.5 mb-2">
+                        <span>{field.name}</span>
+                        {field.required && <span className="text-accent">*</span>}
+                        <span className="text-[10px] font-normal text-ink-faint">→ {field.relation.collection}{field.relation.many ? ' (many)' : ''}</span>
+                      </label>
+                      {field.relation.many ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {options.map(opt => (
+                            <button
+                              key={opt.slug}
+                              type="button"
+                              onClick={() => toggle(opt.slug)}
+                              className={`text-[11px] px-2 py-1 border ${selected.includes(opt.slug) ? 'bg-ink text-paper border-ink' : 'bg-paper text-ink border-rule hover:border-accent'}`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                          {options.length === 0 && <p className="text-[11px] text-ink-faint">No {field.relation.collection} items yet.</p>}
+                        </div>
+                      ) : (
+                        <select
+                          value={selected[0] || ''}
+                          onChange={(e) => toggle(e.target.value)}
+                          className="w-full text-xs bg-paper/50 border border-rule p-2.5 text-ink focus:outline-hidden focus:border-accent"
+                        >
+                          <option value="">— None —</option>
+                          {options.map(opt => (
+                            <option key={opt.slug} value={opt.slug}>{opt.label}</option>
+                          ))}
+                          {selected[0] && !options.some(o => o.slug === selected[0]) && (
+                            <option value={selected[0]}>{selected[0]} (current)</option>
+                          )}
+                        </select>
+                      )}
+                      {field.helpText && <p className="text-[11px] text-ink-faint mt-1">{field.helpText}</p>}
                     </div>
                   );
                 }

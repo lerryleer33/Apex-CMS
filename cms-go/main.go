@@ -343,6 +343,12 @@ func main() {
 	}
 
 	// Backup: whole-workspace export/import is an operator action.
+	perms := api.Group("/permissions", middleware.RequireRole(middleware.RoleAdmin))
+	{
+		perms.GET("", deps.ListPermissions)
+		perms.PUT("", deps.SavePermission)
+	}
+
 	hooks := api.Group("/hooks", middleware.RequireRole(middleware.RoleAdmin))
 	{
 		hooks.GET("", deps.ListHooks)

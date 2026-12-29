@@ -103,6 +103,18 @@ func validateFieldValue(f store.FieldDefinition, raw json.RawMessage) error {
 				return fmt.Errorf("%s must be an RFC3339 or YYYY-MM-DD date", f.Key)
 			}
 		}
+	case store.FieldRelation:
+		if f.Relation != nil && f.Relation.Many {
+			var list []string
+			if json.Unmarshal(raw, &list) != nil {
+				return fmt.Errorf("%s must be a list of %s slugs", f.Key, f.Relation.Collection)
+			}
+			return nil
+		}
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return fmt.Errorf("%s must be a slug string", f.Key)
+		}
 	default: // text, textarea, markdown, slug, image
 		var s string
 		if json.Unmarshal(raw, &s) != nil {

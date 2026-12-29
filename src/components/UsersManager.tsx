@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ManagedUser, UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { PermissionsMatrix } from './PermissionsMatrix';
 
 const ROLES: UserRole[] = ['Admin', 'Editor', 'Viewer'];
 
@@ -611,6 +612,7 @@ export const UsersManager: React.FC = () => {
           )}
         </div>
       </div>
+      <PermissionsMatrix />
     </div>
   );
 };

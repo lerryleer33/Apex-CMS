@@ -23,6 +23,7 @@ func TestLexiconTypesAreTypesTheCMSAccepts(t *testing.T) {
 		string(store.FieldImage):    true,
 		string(store.FieldSlug):     true,
 		string(store.FieldJSON):     true,
+		string(store.FieldRelation): true,
 	}
 
 	if len(cmsTypes) != len(AllowedFieldTypes) {

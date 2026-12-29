@@ -21,6 +21,9 @@ import (
 // ListContent mirrors GET /api/content/:collection.
 func (d *Deps) ListContent(c *gin.Context) {
 	collection := c.Param("collection")
+	if d.denyUnless(c, collection, "read") {
+		return
+	}
 
 	// API-key rate limiting and collection scope are enforced by
 	// middleware.APIKeyAuth, which runs before every handler — a key cannot
@@ -63,6 +66,12 @@ func (d *Deps) ListContent(c *gin.Context) {
 	if paginated == nil {
 		paginated = []store.ContentItem{}
 	}
+	d.filterFields(c, collection, paginated)
+	if c.Query("populate") != "" {
+		if col, err := d.Queries.GetCollectionBySlugOrID(c.Request.Context(), collection); err == nil {
+			d.populateRelations(c, col, paginated)
+		}
+	}
 
 	var data interface{} = paginated
 	if fieldsParam != "" {
@@ -84,12 +93,27 @@ func (d *Deps) ListContent(c *gin.Context) {
 // GetContent mirrors GET /api/content/:collection/:idOrSlug.
 func (d *Deps) GetContent(c *gin.Context) {
 	collection, idOrSlug := c.Param("collection"), c.Param("idOrSlug")
+	if d.denyUnless(c, collection, "read") {
+		return
+	}
 	item, err := d.Queries.GetContent(c.Request.Context(), collection, idOrSlug)
 	// A draft is indistinguishable from a missing item to public readers:
 	// confirming it exists would leak the slug they are guessing at.
 	if err != nil || (item.Status != store.StatusPublished && !middleware.CanReadUnpublished(c)) {
 		fail(c, http.StatusNotFound, "Content item not found")
 		return
+	}
+	{
+		items := []store.ContentItem{*item}
+		d.filterFields(c, collection, items)
+		item = &items[0]
+	}
+	if c.Query("populate") != "" {
+		if col, err := d.Queries.GetCollectionBySlugOrID(c.Request.Context(), collection); err == nil {
+			items := []store.ContentItem{*item}
+			d.populateRelations(c, col, items)
+			item = &items[0]
+		}
 	}
 	ok(c, item, nil)
 }
@@ -130,8 +154,15 @@ func (d *Deps) CreateContent(c *gin.Context) {
 	// The route accepts a collection id or slug; items always store the
 	// slug. Storing the id orphaned the item from its collection.
 	collection = col.Slug
+	if d.denyUnless(c, collection, "create") || d.checkWriteFields(c, collection, body.Data) {
+		return
+	}
 	if err := validateContentData(col, body.Data, body.Status == store.StatusPublished); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := d.checkRelations(c, col, body.Data); err != nil {
+		fail(c, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	if c.GetHeader("X-CMS-Hook-Depth") == "" {
@@ -220,6 +251,9 @@ func (d *Deps) CreateContent(c *gin.Context) {
 // UpdateContent mirrors PUT /api/content/:collection/:id.
 func (d *Deps) UpdateContent(c *gin.Context) {
 	collection, id := c.Param("collection"), c.Param("id")
+	if d.denyUnless(c, collection, "update") {
+		return
+	}
 
 	var patch struct {
 		Data      map[string]json.RawMessage `json:"data"`
@@ -243,6 +277,9 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 	var rawFields map[string]json.RawMessage
 	_ = json.Unmarshal(rawBody, &rawFields)
 	_, publishAtProvided := rawFields["publishAt"]
+	if d.checkWriteFields(c, collection, patch.Data) {
+		return
+	}
 
 	if patch.Status != "" && !validStatus(patch.Status) {
 		fail(c, http.StatusBadRequest, "status must be draft, published, or archived")
@@ -271,6 +308,10 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 		}
 		if err := validateContentData(col, merged, effectiveStatus == store.StatusPublished); err != nil {
 			fail(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := d.checkRelations(c, col, merged); err != nil {
+			fail(c, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
 	}
@@ -466,6 +507,9 @@ func mustBytes(v interface{}) []byte {
 // destroyed; permanent removal happens via /api/trash.
 func (d *Deps) DeleteContent(c *gin.Context) {
 	collection, id := c.Param("collection"), c.Param("id")
+	if d.denyUnless(c, collection, "delete") {
+		return
+	}
 
 	// Verify it belongs to the given collection (id may be a slug).
 	item, err := d.Queries.GetContent(c.Request.Context(), collection, id)
@@ -506,10 +550,21 @@ func (d *Deps) BatchStatus(c *gin.Context) {
 	updatedItems := make([]store.ContentItem, 0)
 	statusStr := string(body.Status)
 	collections := map[string]*store.CollectionSchema{}
+	deniedCols := map[string]bool{}
 	for _, id := range body.IDs {
 		cur := byID[id]
 		if cur == nil {
 			continue
+		}
+		if denied, seen := deniedCols[cur.CollectionSlug]; seen {
+			if denied {
+				continue
+			}
+		} else if perm := d.permissionFor(c, cur.CollectionSlug); perm != nil && !perm.CanUpdate {
+			deniedCols[cur.CollectionSlug] = true
+			continue
+		} else {
+			deniedCols[cur.CollectionSlug] = false
 		}
 		// Batch-publishing obeys the same schema rules as publishing one
 		// item; items that fail stay in their current state.
