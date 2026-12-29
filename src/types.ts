@@ -107,7 +107,7 @@ export interface ApiResponse<T = unknown> {
   error?: string;
 }
 
-export type WebhookEvent = 'content.create' | 'content.update' | 'content.delete';
+export type WebhookEvent = 'content.create' | 'content.update' | 'content.delete' | 'form.submit' | 'comment.create';
 
 export interface WebhookSubscription {
   id: string;

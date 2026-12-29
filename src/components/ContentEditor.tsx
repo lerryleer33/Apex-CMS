@@ -371,6 +371,58 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     }
   };
 
+
+  // AI translate: every text field of the item in one provider call, so
+  // terminology stays consistent. Results replace the field values in the
+  // editor; nothing is saved until the editor saves, and revisions keep
+  // the pre-translate version once it does.
+  const [translating, setTranslating] = useState<'en' | 'id' | null>(null);
+  const handleTranslate = async (targetLang: 'en' | 'id') => {
+    if (!permissions.canWriteContent) {
+      setShowRoleModal(true);
+      return;
+    }
+    const texts: Record<string, string> = {};
+    for (const field of collection.fields) {
+      if (!['text', 'textarea', 'markdown'].includes(field.type)) continue;
+      if (field.key === 'slug') continue;
+      const value = formData[field.key];
+      if (typeof value === 'string' && value.trim() !== '') texts[field.key] = value;
+    }
+    if (Object.keys(texts).length === 0) {
+      setAiFeedbackToast({ text: 'Tidak ada field teks berisi untuk diterjemahkan.', type: 'info' });
+      return;
+    }
+    setTranslating(targetLang);
+    setAiFeedbackToast(null);
+    try {
+      const res = await authFetch('/api/ai/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texts, targetLang })
+      });
+      const json = await readJsonResponse<any>(res);
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Terjemahan gagal');
+      }
+      const translated = json.data?.texts || {};
+      const updates: Record<string, FieldValue> = {};
+      for (const [key, value] of Object.entries(translated)) {
+        if (typeof value === 'string' && value.trim() !== '') updates[key] = value;
+      }
+      if (Object.keys(updates).length === 0) throw new Error('Provider tidak mengembalikan field yang bisa dipakai');
+      setFormData(prev => ({ ...prev, ...updates }));
+      setAiFeedbackToast({
+        text: `${Object.keys(updates).length} field diterjemahkan ke ${targetLang === 'en' ? 'English' : 'Bahasa Indonesia'}. Periksa lalu simpan.`,
+        type: 'success'
+      });
+    } catch (err) {
+      setAiFeedbackToast({ text: `Translate error: ${readFailure(err) || 'periksa log backend'}`, type: 'error' });
+    } finally {
+      setTranslating(null);
+    }
+  };
+
   // Apply selected items from AI generation
   const handleApplyGeneratedContent = (mode: 'replace' | 'append' = 'replace') => {
     if (!generatedResultModal) return;
@@ -942,6 +994,28 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                   >
                     <Globe className={`w-3.5 h-3.5 ${aiGeneratingTarget === 'seo' ? 'animate-spin' : ''}`} />
                     <span>{aiGeneratingTarget === 'seo' ? 'Optimizing...' : 'Generate SEO'}</span>
+                  </button>
+                </div>
+
+                {/* AI Translate ID <-> EN */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleTranslate('en')}
+                    disabled={aiDraftLoading || translating !== null}
+                    className="flex items-center justify-center gap-2 bg-paper hover:bg-wash text-ink border border-rule px-3 py-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <Globe className={`w-3.5 h-3.5 ${translating === 'en' ? 'animate-spin' : ''}`} />
+                    <span>{translating === 'en' ? 'Translating...' : 'Translate ke English'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTranslate('id')}
+                    disabled={aiDraftLoading || translating !== null}
+                    className="flex items-center justify-center gap-2 bg-paper hover:bg-wash text-ink border border-rule px-3 py-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <Globe className={`w-3.5 h-3.5 ${translating === 'id' ? 'animate-spin' : ''}`} />
+                    <span>{translating === 'id' ? 'Menerjemahkan...' : 'Translate ke Indonesia'}</span>
                   </button>
                 </div>
               </div>

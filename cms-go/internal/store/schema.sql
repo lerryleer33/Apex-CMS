@@ -285,3 +285,69 @@ ALTER TABLE webhook_deliveries ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DE
 ALTER TABLE webhook_deliveries ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_deliveries_retry ON webhook_deliveries(next_attempt_at)
     WHERE next_attempt_at IS NOT NULL;
+
+-- Form submissions: messages public website forms post into the CMS.
+CREATE TABLE IF NOT EXISTS form_submissions (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    form         TEXT NOT NULL,
+    data         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status       TEXT NOT NULL DEFAULT 'new'
+                 CHECK (status IN ('new', 'read', 'archived')),
+    source_ip    TEXT NOT NULL DEFAULT '',
+    user_agent   TEXT NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_form_submissions_ws
+    ON form_submissions(workspace_id, status, created_at DESC);
+
+-- Reader comments, moderated by default (pending until approved).
+CREATE TABLE IF NOT EXISTS comments (
+    id              TEXT PRIMARY KEY,
+    workspace_id    TEXT NOT NULL DEFAULT 'default',
+    collection_slug TEXT NOT NULL,
+    item_slug       TEXT NOT NULL,
+    parent_id       TEXT NOT NULL DEFAULT '',
+    author_name     TEXT NOT NULL,
+    author_email    TEXT NOT NULL DEFAULT '',
+    body            TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'approved', 'spam')),
+    source_ip       TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_comments_ws
+    ON comments(workspace_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_item
+    ON comments(workspace_id, collection_slug, item_slug, status);
+
+-- Privacy-light pageviews: visitor_hash rotates daily, no raw IP stored.
+CREATE TABLE IF NOT EXISTS page_views (
+    id              BIGSERIAL PRIMARY KEY,
+    workspace_id    TEXT NOT NULL DEFAULT 'default',
+    path            TEXT NOT NULL,
+    collection_slug TEXT NOT NULL DEFAULT '',
+    item_slug       TEXT NOT NULL DEFAULT '',
+    referrer_host   TEXT NOT NULL DEFAULT '',
+    visitor_hash    TEXT NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_page_views_ws_time
+    ON page_views(workspace_id, created_at DESC);
+
+-- Synchronous plugin hooks (filter before save), distinct from webhooks.
+CREATE TABLE IF NOT EXISTS plugin_hooks (
+    id              TEXT PRIMARY KEY,
+    workspace_id    TEXT NOT NULL DEFAULT 'default',
+    name            TEXT NOT NULL,
+    event           TEXT NOT NULL
+                    CHECK (event IN ('content.before_create', 'content.before_update')),
+    collection_slug TEXT NOT NULL DEFAULT '',
+    url             TEXT NOT NULL,
+    secret          TEXT NOT NULL DEFAULT '',
+    enabled         BOOLEAN NOT NULL DEFAULT true,
+    fail_closed     BOOLEAN NOT NULL DEFAULT false,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_plugin_hooks_ws
+    ON plugin_hooks(workspace_id, event, enabled);

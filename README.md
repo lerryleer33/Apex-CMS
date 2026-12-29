@@ -452,6 +452,16 @@ All AI endpoints follow the same contract:
 
 ---
 
+## GraphQL
+
+`POST /api/graphql` with `{"query": "...", "variables": {...}}` reads the same
+content as REST: `collections`, `content(collection, limit, offset, search, status)`
+and `item(collection, slug)`, with aliases, variables and nested selection
+(`data { title }`, `seo { metaTitle }`). Anonymous and Viewer identities only
+see published content. Mutations, fragments, directives and introspection are
+not supported — writes go through REST or MCP. API keys restricted to specific
+collections cannot use GraphQL yet; use an unrestricted Viewer key or REST.
+
 ## Model Context Protocol (MCP)
 
 The CMS can act as an [MCP](https://modelcontextprotocol.io) server, so an agent can read and change content directly: "publish the three work items that are still drafts" becomes a tool call instead of a script.
@@ -509,6 +519,12 @@ The endpoint is key-only: a session JWT is refused, even an Admin's, because a m
 | `publish_content` | Move between draft / published / archived | or schedule with `publishAt` |
 | `delete_content` | Move an item to the trash | recoverable, flagged destructive |
 | `optimize_seo` | SEO metadata from the configured provider | falls back to the rule-based generator |
+| `upload_media` | Add an image/PDF from a public URL or base64 bytes | AI writes alt text when omitted; same validation as studio upload |
+| `translate_content` | Translate field texts ID<->EN | markdown/URLs/code preserved; apply with update_content |
+
+Workspace backup lives in Settings: one JSON document with collection schemas, all content and media metadata (never users, API keys or AI keys). Import merges by slug and never deletes, so the same file is safe to import twice; media files stay in storage and their URLs travel with the metadata. The API is `GET /api/backup/export` and `POST /api/backup/import`, Admin only.
+
+Website forms post JSON to `POST /api/forms/<form-name>` (public, throttled per IP, honeypot field `_gotcha`); messages land in the studio Inbox tab and fan out to webhooks subscribed to `form.submit`. Tenants add `?workspace=ws_<id>`.
 
 ### What is enforced, and what is not
 

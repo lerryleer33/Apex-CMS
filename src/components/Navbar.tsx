@@ -2,12 +2,12 @@ import React, { useState } from 'react';
 import {
   Plus, Lock, LogOut, Menu, X, FileText, Database, LayoutTemplate,
   Image, Trash2, SearchCheck, Braces, Webhook, MonitorSmartphone,
-  Users, Settings, Search
+  Users, Settings, Search, Inbox, MessageSquare, CalendarDays, BarChart3
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ThemeToggle } from './ThemeToggle';
 
-export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview' | 'trash' | 'users' | 'settings';
+export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview' | 'trash' | 'inbox' | 'comments' | 'calendar' | 'analytics' | 'users' | 'settings';
 
 interface SidebarProps {
   activeTab: ActiveTab;
@@ -33,6 +33,10 @@ const GROUPS: { label: string; tabs: { key: ActiveTab; label: string; icon: Reac
       { key: 'content', label: 'Content', icon: <FileText className="w-4 h-4" /> },
       { key: 'media', label: 'Media', icon: <Image className="w-4 h-4" /> },
       { key: 'trash', label: 'Trash', icon: <Trash2 className="w-4 h-4" /> },
+      { key: 'inbox', label: 'Inbox', icon: <Inbox className="w-4 h-4" /> },
+      { key: 'comments', label: 'Komentar', icon: <MessageSquare className="w-4 h-4" /> },
+      { key: 'calendar', label: 'Kalender', icon: <CalendarDays className="w-4 h-4" /> },
+      { key: 'analytics', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
     ],
   },
   {

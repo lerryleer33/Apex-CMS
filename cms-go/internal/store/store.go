@@ -109,11 +109,13 @@ type ContentRevision struct {
 type WebhookEvent string
 
 const (
-	EventCreate  WebhookEvent = "content.create"
-	EventUpdate  WebhookEvent = "content.update"
-	EventDelete  WebhookEvent = "content.delete"
-	EventPing    WebhookEvent = "test.ping"
-	EventPublish WebhookEvent = "content.publish"
+	EventCreate        WebhookEvent = "content.create"
+	EventUpdate        WebhookEvent = "content.update"
+	EventDelete        WebhookEvent = "content.delete"
+	EventPing          WebhookEvent = "test.ping"
+	EventPublish       WebhookEvent = "content.publish"
+	EventFormSubmit    WebhookEvent = "form.submit"
+	EventCommentCreate WebhookEvent = "comment.create"
 )
 
 // WebhookSubscription is a registered webhook endpoint.

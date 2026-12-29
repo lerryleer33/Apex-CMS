@@ -17,6 +17,7 @@ const SeoHub = lazy(() => import('./components/SeoHub').then(m => ({ default: m.
 const ApiExplorer = lazy(() => import('./components/ApiExplorer').then(m => ({ default: m.ApiExplorer })));
 const WebsiteSimulator = lazy(() => import('./components/WebsiteSimulator').then(m => ({ default: m.WebsiteSimulator })));
 const WebhooksManager = lazy(() => import('./components/WebhooksManager').then(m => ({ default: m.WebhooksManager })));
+const PluginHooks = lazy(() => import('./components/PluginHooks').then(m => ({ default: m.PluginHooks })));
 const UsersManager = lazy(() => import('./components/UsersManager').then(m => ({ default: m.UsersManager })));
 const MediaLibrary = lazy(() => import('./components/MediaLibrary').then(m => ({ default: m.MediaLibrary })));
 const TemplateLibrary = lazy(() => import('./components/TemplateLibrary').then(m => ({ default: m.TemplateLibrary })));
@@ -27,6 +28,10 @@ import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
 const AiSettings = lazy(() => import('./components/AiSettings').then(m => ({ default: m.AiSettings })));
 const TrashView = lazy(() => import('./components/TrashView').then(m => ({ default: m.TrashView })));
+const FormInbox = lazy(() => import('./components/FormInbox').then(m => ({ default: m.FormInbox })));
+const CommentsManager = lazy(() => import('./components/CommentsManager').then(m => ({ default: m.CommentsManager })));
+const ContentCalendar = lazy(() => import('./components/ContentCalendar').then(m => ({ default: m.ContentCalendar })));
+const Analytics = lazy(() => import('./components/Analytics').then(m => ({ default: m.Analytics })));
 import { readJsonResponse, readFailure } from './utils/apiResponse';
 import { findOrderField, formatOrder, orderValue } from './utils/orderField';
 
@@ -578,6 +583,26 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'inbox' && (
+            <FormInbox />
+          )}
+
+          {activeTab === 'comments' && (
+            <CommentsManager />
+          )}
+
+          {activeTab === 'calendar' && (
+            <ContentCalendar
+              items={items}
+              onSelectItem={(item) => setEditingItem(item)}
+              onRescheduled={() => void refreshItems()}
+            />
+          )}
+
+          {activeTab === 'analytics' && (
+            <Analytics />
+          )}
+
           {activeTab === 'seo' && (
             <SeoHub
               items={items}
@@ -592,7 +617,10 @@ export default function App() {
           )}
 
           {activeTab === 'webhooks' && (
-            <WebhooksManager collections={collections} />
+            <>
+              <WebhooksManager collections={collections} />
+              <div className="w-full px-4 sm:px-6 lg:px-8 pb-6"><PluginHooks /></div>
+            </>
           )}
 
           {activeTab === 'preview' && (

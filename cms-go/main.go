@@ -318,6 +318,7 @@ func main() {
 	aiWrite := middleware.RequireRole(middleware.RoleAdmin, middleware.RoleEditor)
 	api.POST("/ai/seo-optimize", aiWrite, deps.SEOOptimize)
 	api.POST("/ai/generate-content", aiWrite, deps.GenerateContent)
+	api.POST("/ai/translate", aiWrite, deps.TranslateContent)
 
 	// Model Context Protocol. The same content, exposed to agents as tools.
 	// Key-only on purpose: a machine caller is identified by its key, and the
@@ -332,10 +333,50 @@ func main() {
 		media.GET("", middleware.RequireAuthenticated(), deps.ListMedia)
 		media.POST("/ai-alt-text", aiWrite, deps.AIAltText)
 		media.POST("/upload", aiWrite, deps.UploadMedia)
+		media.POST("/import", aiWrite, deps.ImportMedia)
 		media.POST("", aiWrite, deps.CreateMedia)
 		media.PUT("/:id", aiWrite, deps.UpdateMedia)
 		media.DELETE("/:id", aiWrite, deps.DeleteMedia)
 		media.POST("/:id/convert-webp", aiWrite, deps.ConvertWebP)
+	}
+
+	// Backup: whole-workspace export/import is an operator action.
+	hooks := api.Group("/hooks", middleware.RequireRole(middleware.RoleAdmin))
+	{
+		hooks.GET("", deps.ListHooks)
+		hooks.POST("", deps.CreateHook)
+		hooks.PUT("/:id", deps.UpdateHook)
+		hooks.DELETE("/:id", deps.DeleteHook)
+	}
+
+	backup := api.Group("/backup", middleware.RequireRole(middleware.RoleAdmin))
+	{
+		backup.GET("/export", deps.ExportBackup)
+		backup.POST("/import", deps.ImportBackup)
+	}
+
+	// Forms: public submit endpoint plus the studio inbox. The submit
+	// route is throttled per IP like the other public write surfaces.
+	api.POST("/forms/:form", middleware.AuthAttemptThrottle(20), deps.SubmitForm)
+	inbox := api.Group("/form-submissions", aiWrite)
+	{
+		inbox.GET("", deps.ListFormSubmissions)
+		inbox.PUT("/:id", deps.UpdateFormSubmission)
+		inbox.DELETE("/:id", deps.DeleteFormSubmission)
+	}
+
+	// Comments: public submit/list per item, moderation queue for editors.
+	api.POST("/comments/:collection/:slug", middleware.AuthAttemptThrottle(20), deps.SubmitComment)
+	api.GET("/comments/:collection/:slug", deps.ListPublicComments)
+	api.POST("/graphql", deps.GraphQL)
+	api.POST("/analytics/view", middleware.AuthAttemptThrottle(120), deps.RecordView)
+	api.GET("/analytics/summary", aiWrite, deps.AnalyticsSummary)
+
+	comments := api.Group("/comments", aiWrite)
+	{
+		comments.GET("", deps.ListComments)
+		comments.PUT("/:id", deps.UpdateComment)
+		comments.DELETE("/:id", deps.DeleteComment)
 	}
 
 	// Static frontend: production dist/ if present.

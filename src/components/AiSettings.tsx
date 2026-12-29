@@ -655,6 +655,8 @@ export const AiSettings: React.FC = () => {
           </p>
 
           <McpSection />
+
+          <BackupSection />
         </div>
       )}
     </div>
@@ -670,7 +672,7 @@ export const AiSettings: React.FC = () => {
  */
 const MCP_TOOLS = [
   'cms_status', 'list_collections', 'list_content', 'get_content', 'list_media',
-  'create_content', 'update_content', 'publish_content', 'delete_content', 'optimize_seo'
+  'create_content', 'update_content', 'publish_content', 'delete_content', 'optimize_seo', 'upload_media', 'translate_content'
 ];
 
 const McpSection: React.FC = () => {
@@ -772,6 +774,96 @@ const McpSection: React.FC = () => {
           lalu ganti <code className="font-mono">/path/ke/cms-mcp</code> dan <code className="font-mono">cms_live_…</code> di
           snippet dengan path dan key-mu. Uji dengan meminta agent menjalankan <code className="font-mono">cms_status</code>.
         </p>
+      </div>
+    </section>
+  );
+};
+
+/**
+ * Backup workspace: satu dokumen JSON berisi skema koleksi, seluruh konten,
+ * dan metadata media. Import bersifat merge dan tidak pernah menghapus,
+ * jadi file yang sama aman diimpor dua kali. Rahasia tidak ikut: tidak ada
+ * user, API key, secret webhook, atau key AI di dalam backup.
+ */
+const BackupSection: React.FC = () => {
+  const { authFetch } = useAuth();
+  const [busy, setBusy] = useState<'export' | 'import' | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const exportBackup = async () => {
+    setBusy('export'); setMessage(null); setError(null);
+    try {
+      const res = await authFetch('/api/backup/export');
+      const payload = await res.json();
+      if (!res.ok || !payload.success) throw new Error(payload.error || 'Export gagal');
+      const blob = new Blob([JSON.stringify(payload.data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `apex-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      const c = payload.counts || {};
+      setMessage(`Backup terunduh: ${c.collections ?? 0} koleksi, ${c.content ?? 0} konten, ${c.media ?? 0} media.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Export gagal');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const importBackup = async (file: File) => {
+    setBusy('import'); setMessage(null); setError(null);
+    try {
+      const text = await file.text();
+      JSON.parse(text);
+      const res = await authFetch('/api/backup/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: text
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.success) throw new Error(payload.error || 'Import gagal');
+      const c = payload.data?.imported || {};
+      setMessage(`Import selesai: ${c.collections ?? 0} koleksi, ${c.contentCreated ?? 0} konten baru, ${c.contentUpdated ?? 0} diperbarui, ${c.media ?? 0} media, ${c.skipped ?? 0} dilewati. Muat ulang halaman untuk melihat hasilnya.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Import gagal');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="card-editorial">
+      <div className="border-b border-rule px-5 py-3 flex items-center gap-2">
+        <Bot className="w-4 h-4 text-ink-soft" />
+        <p className="label-editorial">Backup &amp; Restore Workspace</p>
+      </div>
+      <div className="px-5 py-4 space-y-4">
+        <p className="text-ink-soft text-sm leading-relaxed max-w-2xl">
+          Unduh seluruh workspace — skema koleksi, konten, dan metadata media — sebagai satu file JSON,
+          atau impor file backup untuk memulihkan/migrasi. Import bersifat merge dan tidak pernah menghapus
+          data yang sudah ada. File media tetap di storage; yang berpindah adalah metadata dan URL-nya.
+          Rahasia (user, API key, key AI) tidak ikut dalam backup.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy !== null} onClick={() => void exportBackup()} className="btn-editorial cursor-pointer disabled:opacity-50">
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em]">{busy === 'export' ? 'Mengunduh…' : 'Download Backup JSON'}</span>
+          </button>
+          <label className="btn-editorial cursor-pointer">
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em]">{busy === 'import' ? 'Mengimpor…' : 'Import Backup JSON'}</span>
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              disabled={busy !== null}
+              onChange={e => { const f = e.target.files?.[0]; if (f) void importBackup(f); e.target.value = ''; }}
+            />
+          </label>
+        </div>
+        {message && <p className="text-ink-soft text-sm leading-relaxed">{message}</p>}
+        {error && <p className="text-accent text-sm leading-relaxed">{error}</p>}
       </div>
     </section>
   );

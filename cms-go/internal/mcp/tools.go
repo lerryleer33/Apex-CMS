@@ -278,6 +278,23 @@ type optimizeSEOArgs struct {
 	FocusKeyword string `json:"focusKeyword,omitempty" jsonschema:"keyword to optimise for"`
 }
 
+type uploadMediaArgs struct {
+	URL        string   `json:"url,omitempty" jsonschema:"public https URL of the image or PDF to import; the server fetches it"`
+	DataBase64 string   `json:"dataBase64,omitempty" jsonschema:"the file bytes base64-encoded; use instead of url for generated or local files"`
+	Filename   string   `json:"filename,omitempty" jsonschema:"file name with extension, e.g. cover-rust.jpg; required with dataBase64"`
+	Title      string   `json:"title,omitempty" jsonschema:"display title; derived from the filename when omitted"`
+	AltText    string   `json:"altText,omitempty" jsonschema:"alt text; when omitted the CMS AI provider writes it"`
+	Caption    string   `json:"caption,omitempty" jsonschema:"editorial caption"`
+	Folder     string   `json:"folder,omitempty" jsonschema:"media library folder, e.g. blog"`
+	Tags       []string `json:"tags,omitempty" jsonschema:"taxonomy tags"`
+	Context    string   `json:"context,omitempty" jsonschema:"where the image will be used; steers the AI alt text, e.g. cover blog tentang Rust"`
+}
+
+type translateArgs struct {
+	Texts      map[string]string `json:"texts" jsonschema:"field key to text; keys return unchanged"`
+	TargetLang string            `json:"targetLang" jsonschema:"en or id"`
+}
+
 func addWriteTools(s *sdkmcp.Server, b Backend, id Identity) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "create_content",
@@ -400,6 +417,54 @@ func addWriteTools(s *sdkmcp.Server, b Backend, id Identity) {
 			"content": in.Content, "excerpt": in.Excerpt, "category": in.Category, "focusKeyword": in.FocusKeyword,
 		})
 		env, bad := do(ctx, b, http.MethodPost, "/api/ai/seo-optimize", body)
+		if bad != nil {
+			return bad, nil, nil
+		}
+		return rawResult(env), nil, nil
+	})
+
+	sdkmcp.AddTool(s, &sdkmcp.Tool{
+		Name:        "upload_media",
+		Title:       "Upload media",
+		Description: "Add an image or PDF to the media library from a public URL or base64 bytes, returning its stored URL for use in content fields and markdown. When altText is omitted, the CMS AI provider writes alt text, caption and tags from the title and context. Allowed types: jpg, png, webp, gif, svg, pdf, up to 25 MB.",
+		Annotations: &sdkmcp.ToolAnnotations{Title: "Upload media"},
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in uploadMediaArgs) (*sdkmcp.CallToolResult, any, error) {
+		if blocked := requireWrite(id, "upload media"); blocked != nil {
+			return blocked, nil, nil
+		}
+		if (strings.TrimSpace(in.URL) == "") == (strings.TrimSpace(in.DataBase64) == "") {
+			return failure(fmt.Errorf("pass exactly one of url or dataBase64")), nil, nil
+		}
+		body := withOptional(map[string]any{}, map[string]string{
+			"url": in.URL, "dataBase64": in.DataBase64, "filename": in.Filename,
+			"title": in.Title, "altText": in.AltText, "caption": in.Caption,
+			"folder": in.Folder, "context": in.Context,
+		})
+		if len(in.Tags) > 0 {
+			body["tags"] = in.Tags
+		}
+		env, bad := do(ctx, b, http.MethodPost, "/api/media/import", body)
+		if bad != nil {
+			return bad, nil, nil
+		}
+		return rawResult(env), nil, nil
+	})
+
+	sdkmcp.AddTool(s, &sdkmcp.Tool{
+		Name:        "translate_content",
+		Title:       "Translate content fields",
+		Description: "Translate a map of field texts between Indonesian and English with the CMS AI provider, preserving markdown, URLs and code. Returns the same keys translated; apply them with update_content.",
+		Annotations: &sdkmcp.ToolAnnotations{Title: "Translate content fields", IdempotentHint: true},
+	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in translateArgs) (*sdkmcp.CallToolResult, any, error) {
+		if blocked := requireWrite(id, "use AI features"); blocked != nil {
+			return blocked, nil, nil
+		}
+		if len(in.Texts) == 0 {
+			return failure(fmt.Errorf("texts is required")), nil, nil
+		}
+		env, bad := do(ctx, b, http.MethodPost, "/api/ai/translate", map[string]any{
+			"texts": in.Texts, "targetLang": in.TargetLang,
+		})
 		if bad != nil {
 			return bad, nil, nil
 		}

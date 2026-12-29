@@ -1,0 +1,504 @@
+package handlers
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"moderncms/internal/middleware"
+	"moderncms/internal/store"
+)
+
+// A deliberately small GraphQL executor for the CMS schema, no new
+// dependency. Supported: query operations, variables, aliases, nested
+// selection sets, string/int/bool/variable arguments. Not supported:
+// mutations (REST/MCP own writes), fragments, directives, introspection
+// — each fails with a plain error instead of a wrong answer.
+//
+// Schema:
+//   collections: [Collection]            { id name slug description fields { key name type required } }
+//   content(collection, limit, offset, search, status): [Item]
+//   item(collection, slug): Item
+//   Item { id slug status collectionSlug createdAt updatedAt publishedAt
+//          publishAt data { <field keys> } seo { metaTitle metaDescription } }
+
+type gqlField struct {
+	Alias    string
+	Name     string
+	Args     map[string]any
+	Children []gqlField
+}
+
+type gqlParser struct {
+	src string
+	pos int
+}
+
+func (p *gqlParser) skipSpace() {
+	for p.pos < len(p.src) {
+		c := p.src[p.pos]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',' {
+			p.pos++
+			continue
+		}
+		if c == '#' {
+			for p.pos < len(p.src) && p.src[p.pos] != '\n' {
+				p.pos++
+			}
+			continue
+		}
+		break
+	}
+}
+
+func (p *gqlParser) peek() byte {
+	p.skipSpace()
+	if p.pos >= len(p.src) {
+		return 0
+	}
+	return p.src[p.pos]
+}
+
+func (p *gqlParser) expect(c byte) error {
+	if p.peek() != c {
+		return fmt.Errorf("expected %q at position %d", string(c), p.pos)
+	}
+	p.pos++
+	return nil
+}
+
+func (p *gqlParser) name() (string, error) {
+	p.skipSpace()
+	start := p.pos
+	for p.pos < len(p.src) {
+		c := p.src[p.pos]
+		if c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			p.pos++
+			continue
+		}
+		break
+	}
+	if start == p.pos {
+		return "", fmt.Errorf("expected a name at position %d", p.pos)
+	}
+	return p.src[start:p.pos], nil
+}
+
+func (p *gqlParser) value(vars map[string]any) (any, error) {
+	c := p.peek()
+	switch {
+	case c == '"':
+		p.pos++
+		var sb strings.Builder
+		for p.pos < len(p.src) {
+			ch := p.src[p.pos]
+			p.pos++
+			if ch == '"' {
+				return sb.String(), nil
+			}
+			if ch == '\\' && p.pos < len(p.src) {
+				esc := p.src[p.pos]
+				p.pos++
+				switch esc {
+				case 'n':
+					sb.WriteByte('\n')
+				case 't':
+					sb.WriteByte('\t')
+				case 'r':
+					sb.WriteByte('\r')
+				case 'u':
+					if p.pos+4 <= len(p.src) {
+						if n, err := strconv.ParseInt(p.src[p.pos:p.pos+4], 16, 32); err == nil {
+							sb.WriteRune(rune(n))
+						}
+						p.pos += 4
+					}
+				default:
+					sb.WriteByte(esc)
+				}
+				continue
+			}
+			sb.WriteByte(ch)
+		}
+		return nil, fmt.Errorf("unterminated string")
+	case c == '$':
+		p.pos++
+		varName, err := p.name()
+		if err != nil {
+			return nil, err
+		}
+		v, present := vars[varName]
+		if !present {
+			return nil, fmt.Errorf("variable $%s was not provided", varName)
+		}
+		return v, nil
+	case c == '-' || (c >= '0' && c <= '9'):
+		start := p.pos
+		for p.pos < len(p.src) && strings.IndexByte("0123456789.-+eE", p.src[p.pos]) >= 0 {
+			p.pos++
+		}
+		text := p.src[start:p.pos]
+		if n, err := strconv.Atoi(text); err == nil {
+			return n, nil
+		}
+		return strconv.ParseFloat(text, 64)
+	default:
+		word, err := p.name()
+		if err != nil {
+			return nil, err
+		}
+		switch word {
+		case "true":
+			return true, nil
+		case "false":
+			return false, nil
+		case "null":
+			return nil, nil
+		default:
+			return word, nil // enum-style bare word, treated as string
+		}
+	}
+}
+
+func (p *gqlParser) selectionSet(vars map[string]any) ([]gqlField, error) {
+	if err := p.expect('{'); err != nil {
+		return nil, err
+	}
+	fields := []gqlField{}
+	for {
+		c := p.peek()
+		if c == '}' {
+			p.pos++
+			return fields, nil
+		}
+		if c == 0 {
+			return nil, fmt.Errorf("unterminated selection set")
+		}
+		if c == '.' {
+			return nil, fmt.Errorf("fragments are not supported; inline the fields")
+		}
+		field, err := p.field(vars)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, field)
+	}
+}
+
+func (p *gqlParser) field(vars map[string]any) (gqlField, error) {
+	first, err := p.name()
+	if err != nil {
+		return gqlField{}, err
+	}
+	field := gqlField{Name: first, Alias: first, Args: map[string]any{}}
+	if p.peek() == ':' {
+		p.pos++
+		real, err := p.name()
+		if err != nil {
+			return gqlField{}, err
+		}
+		field.Alias, field.Name = first, real
+	}
+	if p.peek() == '(' {
+		p.pos++
+		for p.peek() != ')' {
+			argName, err := p.name()
+			if err != nil {
+				return gqlField{}, err
+			}
+			if err := p.expect(':'); err != nil {
+				return gqlField{}, err
+			}
+			v, err := p.value(vars)
+			if err != nil {
+				return gqlField{}, err
+			}
+			field.Args[argName] = v
+		}
+		p.pos++
+	}
+	if p.peek() == '@' {
+		return gqlField{}, fmt.Errorf("directives are not supported")
+	}
+	if p.peek() == '{' {
+		children, err := p.selectionSet(vars)
+		if err != nil {
+			return gqlField{}, err
+		}
+		field.Children = children
+	}
+	return field, nil
+}
+
+// parseGraphQLQuery accepts "{ ... }" shorthand or
+// "query Name($var: Type = default) { ... }".
+func parseGraphQLQuery(src string, vars map[string]any) ([]gqlField, error) {
+	p := &gqlParser{src: src}
+	if p.peek() == '{' {
+		return p.selectionSet(vars)
+	}
+	op, err := p.name()
+	if err != nil {
+		return nil, err
+	}
+	if op == "mutation" || op == "subscription" {
+		return nil, fmt.Errorf("%ss are not supported; writes go through the REST API or MCP", op)
+	}
+	if op != "query" {
+		return nil, fmt.Errorf("expected a query operation")
+	}
+	// Optional operation name.
+	if c := p.peek(); c != '{' && c != '(' {
+		if _, err := p.name(); err != nil {
+			return nil, err
+		}
+	}
+	// Variable definitions: ($name: Type = default, ...) — types are
+	// skipped, defaults fill variables the caller did not send.
+	if p.peek() == '(' {
+		p.pos++
+		for p.peek() != ')' {
+			if err := p.expect('$'); err != nil {
+				return nil, err
+			}
+			varName, err := p.name()
+			if err != nil {
+				return nil, err
+			}
+			if err := p.expect(':'); err != nil {
+				return nil, err
+			}
+			// Skip the type: names, brackets and bangs.
+			for {
+				c := p.peek()
+				if c == '[' || c == ']' || c == '!' {
+					p.pos++
+					continue
+				}
+				break
+			}
+			if _, err := p.name(); err != nil {
+				return nil, err
+			}
+			for {
+				c := p.peek()
+				if c == ']' || c == '!' {
+					p.pos++
+					continue
+				}
+				break
+			}
+			if p.peek() == '=' {
+				p.pos++
+				def, err := p.value(vars)
+				if err != nil {
+					return nil, err
+				}
+				if _, present := vars[varName]; !present {
+					vars[varName] = def
+				}
+			}
+		}
+		p.pos++
+	}
+	return p.selectionSet(vars)
+}
+
+// project picks the requested children out of a value. Maps project by
+// key, structs arrive pre-flattened to maps, scalars pass through.
+func project(value any, children []gqlField) any {
+	if len(children) == 0 {
+		return value
+	}
+	switch v := value.(type) {
+	case []any:
+		out := make([]any, len(v))
+		for i, entry := range v {
+			out[i] = project(entry, children)
+		}
+		return out
+	case map[string]any:
+		out := map[string]any{}
+		for _, child := range children {
+			raw, present := v[child.Name]
+			if !present {
+				out[child.Alias] = nil
+				continue
+			}
+			out[child.Alias] = project(raw, child.Children)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+func itemMap(item store.ContentItem) map[string]any {
+	data := map[string]any{}
+	for key, raw := range item.Data {
+		var v any
+		if err := json.Unmarshal(raw, &v); err == nil {
+			data[key] = v
+		}
+	}
+	out := map[string]any{
+		"id":             item.ID,
+		"slug":           item.Slug,
+		"status":         string(item.Status),
+		"collectionSlug": item.CollectionSlug,
+		"createdAt":      item.CreatedAt,
+		"updatedAt":      item.UpdatedAt,
+		"data":           data,
+		"seo": map[string]any{
+			"metaTitle":       item.SEO.MetaTitle,
+			"metaDescription": item.SEO.MetaDescription,
+			"focusKeyword":    item.SEO.FocusKeyword,
+			"ogImage":         item.SEO.OGImage,
+			"canonicalUrl":    item.SEO.CanonicalURL,
+			"robots":          item.SEO.Robots,
+		},
+	}
+	if item.PublishedAt != nil {
+		out["publishedAt"] = item.PublishedAt
+	}
+	if item.PublishAt != nil {
+		out["publishAt"] = item.PublishAt
+	}
+	return out
+}
+
+func collectionMap(col store.CollectionSchema) map[string]any {
+	fields := []any{}
+	for _, f := range col.Fields {
+		fields = append(fields, map[string]any{
+			"key": f.Key, "name": f.Name, "type": string(f.Type), "required": f.Required,
+		})
+	}
+	return map[string]any{
+		"id": col.ID, "name": col.Name, "slug": col.Slug,
+		"description": col.Description, "fields": fields,
+	}
+}
+
+func argString(args map[string]any, key string) string {
+	if v, ok := args[key].(string); ok {
+		return v
+	}
+	return ""
+}
+
+func argInt(args map[string]any, key string, fallback int) int {
+	switch v := args[key].(type) {
+	case int:
+		return v
+	case float64:
+		return int(v)
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return int(n)
+		}
+	}
+	return fallback
+}
+
+// GraphQL mirrors POST /api/graphql {query, variables}. Visibility
+// follows the REST rules: anonymous and Viewer identities only ever see
+// published content, whatever status argument they pass.
+func (d *Deps) GraphQL(c *gin.Context) {
+	var body struct {
+		Query     string         `json:"query"`
+		Variables map[string]any `json:"variables"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Query) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"errors": []gin.H{{"message": "a GraphQL query is required"}}})
+		return
+	}
+	vars := body.Variables
+	if vars == nil {
+		vars = map[string]any{}
+	}
+	fields, err := parseGraphQLQuery(body.Query, vars)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"errors": []gin.H{{"message": err.Error()}}})
+		return
+	}
+
+	ctx := c.Request.Context()
+	publicReader := !middleware.CanReadUnpublished(c)
+	data := map[string]any{}
+	errs := []gin.H{}
+
+	for _, field := range fields {
+		switch field.Name {
+		case "collections":
+			cols, err := d.Queries.ListCollections(ctx)
+			if err != nil {
+				errs = append(errs, gin.H{"message": err.Error(), "path": []string{field.Alias}})
+				data[field.Alias] = nil
+				continue
+			}
+			list := []any{}
+			for _, col := range cols {
+				list = append(list, collectionMap(col))
+			}
+			data[field.Alias] = project(list, field.Children)
+
+		case "content":
+			collection := slugify(argString(field.Args, "collection"))
+			if collection == "" {
+				errs = append(errs, gin.H{"message": "content requires a collection argument", "path": []string{field.Alias}})
+				data[field.Alias] = nil
+				continue
+			}
+			status := argString(field.Args, "status")
+			if publicReader {
+				status = string(store.StatusPublished)
+			}
+			limit := argInt(field.Args, "limit", 50)
+			offset := argInt(field.Args, "offset", 0)
+			items, _, err := d.Queries.ListContentPage(ctx, collection, status, argString(field.Args, "search"), "", true, limit, offset)
+			if err != nil {
+				errs = append(errs, gin.H{"message": err.Error(), "path": []string{field.Alias}})
+				data[field.Alias] = nil
+				continue
+			}
+			list := []any{}
+			for _, item := range items {
+				list = append(list, itemMap(item))
+			}
+			data[field.Alias] = project(list, field.Children)
+
+		case "item":
+			collection := slugify(argString(field.Args, "collection"))
+			slug := slugify(argString(field.Args, "slug"))
+			if collection == "" || slug == "" {
+				errs = append(errs, gin.H{"message": "item requires collection and slug arguments", "path": []string{field.Alias}})
+				data[field.Alias] = nil
+				continue
+			}
+			item, err := d.Queries.GetContent(ctx, collection, slug)
+			if err != nil || item == nil || (publicReader && item.Status != store.StatusPublished) {
+				data[field.Alias] = nil
+				continue
+			}
+			data[field.Alias] = project(itemMap(*item), field.Children)
+
+		default:
+			errs = append(errs, gin.H{
+				"message": fmt.Sprintf("unknown field %q; available: collections, content, item", field.Name),
+				"path":    []string{field.Alias},
+			})
+			data[field.Alias] = nil
+		}
+	}
+
+	response := gin.H{"data": data}
+	if len(errs) > 0 {
+		response["errors"] = errs
+	}
+	c.JSON(http.StatusOK, response)
+}

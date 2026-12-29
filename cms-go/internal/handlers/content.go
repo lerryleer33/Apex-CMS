@@ -133,6 +133,18 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	if body.Data != nil {
+		hooked, herr := d.runHooks(ctx, store.HookBeforeCreate, collection, body.Slug, string(body.Status), body.Data)
+		if herr != nil {
+			fail(c, http.StatusUnprocessableEntity, herr.Error())
+			return
+		}
+		body.Data = hooked
+		if err := validateContentData(col, body.Data, body.Status == store.StatusPublished); err != nil {
+			fail(c, http.StatusUnprocessableEntity, "hook output failed validation: "+err.Error())
+			return
+		}
+	}
 
 	titleVal := rawFieldText(body.Data["title"])
 	if titleVal == "" {
@@ -257,6 +269,26 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 			fail(c, http.StatusBadRequest, err.Error())
 			return
 		}
+	}
+
+	if patch.Data != nil {
+		merged := make(map[string]json.RawMessage, len(cur.Data))
+		for k, v := range cur.Data {
+			merged[k] = v
+		}
+		for k, v := range patch.Data {
+			merged[k] = v
+		}
+		effectiveStatus := cur.Status
+		if patch.Status != "" {
+			effectiveStatus = patch.Status
+		}
+		hooked, herr := d.runHooks(c.Request.Context(), store.HookBeforeUpdate, cur.CollectionSlug, cur.Slug, string(effectiveStatus), merged)
+		if herr != nil {
+			fail(c, http.StatusUnprocessableEntity, herr.Error())
+			return
+		}
+		patch.Data = hooked
 	}
 
 	var statusPtr, slugPtr *string

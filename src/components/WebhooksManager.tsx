@@ -847,7 +847,7 @@ export const WebhooksManager: React.FC<WebhooksManagerProps> = ({ collections })
 Host: your-domain.com
 Content-Type: application/json
 User-Agent: Apex-Headless-CMS-Webhooks/1.0
-X-CMS-Event: content.create | content.update | content.delete
+X-CMS-Event: content.create | content.update | content.delete | form.submit | comment.create
 X-CMS-Delivery: del_1725791240_8f9c
 X-CMS-Signature-256: sha256=3c9b744... (HMAC-SHA256)`}
                             </pre>
@@ -1035,7 +1035,7 @@ export async function POST(req: Request) {
                                     Event Triggers <span className="text-accent">*</span>
                                 </label>
                                 <div className="grid grid-cols-3 gap-2">
-                                    {(['content.create', 'content.update', 'content.delete'] as WebhookEvent[]).map((ev) => {
+                                    {(['content.create', 'content.update', 'content.delete', 'form.submit', 'comment.create'] as WebhookEvent[]).map((ev) => {
                                         const isSelected = formEvents.includes(ev);
                                         return (
                                             <button
@@ -1052,6 +1052,8 @@ export async function POST(req: Request) {
                                                     {ev === 'content.create' && 'New item created'}
                                                     {ev === 'content.update' && 'Item modified'}
                                                     {ev === 'content.delete' && 'Item removed'}
+                                                    {ev === 'form.submit' && 'Form message received'}
+                                                    {ev === 'comment.create' && 'Comment awaiting moderation'}
                                                 </div>
                                             </button>
                                         );
