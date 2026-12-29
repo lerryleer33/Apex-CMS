@@ -1,7 +1,10 @@
-import { useState } from 'react';
-import { ArrowRight, ArrowUpRight, Braces, Check, Copy, Database, Layers, Plug, Terminal, Webhook } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Archive, ArrowRight, ArrowUpRight, Braces, CalendarDays, Check, Copy,
+  Database, Image, MessageSquare, Plug, SearchCheck, ShieldCheck, Sparkles, Terminal, Webhook,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { PublicHeader, REPO_URL } from './PublicHeader';
+import { REPO_URL } from './PublicHeader';
 
 const examples = {
   REST: {
@@ -78,18 +81,56 @@ const integrations = [
   { title: 'REST & GraphQL', icon: Terminal, text: 'Query published content, populate relations, and manage entries through the REST API.', href: '/docs/api-reference', link: 'Read the API reference' },
 ];
 
-const studio = [
-  { title: 'Model your content', icon: Database, text: 'Define collections with typed fields, reusable templates, and relations.', href: '/docs/relations' },
-  { title: 'Manage publishing', icon: Layers, text: 'Edit drafts, schedule publishing, and restore prior revisions.', href: '/docs/content-api' },
-  { title: 'Connect your workflow', icon: Webhook, text: 'Trigger builds with webhooks and validate content with plugin hooks.', href: '/docs/webhooks-hooks' },
+const studioFeatures = [
+  {
+    title: 'Collections & blueprints', icon: Database, href: '/docs/relations',
+    text: 'Design schemas with typed fields and relations, or start from a blueprint for blogs, products, docs, or events.',
+  },
+  {
+    title: 'Publishing workflow', icon: CalendarDays, href: '/docs/content-api#get-create-update-delete',
+    text: 'Save drafts, schedule posts, update entries in bulk, and restore earlier revisions.',
+  },
+  {
+    title: 'Media library', icon: Image, href: '/docs/media',
+    text: 'Upload or import assets, organize them in folders, and resize or crop images on demand.',
+  },
+  {
+    title: 'SEO tools', icon: SearchCheck, href: '/docs/api-reference#media-and-seo',
+    text: 'Audit page metadata, preview search results, and generate sitemaps and robots.txt.',
+  },
+  {
+    title: 'AI assistance', icon: Sparkles, href: '/docs/ai',
+    text: 'Connect an AI provider to draft content, translate fields, suggest metadata, and generate image alt text.',
+  },
+  {
+    title: 'Forms, comments & analytics', icon: MessageSquare, href: '/docs/engagement',
+    text: 'Collect form submissions, moderate comments, and see pageviews and referrers from Studio.',
+  },
+  {
+    title: 'Webhooks & plugin hooks', icon: Webhook, href: '/docs/webhooks-hooks',
+    text: 'Notify your apps when content changes and validate or transform entries before they save.',
+  },
+  {
+    title: 'Roles & API keys', icon: ShieldCheck, href: '/docs/permissions',
+    text: 'Set collection and field permissions, issue scoped API keys, and configure request quotas.',
+  },
+  {
+    title: 'Backup & restore', icon: Archive, href: '/docs/backup',
+    text: 'Export collections, entries, and media metadata as JSON and import them into another workspace.',
+  },
 ];
 
 export function LandingPage() {
   const { isAuthenticated } = useAuth();
 
+  useEffect(() => {
+    if (window.location.hash === '#features') {
+      document.getElementById('features')?.scrollIntoView();
+    }
+  }, []);
+
   return (
-    <div className="public-site">
-      <PublicHeader />
+    <>
       <main>
         <section className="public-hero">
           <div className="public-wrap public-hero-grid">
@@ -125,18 +166,23 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section className="public-studio" aria-labelledby="studio">
-          <div className="public-wrap public-section public-studio-grid">
-            <div>
-              <h2 id="studio">Inside Apex Studio.</h2>
-              <p className="public-intro">Manage your schema, media, and editorial workflow from a single workspace.</p>
-              <a className="public-card-link" href="/docs/getting-started">Follow the first publishing guide <ArrowRight size={16} /></a>
-            </div>
-            <div className="public-studio-list">
-              {studio.map(({ title, icon: Icon, text, href }) => (
-                <a key={title} href={href}><Icon size={22} aria-hidden="true" /><div><h3>{title}</h3><p>{text}</p></div><ArrowUpRight size={16} aria-hidden="true" /></a>
+        <section id="features" className="public-studio" aria-labelledby="features-title">
+          <div className="public-wrap public-section">
+            <h2 id="features-title">Inside Apex Studio.</h2>
+            <ul className="public-feature-grid">
+              {studioFeatures.map(({ title, icon: Icon, text, href }) => (
+                <li key={title}>
+                  <a className="public-feature" href={href}>
+                    <Icon size={21} aria-hidden="true" />
+                    <div><h3>{title}</h3><p>{text}</p></div>
+                    <ArrowUpRight size={16} aria-hidden="true" />
+                  </a>
+                </li>
               ))}
-            </div>
+            </ul>
+            <a className="public-card-link public-feature-quickstart" href="/docs/getting-started">
+              Follow the first publishing guide <ArrowRight size={16} />
+            </a>
           </div>
         </section>
 
@@ -146,6 +192,6 @@ export function LandingPage() {
         </section>
       </main>
       <footer className="public-footer"><div className="public-wrap"><a className="public-brand" href="/">Apex CMS</a><nav aria-label="Footer"><a href="/docs">Documentation</a><a href={REPO_URL}>Source code <ArrowUpRight size={14} /></a></nav></div></footer>
-    </div>
+    </>
   );
 }

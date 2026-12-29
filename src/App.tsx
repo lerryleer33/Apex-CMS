@@ -22,7 +22,9 @@ const UsersManager = lazy(() => import('./components/UsersManager').then(m => ({
 const MediaLibrary = lazy(() => import('./components/MediaLibrary').then(m => ({ default: m.MediaLibrary })));
 const TemplateLibrary = lazy(() => import('./components/TemplateLibrary').then(m => ({ default: m.TemplateLibrary })));
 import { RoleModal } from './components/RoleModal';
-import { LandingPage } from './components/LandingPage';
+import { PublicHeader } from './components/PublicHeader';
+import { PublicPageSkeleton } from './components/PublicPageSkeleton';
+const LandingPage = lazy(() => import('./components/LandingPage').then(m => ({ default: m.LandingPage })));
 const DocsPage = lazy(() => import('./components/DocsPage'));
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './components/AuthPages';
 import { NotFoundPage } from './components/NotFoundPage';
@@ -78,15 +80,19 @@ export default function App() {
     return <VerifyEmailPage />;
   }
 
-  if (authScreen === 'docs') {
-    return <Suspense fallback={<p role="status" className="p-8">Loading documentation…</p>}><DocsPage /></Suspense>;
-  }
-
   if (authScreen === 'not-found') {
     return <NotFoundPage />;
   }
 
-  return <LandingPage />;
+  const docs = authScreen === 'docs';
+  return (
+    <div className="public-site">
+      <PublicHeader docs={docs} />
+      <Suspense key={authScreen} fallback={<PublicPageSkeleton docs={docs} />}>
+        {docs ? <DocsPage /> : <LandingPage />}
+      </Suspense>
+    </div>
+  );
 } function StudioApp() {
   const { authFetch } = useAuth();
   // Nothing is invented client-side: collections and items are whatever the API

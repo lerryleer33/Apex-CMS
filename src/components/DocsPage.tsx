@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Search } from 'lucide-react';
 import { Markdown, headingId } from './Markdown';
-import { PublicHeader, REPO_URL } from './PublicHeader';
+import { REPO_URL } from './PublicHeader';
 import tsSdk from '../../sdk/README.md?raw';
 import pythonSdk from '../../sdk-python/README.md?raw';
 import phpSdk from '../../sdk-php/README.md?raw';
@@ -73,53 +73,50 @@ export default function DocsPage() {
   }, [title]);
 
   return (
-    <div className="public-site">
-      <PublicHeader docs />
-      <div className="public-wrap docs-layout">
-        <aside className="docs-sidebar">
-          <div className="docs-search">
-            <Search size={17} aria-hidden="true" />
-            <input aria-label="Search documentation" type="search" placeholder="Search docs" value={query} onChange={event => setQuery(event.target.value)} />
-          </div>
-          {terms.length === 0 && (
-            <button className="docs-menu-toggle" type="button" aria-expanded={menuOpen} aria-controls="docs-navigation"
-              onClick={() => setMenuOpen(open => !open)}>{menuOpen ? 'Hide topics' : 'Browse topics'}</button>
-          )}
-          {terms.length > 0 ? (
-            <nav aria-label="Search results" className="docs-nav docs-nav-open">
-              <p role="status">{results.length ? `${results.length} matching pages` : 'No matching pages'}</p>
-              {results.map(entry => <a key={entry.slug} href={docsHref(entry.slug)}>{entry.title}</a>)}
-            </nav>
-          ) : (
-            <nav id="docs-navigation" aria-label="Documentation" className={menuOpen ? "docs-nav docs-nav-open" : "docs-nav"}>
-              {docsGroups.map(group => (
-                <div key={group.title}><p>{group.title}</p>
-                  {Object.entries(group.pages).map(([id, label]) => (
-                    <a key={id} href={docsHref(id)} aria-current={id === slug ? 'page' : undefined}>{label}</a>
-                  ))}
-                </div>
-              ))}
-            </nav>
-          )}
-        </aside>
-        <main className="docs-main" id="documentation">
-          <a className="docs-breadcrumb" href="/docs">Documentation</a>
-          <h1>{title}</h1>
-          {body && page ? (
-            <>
-              <Markdown text={body} className="docs-markdown" resolveLink={href => resolveLink(page.source, href)} />
-              <a className="docs-source" href={`${REPO_URL}/blob/main/${repoPath(page.source)}`}>View this page on GitHub <ArrowUpRight size={15} /></a>
-            </>
-          ) : (
-            <p>This documentation page could not be found. <a className="public-card-link" href="/docs">Browse all documentation <ArrowRight size={16} /></a></p>
-          )}
-        </main>
-        {sections.length > 0 && (
-          <nav className="docs-toc" aria-label="On this page"><p>On this page</p>
-            {sections.map(section => <a key={section} href={`#${headingId(section)}`}>{section}</a>)}
+    <div className="public-wrap docs-layout">
+      <aside className="docs-sidebar">
+        <div className="docs-search">
+          <Search size={17} aria-hidden="true" />
+          <input aria-label="Search documentation" type="search" placeholder="Search docs" value={query} onChange={event => setQuery(event.target.value)} />
+        </div>
+        {terms.length === 0 && (
+          <button className="docs-menu-toggle" type="button" aria-expanded={menuOpen} aria-controls="docs-navigation"
+            onClick={() => setMenuOpen(open => !open)}>{menuOpen ? 'Hide topics' : 'Browse topics'}</button>
+        )}
+        {terms.length > 0 ? (
+          <nav aria-label="Search results" className="docs-nav docs-nav-open">
+            <p role="status">{results.length ? `${results.length} matching pages` : 'No matching pages'}</p>
+            {results.map(entry => <a key={entry.slug} href={docsHref(entry.slug)}>{entry.title}</a>)}
+          </nav>
+        ) : (
+          <nav id="docs-navigation" aria-label="Documentation" className={menuOpen ? "docs-nav docs-nav-open" : "docs-nav"}>
+            {docsGroups.map(group => (
+              <div key={group.title}><p>{group.title}</p>
+                {Object.entries(group.pages).map(([id, label]) => (
+                  <a key={id} href={docsHref(id)} aria-current={id === slug ? 'page' : undefined}>{label}</a>
+                ))}
+              </div>
+            ))}
           </nav>
         )}
-      </div>
+      </aside>
+      <main className="docs-main" id="documentation">
+        <a className="docs-breadcrumb" href="/docs">Documentation</a>
+        <h1>{title}</h1>
+        {body && page ? (
+          <>
+            <Markdown text={body} className="docs-markdown" resolveLink={href => resolveLink(page.source, href)} />
+            <a className="docs-source" href={`${REPO_URL}/blob/main/${repoPath(page.source)}`}>View this page on GitHub <ArrowUpRight size={15} /></a>
+          </>
+        ) : (
+          <p>This documentation page could not be found. <a className="public-card-link" href="/docs">Browse all documentation <ArrowRight size={16} /></a></p>
+        )}
+      </main>
+      {sections.length > 0 && (
+        <nav className="docs-toc" aria-label="On this page"><p>On this page</p>
+          {sections.map(section => <a key={section} href={`#${headingId(section)}`}>{section}</a>)}
+        </nav>
+      )}
     </div>
   );
 }

@@ -16,6 +16,7 @@ export function PublicHeader({ docs = false }: { docs?: boolean }) {
           Apex CMS
         </a>
         <nav className="public-nav" aria-label="Main navigation">
+          <a href={docs ? '/#features' : '#features'}>Features</a>
           <a href="/docs" aria-current={docs ? 'true' : undefined}>Docs</a>
           <a href="/docs/sdks">SDKs</a>
           <a href="/docs/mcp">MCP</a>
