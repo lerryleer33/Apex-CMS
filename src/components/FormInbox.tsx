@@ -56,6 +56,23 @@ export const FormInbox: React.FC = () => {
   }, [authFetch, filter]);
 
   useEffect(() => { void load(); }, [load]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const q = filter ? `?status=${filter}&limit=100&offset=${items.length}` : `?limit=100&offset=${items.length}`;
+      const res = await authFetch(`/api/form-submissions${q}`);
+      const payload = await res.json();
+      if (!res.ok || !payload.success) throw new Error(payload.error || 'Gagal memuat lagi');
+      setItems(prev => [...prev, ...(payload.data || [])]);
+      setTotal(payload.meta?.total ?? total);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal memuat lagi');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
 
   const mutate = async (id: string, init: RequestInit) => {
     setError(null);
@@ -167,6 +184,14 @@ export const FormInbox: React.FC = () => {
           </section>
         ))}
       </div>
+      {items.length < total && (
+        <button type="button" onClick={() => void loadMore()} disabled={loadingMore}
+          className="btn-editorial cursor-pointer disabled:opacity-50">
+          <span className="font-mono text-[10px] uppercase tracking-[0.14em]">
+            {loadingMore ? 'Memuat…' : `Muat lebih banyak (${items.length} dari ${total})`}
+          </span>
+        </button>
+      )}
     </div>
   );
 };

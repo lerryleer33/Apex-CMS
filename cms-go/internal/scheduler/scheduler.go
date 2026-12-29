@@ -4,6 +4,7 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"os"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"moderncms/internal/auth"
 	"moderncms/internal/handlers"
+	"moderncms/internal/pluginhooks"
 	"moderncms/internal/store"
 	"moderncms/internal/webhook"
 )
@@ -48,6 +50,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 
 func (s *Scheduler) tick(ctx context.Context) {
 	s.pruneRevisions(ctx)
+	s.pruneAnalytics(ctx)
 	s.purgeTrash(ctx)
 	s.Dispatcher.RetryDue(ctx)
 
@@ -57,6 +60,29 @@ func (s *Scheduler) tick(ctx context.Context) {
 		return
 	}
 	for _, item := range due {
+		// Timed publishing passes the same hook gate as a manual publish:
+		// a fail-closed rejection keeps the item scheduled (and logged),
+		// a transform is saved before the item goes live.
+		wsCtx := auth.WithWorkspace(ctx, item.WorkspaceID)
+		hooked, herr := pluginhooks.Run(wsCtx, s.Queries, store.HookBeforeUpdate, item.CollectionSlug, item.Slug, string(store.StatusPublished), item.Data)
+		if herr != nil {
+			log.Printf("[scheduler] hook held %s (%s/%s): %v", item.ID, item.CollectionSlug, item.Slug, herr)
+			continue
+		}
+		changed := false
+		for k, v := range hooked {
+			if old, present := item.Data[k]; !present || string(old) != string(v) {
+				changed = true
+				break
+			}
+		}
+		if changed {
+			dataPatch, _ := json.Marshal(hooked)
+			if _, err := s.Queries.UpdateContent(wsCtx, item.ID, nil, nil, dataPatch, nil, nil, item.PublishAt); err != nil {
+				log.Printf("[scheduler] hook transform save %s failed: %v", item.ID, err)
+				continue
+			}
+		}
 		// The conditional UPDATE (status='draft' guard) makes this idempotent
 		// under races: if a user published or rescheduled it in the meantime,
 		// the update matches nothing and returns nil.
@@ -107,5 +133,24 @@ func (s *Scheduler) pruneRevisions(ctx context.Context) {
 	}
 	if pruned > 0 {
 		log.Printf("[scheduler] pruned %d revisions (retention %d/item)", pruned, keep)
+	}
+}
+
+// pruneAnalytics trims page_views to the retention window
+// (ANALYTICS_RETENTION_DAYS, default 365).
+func (s *Scheduler) pruneAnalytics(ctx context.Context) {
+	days := 365
+	if v := os.Getenv("ANALYTICS_RETENTION_DAYS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			days = n
+		}
+	}
+	pruned, err := s.Queries.PrunePageViews(ctx, days)
+	if err != nil {
+		log.Printf("[scheduler] analytics prune failed: %v", err)
+		return
+	}
+	if pruned > 0 {
+		log.Printf("[scheduler] pruned %d page views (retention %d days)", pruned, days)
 	}
 }

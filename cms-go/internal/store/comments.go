@@ -33,10 +33,13 @@ func (q *Queries) InsertComment(ctx context.Context, cm Comment) error {
 
 // ListComments returns comments newest first. Empty filters mean all;
 // publicOnly strips the moderation fields (email, IP) from every row.
-func (q *Queries) ListComments(ctx context.Context, collection, itemSlug, status string, limit int, publicOnly bool) ([]Comment, int, error) {
+func (q *Queries) ListComments(ctx context.Context, collection, itemSlug, status string, limit, offset int, publicOnly bool) ([]Comment, int, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	if limit <= 0 || limit > 500 {
 		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	var total int
 	if err := q.Pool.QueryRow(ctx,
@@ -49,8 +52,8 @@ func (q *Queries) ListComments(ctx context.Context, collection, itemSlug, status
 		`SELECT id, collection_slug, item_slug, parent_id, author_name, author_email, body, status, source_ip, created_at
 		 FROM comments
 		 WHERE workspace_id=$1 AND ($2='' OR collection_slug=$2) AND ($3='' OR item_slug=$3) AND ($4='' OR status=$4)
-		 ORDER BY created_at DESC LIMIT $5`,
-		ws, collection, itemSlug, status, limit)
+		 ORDER BY created_at DESC LIMIT $5 OFFSET $6`,
+		ws, collection, itemSlug, status, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}

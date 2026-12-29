@@ -138,3 +138,17 @@ func (q *Queries) AnalyticsSummary(ctx context.Context, days int) (AnalyticsSumm
 	refRows.Close()
 	return summary, refRows.Err()
 }
+
+// PrunePageViews deletes views older than the retention window, across
+// all workspaces. Analytics is a trend tool, not an archive.
+func (q *Queries) PrunePageViews(ctx context.Context, retentionDays int) (int64, error) {
+	if retentionDays <= 0 {
+		retentionDays = 365
+	}
+	tag, err := q.Pool.Exec(ctx,
+		`DELETE FROM page_views WHERE created_at < now() - make_interval(days => $1)`, retentionDays)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}

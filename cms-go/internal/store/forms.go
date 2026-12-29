@@ -36,10 +36,13 @@ func (q *Queries) InsertFormSubmission(ctx context.Context, sub FormSubmission) 
 
 // ListFormSubmissions returns the inbox newest first. An empty status or
 // form means no filter on that axis.
-func (q *Queries) ListFormSubmissions(ctx context.Context, status, form string, limit int) ([]FormSubmission, int, error) {
+func (q *Queries) ListFormSubmissions(ctx context.Context, status, form string, limit, offset int) ([]FormSubmission, int, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	if limit <= 0 || limit > 500 {
 		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	var total int
 	if err := q.Pool.QueryRow(ctx,
@@ -52,8 +55,8 @@ func (q *Queries) ListFormSubmissions(ctx context.Context, status, form string, 
 		`SELECT id, form, data, status, source_ip, user_agent, created_at
 		 FROM form_submissions
 		 WHERE workspace_id=$1 AND ($2='' OR status=$2) AND ($3='' OR form=$3)
-		 ORDER BY created_at DESC LIMIT $4`,
-		ws, status, form, limit)
+		 ORDER BY created_at DESC LIMIT $4 OFFSET $5`,
+		ws, status, form, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}

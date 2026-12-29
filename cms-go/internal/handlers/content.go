@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"moderncms/internal/middleware"
+	"moderncms/internal/pluginhooks"
 	"moderncms/internal/store"
 )
 
@@ -137,7 +138,7 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		if body.Data == nil {
 			body.Data = map[string]json.RawMessage{}
 		}
-		hooked, herr := d.runHooks(ctx, store.HookBeforeCreate, collection, body.Slug, string(body.Status), body.Data)
+		hooked, herr := pluginhooks.Run(ctx, d.Queries, store.HookBeforeCreate, collection, body.Slug, string(body.Status), body.Data)
 		if herr != nil {
 			fail(c, http.StatusUnprocessableEntity, herr.Error())
 			return
@@ -286,7 +287,7 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 		if patch.Status != "" {
 			effectiveStatus = patch.Status
 		}
-		hooked, herr := d.runHooks(c.Request.Context(), store.HookBeforeUpdate, cur.CollectionSlug, cur.Slug, string(effectiveStatus), merged)
+		hooked, herr := pluginhooks.Run(c.Request.Context(), d.Queries, store.HookBeforeUpdate, cur.CollectionSlug, cur.Slug, string(effectiveStatus), merged)
 		if herr != nil {
 			fail(c, http.StatusUnprocessableEntity, herr.Error())
 			return
@@ -517,6 +518,29 @@ func (d *Deps) BatchStatus(c *gin.Context) {
 				continue
 			}
 		}
+		// Batch writes pass the same hook gate as single updates; a
+		// rejected item stays in its current state.
+		var dataPatch []byte
+		if c.GetHeader("X-CMS-Hook-Depth") == "" {
+			hooked, herr := pluginhooks.Run(c.Request.Context(), d.Queries, store.HookBeforeUpdate, cur.CollectionSlug, cur.Slug, string(body.Status), cur.Data)
+			if herr != nil {
+				continue
+			}
+			changed := map[string]json.RawMessage{}
+			for k, v := range hooked {
+				if old, present := cur.Data[k]; !present || string(old) != string(v) {
+					changed[k] = v
+				}
+			}
+			if len(changed) > 0 {
+				if col, cerr := d.Queries.GetCollectionBySlugOrID(c.Request.Context(), cur.CollectionSlug); cerr == nil && col != nil {
+					if validateContentData(col, hooked, body.Status == store.StatusPublished) != nil {
+						continue
+					}
+				}
+				dataPatch, _ = json.Marshal(changed)
+			}
+		}
 		var publishedAt *time.Time
 		if body.Status == store.StatusPublished && cur.Status != store.StatusPublished {
 			publishedAt = nowPtr()
@@ -527,7 +551,7 @@ func (d *Deps) BatchStatus(c *gin.Context) {
 		if body.Status == store.StatusPublished {
 			publishAt = nil
 		}
-		updated, err := d.Queries.UpdateContent(c.Request.Context(), id, &statusStr, nil, nil, nil, publishedAt, publishAt)
+		updated, err := d.Queries.UpdateContent(c.Request.Context(), id, &statusStr, nil, dataPatch, nil, publishedAt, publishAt)
 		if err != nil {
 			continue
 		}

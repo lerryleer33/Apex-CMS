@@ -86,8 +86,9 @@ func (d *Deps) SubmitForm(c *gin.Context) {
 // ListFormSubmissions mirrors GET /api/form-submissions (Editor/Admin).
 func (d *Deps) ListFormSubmissions(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.Query("limit"))
+	offset, _ := strconv.Atoi(c.Query("offset"))
 	subs, total, err := d.Queries.ListFormSubmissions(c.Request.Context(),
-		strings.TrimSpace(c.Query("status")), slugify(c.Query("form")), limit)
+		strings.TrimSpace(c.Query("status")), slugify(c.Query("form")), limit, offset)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return

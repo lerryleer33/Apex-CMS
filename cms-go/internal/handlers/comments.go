@@ -139,7 +139,7 @@ func (d *Deps) ListPublicComments(c *gin.Context) {
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	comments, total, err := d.Queries.ListComments(ctx,
-		collection, item.Slug, "approved", limit, true)
+		collection, item.Slug, "approved", limit, 0, true)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
@@ -150,9 +150,10 @@ func (d *Deps) ListPublicComments(c *gin.Context) {
 // ListComments mirrors GET /api/comments (Editor/Admin moderation queue).
 func (d *Deps) ListComments(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.Query("limit"))
+	offset, _ := strconv.Atoi(c.Query("offset"))
 	comments, total, err := d.Queries.ListComments(c.Request.Context(),
 		slugify(c.Query("collection")), slugify(c.Query("slug")),
-		strings.TrimSpace(c.Query("status")), limit, false)
+		strings.TrimSpace(c.Query("status")), limit, offset, false)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return

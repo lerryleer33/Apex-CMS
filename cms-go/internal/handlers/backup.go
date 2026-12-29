@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"moderncms/internal/pluginhooks"
 	"moderncms/internal/store"
 )
 
@@ -163,6 +164,20 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 			item.PublishAt = nil
 		}
 		existing, err := d.Queries.GetContentBySlug(ctx, item.CollectionSlug, item.Slug)
+		hookEvent := store.HookBeforeCreate
+		if err == nil && existing != nil {
+			hookEvent = store.HookBeforeUpdate
+		}
+		hooked, herr := pluginhooks.Run(ctx, d.Queries, hookEvent, item.CollectionSlug, item.Slug, string(item.Status), item.Data)
+		if herr != nil {
+			counts["skipped"] = counts["skipped"].(int) + 1
+			continue
+		}
+		item.Data = hooked
+		if err := validateContentData(col, item.Data, item.Status == store.StatusPublished); err != nil {
+			counts["skipped"] = counts["skipped"].(int) + 1
+			continue
+		}
 		if err == nil && existing != nil {
 			dataPatch, _ := json.Marshal(item.Data)
 			seoPatch, _ := json.Marshal(item.SEO)
