@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-    Database,
     Plus,
     Trash2,
     Image as ImageIcon,
@@ -8,7 +7,6 @@ import {
     Lock,
     Sparkles,
     CheckCircle2,
-    ArrowRight,
     GripVertical,
     ChevronUp,
     ChevronDown,
@@ -17,6 +15,12 @@ import {
 import { CollectionSchema, FieldDefinition, FieldType, ContentItem } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { READY_TO_USE_TEMPLATES } from '../data/schemaTemplates';
+
+const fieldTypeNames: Record<FieldType, string> = {
+    text: 'String', textarea: 'Long text', markdown: 'Markdown', number: 'Number',
+    boolean: 'Boolean', date: 'Date & time', select: 'Select', image: 'Media URL',
+    slug: 'Slug', json: 'JSON object', relation: 'Relation'
+};
 
 interface DataStudioProps {
     collections: CollectionSchema[];
@@ -195,55 +199,19 @@ export const DataStudio: React.FC<DataStudioProps> = ({
         setDragOverIndex(null);
     };
 
-    const getFieldTypeBadge = (type: FieldType) => {
-        const map: Record<FieldType, { label: string; color: string }> = {
-            text: { label: 'String', color: 'bg-ink text-paper border-ink' },
-            textarea: { label: 'Long Text', color: 'bg-wash text-ink border-rule' },
-            markdown: { label: 'Markdown', color: 'bg-paper text-ink border-rule' },
-            number: { label: 'Number', color: 'bg-ink text-paper border-ink' },
-            boolean: { label: 'Boolean', color: 'bg-ink text-paper border-accent' },
-            date: { label: 'DateTime', color: 'bg-accent text-paper border-accent' },
-            select: { label: 'Enum / Select', color: 'bg-accent text-paper border-accent' },
-            image: { label: 'Media URL', color: 'bg-ink text-paper border-ink' },
-            slug: { label: 'Slug', color: 'bg-ink text-paper border-ink' },
-            json: { label: 'JSON Object', color: 'bg-wash text-ink border-rule' },
-            relation: { label: 'Relation', color: 'bg-wash text-accent border-accent' }
-        };
-        const info = map[type] || { label: type, color: 'bg-wash text-ink border-rule' };
-        return (
-            <span className={`text-[10px] font-mono font-medium px-2 py-0.5 rounded border ${info.color}`}>
-                {info.label}
-            </span>
-        );
-    };
-
     return (
-        <div className="w-full px-4 sm:px-6 lg:px-8 py-6">
-            {/* Header */}
-            <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+        <div className="studio-schema">
+            <div className="library-heading mb-6 flex-wrap">
                 <div>
-                    <h1 className="text-xl font-bold text-ink flex items-center gap-2">
-                        <Database className="w-5 h-5 text-accent" />
-                        <span>Data Studio (Schema & Collection Builder)</span>
-                    </h1>
-                    <p className="text-xs text-ink-soft mt-1">
-                        Build custom data structures like Directus. All changes dynamically expose REST API endpoints.
-                    </p>
+                    <h1>Schema</h1>
+                    <p>Define the fields and order of each collection.</p>
                 </div>
-
-                <div className="flex items-center gap-2.5">
-                    <button
-                            type="button"
-                            onClick={onOpenTemplateLibrary}
-                            className="flex items-center gap-1.5 bg-ink hover:bg-accent text-paper px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer"
-                        >
-                        <Sparkles className="w-4 h-4 text-ink-soft" />
-                        <span>Blueprint Library ({READY_TO_USE_TEMPLATES.length})</span>
-                    </button>
-                </div>
+                <button type="button" onClick={onOpenTemplateLibrary} className="library-primary">
+                    <Sparkles size={17} /> Browse blueprints ({READY_TO_USE_TEMPLATES.length})
+                </button>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+            <div className="grid grid-cols-1 xl:grid-cols-4 gap-5">
                 {/* Left Column: List of Collections */}
                 <div className="lg:col-span-1 space-y-4">
                     <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-ink-faint px-1">
@@ -251,16 +219,17 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                         <span className="font-mono text-[11px] text-ink-soft">{collections.length}</span>
                     </div>
 
-                    <div className="space-y-1.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-2">
                         {collections.map((col) => {
                             const isActive = col.id === activeCollection?.id;
                             return (
                                 <button
                                     key={col.id}
                                     onClick={() => setSelectedColId(col.id)}
-                                    className={`w-full flex items-center justify-between p-3 border text-left transition-all cursor-pointer ${isActive
-                                            ? 'bg-paper border-accent ring-2 ring-accent-soft'
-                                            : 'bg-paper border-rule hover:border-rule'
+                                    aria-pressed={isActive}
+                                    className={`w-full rounded-xl flex flex-wrap gap-2 items-center justify-between p-3 border text-left [overflow-wrap:anywhere] ${isActive
+                                            ? 'bg-action-wash border-action'
+                                            : 'bg-paper border-rule hover:border-action'
                                         }`}
                                 >
                                     <div>
@@ -275,35 +244,15 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                         })}
                     </div>
 
-                    {/* Preset Library Quick Promo */}
-                    <div className="p-4 bg-paper border border-rule space-y-2.5">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-                            <Sparkles className="w-3.5 h-3.5 text-accent" />
-                            <span>Template Skema Siap Pakai</span>
-                        </div>
-                        <p className="text-[11px] text-ink-soft leading-relaxed">
-                            Tersedia {READY_TO_USE_TEMPLATES.length}+ template siap pakai lengkap dengan field schema & data starter.
-                        </p>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                onOpenTemplateLibrary();
-                            }}
-                            className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-ink hover:text-ink bg-paper hover:bg-wash py-2 px-3 border border-rule transition-colors cursor-pointer"
-                        >
-                            <span>Buka Template Library</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                    </div>
                 </div>
 
                 {/* Right Column: Schema Field Builder */}
-                <div className="lg:col-span-3 space-y-6">
+                <div className="xl:col-span-3 min-w-0 space-y-6">
                     {activeCollection && (
-                        <div className="bg-paper border border-rule p-6 space-y-6">
+                        <div className="bg-paper rounded-2xl border border-rule p-4 sm:p-6 space-y-6">
                             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-rule pb-5">
                                 <div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
                                         <h2 className="text-lg font-bold text-ink">{activeCollection.name}</h2>
                                         <span className="text-xs font-mono bg-wash text-ink px-2 py-0.5 rounded">
                                             slug: {activeCollection.slug}
@@ -319,7 +268,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                         <button
                                             type="button"
                                             onClick={() => setShowAddField(true)}
-                                            className="flex items-center gap-1.5 bg-paper hover:bg-wash text-ink px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer"
+                                            className="library-primary flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold"
                                         >
                                             <Plus className="w-3.5 h-3.5" />
                                             <span>Add Field</span>
@@ -514,38 +463,27 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                 </div>
                             )}
 
-                            {/* Form Structure & Reorder Header Bar */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 bg-paper/90 p-3.5 border border-rule/80">
-                                <div className="flex items-center gap-2.5">
-                                    <div className="w-8 h-8 bg-wash text-ink flex items-center justify-center shrink-0">
-                                        <GripVertical className="w-4 h-4" />
-                                    </div>
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-xs font-bold text-ink">Urutan Kolom & Struktur Visual Form</span>
-                                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-paper bg-ink border border-ink px-2 py-0.5 ">
-                                                <span className="w-1.5 h-1.5 bg-ink animate-pulse"></span>
-                                                Live Sync Editor
-                                            </span>
-                                        </div>
-                                        <p className="text-[11px] text-ink-soft">
-                                            Tahan dan geser handle <strong className="text-ink font-mono">⠿</strong> atau gunakan panah ▲▼ untuk mengatur urutan input formulir editor.
-                                        </p>
-                                    </div>
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h3 className="font-semibold">Field order</h3>
+                                    <p className="text-sm text-ink-soft">
+                                        {permissions.canManageCollections
+                                            ? 'Drag a handle or use the arrows to reorder fields.'
+                                            : 'Fields appear in this order in the editor.'}
+                                    </p>
                                 </div>
-
                                 <div className="flex items-center gap-2">
                                     <button
                                         type="button"
                                         onClick={() => setShowFormPreview(!showFormPreview)}
-                                        className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 border transition-colors cursor-pointer ${showFormPreview
+                                        className={`flex items-center gap-1.5 text-sm rounded-lg font-medium px-3 py-2 border cursor-pointer ${showFormPreview
                                                 ? 'bg-ink text-paper border-ink '
                                                 : 'bg-paper text-ink border-rule hover:bg-wash'
                                             }`}
-                                        title="Buka pratinjau tata letak visual Content Editor berdasarkan urutan kolom saat ini"
+                                        aria-expanded={showFormPreview}
                                     >
                                         <LayoutList className="w-3.5 h-3.5" />
-                                        <span>{showFormPreview ? 'Tutup Pratinjau Form' : 'Pratinjau Struktur Form'}</span>
+                                        <span>{showFormPreview ? 'Hide preview' : 'Preview form'}</span>
                                     </button>
                                 </div>
                             </div>
@@ -663,13 +601,13 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                             )}
 
                             {/* Fields Table with Drag & Drop */}
-                            <div className="divide-y divide-rule border border-rule overflow-hidden ">
+                            <div className="studio-fields divide-y divide-rule border border-rule rounded-xl overflow-x-auto">
                                 <div className="bg-paper px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-ink-soft grid grid-cols-12 items-center gap-2">
-                                    <div className="col-span-1 text-center">Urutan</div>
+                                    <div className="col-span-1 text-center">Order</div>
                                     <div className="col-span-5">Field Name & Key</div>
                                     <div className="col-span-3">Type</div>
-                                    <div className="col-span-1">Validasi</div>
-                                    <div className="col-span-2 text-right">Pindah & Aksi</div>
+                                    <div className="col-span-1">Required</div>
+                                    <div className="col-span-2 text-right">Actions</div>
                                 </div>
 
                                 {activeCollection.fields.map((field, index) => {
@@ -710,8 +648,8 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                             </div>
 
                                             {/* Col 2: Field Name & Key */}
-                                            <div className="col-span-5 space-y-0.5">
-                                                <div className="font-semibold text-ink flex items-center gap-1.5">
+                                            <div className="col-span-5 min-w-0 space-y-0.5 [overflow-wrap:anywhere]">
+                                                <div className="font-semibold text-ink flex flex-wrap items-center gap-1.5">
                                                     <span>{field.name}</span>
                                                     {field.isTitleField && (
                                                         <span className="text-[10px] bg-paper text-ink px-1.5 py-0.2 rounded font-medium border border-rule">
@@ -731,15 +669,16 @@ export const DataStudio: React.FC<DataStudioProps> = ({
 
                                             {/* Col 3: Type */}
                                             <div className="col-span-3">
-                                                {getFieldTypeBadge(field.type)}
+                                                <span className="rounded-md bg-wash text-ink-soft px-2 py-1 text-xs">{fieldTypeNames[field.type] ?? field.type}</span>
                                             </div>
 
                                             {/* Col 4: Validation */}
                                             <div className="col-span-1 text-ink-soft text-[11px]">
+                                                <span className="md:hidden">Required </span>
                                                 {field.required ? (
-                                                    <span className="text-accent font-semibold">Wajib</span>
+                                                    <span className="text-action font-semibold">Yes</span>
                                                 ) : (
-                                                    <span className="text-ink-faint">Opsional</span>
+                                                    <span className="text-ink-faint">No</span>
                                                 )}
                                             </div>
 
@@ -752,10 +691,10 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                                             disabled={isFirst || reorderSaving}
                                                             onClick={() => handleReorderField(index, index - 1)}
                                                             className={`p-1 rounded transition-colors ${isFirst || reorderSaving
-                                                                    ? 'text-paper cursor-not-allowed'
+                                                                    ? 'text-ink-faint cursor-not-allowed'
                                                                     : 'text-ink-faint hover:text-accent hover:bg-wash cursor-pointer'
                                                                 }`}
-                                                            title="Pindahkan ke atas (Move Up)"
+                                                            title="Move up"
                                                         >
                                                             <ChevronUp className="w-4 h-4" />
                                                         </button>
@@ -764,10 +703,10 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                                             disabled={isLast || reorderSaving}
                                                             onClick={() => handleReorderField(index, index + 1)}
                                                             className={`p-1 rounded transition-colors ${isLast || reorderSaving
-                                                                    ? 'text-paper cursor-not-allowed'
+                                                                    ? 'text-ink-faint cursor-not-allowed'
                                                                     : 'text-ink-faint hover:text-accent hover:bg-wash cursor-pointer'
                                                                 }`}
-                                                            title="Pindahkan ke bawah (Move Down)"
+                                                            title="Move down"
                                                         >
                                                             <ChevronDown className="w-4 h-4" />
                                                         </button>
@@ -780,7 +719,7 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                                             type="button"
                                                             onClick={() => handleDeleteField(field.id)}
                                                             className="p-1 text-ink-faint hover:text-accent hover:bg-accent hover:text-paper hover:text-paper rounded cursor-pointer ml-1"
-                                                            title="Hapus kolom"
+                                                            title="Delete field"
                                                         >
                                                             <Trash2 className="w-3.5 h-3.5" />
                                                         </button>

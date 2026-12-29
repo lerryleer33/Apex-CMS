@@ -74,6 +74,10 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
         setTimeout(() => setNotification(null), 4000);
     };
 
+    React.useEffect(() => {
+        setConfirmDeleteChecked(false);
+    }, [selectedIds]);
+
     // Synchronize when initialSelectedIds changes externally
     React.useEffect(() => {
         if (initialSelectedIds.length > 0) {
@@ -221,7 +225,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
             return;
         }
         if (!confirmDeleteChecked) {
-            showNotification('error', 'Please check the confirmation box to confirm permanent deletion.');
+            showNotification('error', 'Confirm that you want to move these entries to trash.');
             return;
         }
 
@@ -260,37 +264,15 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-ink/70 animate-in fade-in duration-150">
-            <div className="bg-paper border border-ink shadow-editorial-lg max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden">
-                {/* Header */}
-                <div className="p-4 sm:px-6 border-b border-ink flex items-center justify-between bg-paper">
-                    <div className="flex items-center gap-4">
-                        <div className="w-10 h-10 bg-ink text-paper flex items-center justify-center">
-                            <Layers className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-2">
-                                <h2 className="font-serif text-2xl tracking-tight text-ink">
-                                    Batch Operations
-                                </h2>
-                                <span className="tag-editorial">Bulk</span>
-                                <span className="tag-editorial tag-editorial-accent">Webhook-synced</span>
-                            </div>
-                            <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-soft mt-0.5">
-                                Update statuses, archive pipelines, or batch delete multiple content items
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="p-1.5 border border-ink bg-paper hover:bg-accent hover:text-paper hover:border-accent text-ink transition-colors cursor-pointer"
-                            title="Close panel"
-                        >
-                            <X className="w-4 h-4" />
-                        </button>
-                    </div>
+            <div className="studio-batch bg-paper border border-rule rounded-2xl shadow-xl max-w-6xl w-full max-h-[92dvh] flex flex-col overflow-hidden"
+                role="dialog" aria-label="Batch actions">
+                <div className="p-4 sm:px-6 border-b border-rule flex items-center justify-between gap-3">
+                    <h2 className="flex items-center gap-2 text-xl tracking-tight font-semibold">
+                        <Layers size={20} /> Batch actions
+                    </h2>
+                    <button type="button" onClick={onClose} className="p-2 rounded-lg hover:bg-wash" title="Close panel">
+                        <X size={18} />
+                    </button>
                 </div>
 
                 {/* Floating Notification */}
@@ -320,9 +302,9 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                 )}
 
                 {/* Main Content Layout: Two Columns (Left: Selection & Table, Right: Action Configurator) */}
-                <div className="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+                <div className="flex-1 overflow-y-auto lg:overflow-hidden lg:grid lg:grid-cols-12">
                     {/* Left Column: Filter & Selection Table (7 cols) */}
-                    <div className="lg:col-span-7 border-r border-ink flex flex-col overflow-hidden bg-paper">
+                    <div className="lg:col-span-7 lg:border-r border-rule flex flex-col lg:overflow-hidden bg-paper">
                         {/* Filter Bar */}
                         <div className="p-3.5 border-b border-ink bg-paper space-y-2.5">
                             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
@@ -352,7 +334,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                                     <select
                                         value={scopeCollection}
                                         onChange={e => setScopeCollection(e.target.value)}
-                                        className="input-editorial cursor-pointer"
+                                        className="min-w-0 input-editorial cursor-pointer"
                                     >
                                         <option value="all">All Collections ({items.length})</option>
                                         {collections.map(c => {
@@ -369,7 +351,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                                     <select
                                         value={filterStatus}
                                         onChange={e => setFilterStatus(e.target.value as typeof filterStatus)}
-                                        className="input-editorial cursor-pointer capitalize"
+                                        className="min-w-0 input-editorial cursor-pointer capitalize"
                                     >
                                         <option value="all">Status: All</option>
                                         <option value="published">Status: Published</option>
@@ -381,7 +363,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
 
                             {/* Quick Preset Selection Bar */}
                             <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-[11px]">
-                                <div className="flex items-center gap-1 text-ink-soft font-mono">
+                                <div className="flex flex-wrap items-center gap-1 text-ink-soft font-mono">
                                     <span className="label-editorial mr-1">Select:</span>
                                     <button
                                         type="button"
@@ -450,7 +432,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                                         <Square className="w-4 h-4 text-ink-faint" />
                                     )}
                                 </button>
-                                <span className="uppercase tracking-[0.12em] text-[10px]">Items Pool ({availableItems.length})</span>
+                                <span className="uppercase tracking-[0.12em] text-[10px]">Entries ({availableItems.length})</span>
                             </div>
                             <div className="text-[11px]">
                                 <span className="text-accent font-medium">{selectedIds.length}</span> selected
@@ -458,7 +440,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                         </div>
 
                         {/* Items List */}
-                        <div className="flex-1 overflow-y-auto divide-y divide-rule bg-paper studio-scroll">
+                        <div className="lg:flex-1 max-h-72 lg:max-h-none overflow-y-auto divide-y divide-rule bg-paper studio-scroll">
                             {availableItems.length === 0 ? (
                                 <div className="p-12 text-center">
                                     <FileText className="w-8 h-8 text-ink-faint mx-auto mb-2" />
@@ -513,7 +495,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                                                             /{item.slug}
                                                         </span>
                                                     </div>
-                                                    <div className="font-serif text-base tracking-tight text-ink truncate mt-0.5">
+                                                    <div className="font-medium text-sm text-ink truncate mt-0.5">
                                                         {title}
                                                     </div>
                                                 </div>
@@ -719,14 +701,14 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                         {/* TAB 2: BULK DELETION */}
                         {activeTab === 'delete' && (
                             <div className="space-y-4">
-                                <div className="bg-accent text-paper p-4 text-xs space-y-2">
+                                <div className="bg-wash rounded-xl text-ink p-4 text-xs space-y-2">
                                     <div className="flex items-center gap-2 font-mono uppercase tracking-[0.15em] text-[11px]">
                                         <AlertTriangle className="w-4 h-4 shrink-0" />
-                                        <span>Permanent deletion</span>
+                                        <span>Move to trash</span>
                                     </div>
                                     <p className="text-[11px] leading-relaxed">
-                                        You are about to delete <strong>{selectedIds.length} content items</strong> across{' '}
-                                        <strong>{Object.keys(collectionBreakdown).length} collections</strong>. This action cannot be reversed.
+                                        You selected <strong>{selectedIds.length} content items</strong> across{' '}
+                                        <strong>{Object.keys(collectionBreakdown).length} collections</strong>. You can restore these entries from Trash.
                                     </p>
                                     <div className="pt-2 border-t border-white/30 text-[11px] space-y-0.5 font-mono">
                                         {Object.entries(collectionBreakdown).map(([slug, count]) => (
@@ -748,7 +730,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                                             className="mt-0.5 accent-accent cursor-pointer"
                                         />
                                         <span className="text-xs text-ink font-medium leading-relaxed">
-                                            I understand that deleting these {selectedIds.length} items will remove them permanently and trigger <code className="font-mono bg-ink text-paper px-1">content.delete</code> webhook alerts.
+                                            Move these {selectedIds.length} entries to Trash and trigger <code className="font-mono bg-ink text-paper px-1">content.delete</code> webhook alerts.
                                         </span>
                                     </label>
                                 </div>
@@ -786,7 +768,7 @@ export const BatchOperationsPanel: React.FC<BatchOperationsPanelProps> = ({
                                         ) : (
                                             <>
                                                 <Trash2 className="w-4 h-4" />
-                                                <span>Permanently delete {selectedIds.length} items</span>
+                                                <span>Move to trash ({selectedIds.length})</span>
                                             </>
                                         )}
                                     </button>

@@ -564,7 +564,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
     };
 
     return (
-        <div className={`p-4 sm:p-6 lg:p-8 w-full space-y-6 ${isModalPicker ? 'bg-paper ' : ''}`}>
+        <div className={`studio-media w-full space-y-6 ${isModalPicker ? 'bg-paper ' : ''}`}>
             {/* Toast notification */}
             {successToast && (
                 <div className="fixed bottom-6 right-6 z-50 bg-ink text-paper text-xs px-4 py-3 flex items-center gap-2 border border-rule animate-in slide-in-">
@@ -573,33 +573,11 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                 </div>
             )}
 
-            {/* Header & DAM Metrics Overview */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-rule pb-5">
+            <div className="library-heading flex-wrap">
                 <div>
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 bg-ink text-paper flex items-center justify-center ">
-                            <ImageIcon className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-2">
-                                <h1 className="text-xl font-bold text-ink tracking-tight">
-                                    Media & Asset Library (DAM)
-                                </h1>
-                                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-paper text-ink border border-rule">
-                                    Cloud DAM
-                                </span>
-                                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-ink text-paper border border-ink flex items-center gap-1">
-                                    <Sparkles className="w-3 h-3 text-ink" />
-                                    AI Vision SEO
-                                </span>
-                            </div>
-                            <p className="text-xs text-ink-soft mt-0.5">
-                                Centralized asset storage, resolution inspector, WebP bandwidth optimizer, and AI-assisted SEO Alt-Text generator
-                            </p>
-                        </div>
-                    </div>
+                    <h1>Media library</h1>
+                    <p>Browse assets, manage files and review alt text.</p>
                 </div>
-
                 {/* Primary Action Button */}
                 <div className="flex items-center gap-2.5">
                     {isModalPicker && onCloseModalPicker && (
@@ -619,10 +597,10 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                 setUploadError(null);
                                 setShowUploadModal(true);
                             }}
-                            className="flex items-center gap-2 bg-ink hover:bg-accent text-paper text-xs font-semibold px-4 py-2.5 transition-all cursor-pointer hover:shadow-indigo-500/20"
+                            className="library-primary"
                         >
                             <Upload className="w-4 h-4" />
-                            <span>Upload / Import Asset</span>
+                            <span>Upload or import</span>
                         </button>
                     ) : (
                         <button
@@ -639,74 +617,61 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
             </div>
 
             {/* Metrics Bento Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="studio-metrics grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {/* Total Storage */}
                 <div className="bg-paper p-4 border border-rule ">
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-ink-soft">Total DAM Storage</span>
+                        <span className="text-xs font-medium text-ink-soft">Storage used</span>
                         <Folder className="w-4 h-4 text-ink-faint" />
                     </div>
                     <div className="text-lg font-bold text-ink mt-1.5">
                         {formatBytes(totalStorageBytes)}
                     </div>
                     <div className="text-[11px] text-ink-soft mt-0.5">
-                        Across {assets.length} managed media assets
+                        {assets.length} {assets.length === 1 ? 'asset' : 'assets'}
                     </div>
                 </div>
 
-                {/* WebP Adoption */}
+                {/* WebP images */}
                 <div className="bg-paper p-4 border border-rule ">
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-ink-soft">WebP Adoption</span>
+                        <span className="text-xs font-medium text-ink-soft">WebP images</span>
                         <Zap className="w-4 h-4 text-ink" />
                     </div>
                     <div className="flex items-baseline gap-2 mt-1.5">
                         <span className="text-lg font-bold text-ink">{webpPercentage}%</span>
-                        <span className="text-[11px] text-ink font-medium">Core Web Vitals Ready</span>
                     </div>
                     <div className="w-full bg-wash h-1.5 overflow-hidden mt-2">
-                        <div className="bg-ink h-full transition-all" style={{ width: `${webpPercentage}%` }} />
+                        <div className="bg-action h-full motion-safe:transition-all" style={{ width: `${webpPercentage}%` }} />
                     </div>
                 </div>
 
                 {/* SEO Alt-Text Health */}
                 <div className="bg-paper p-4 border border-rule ">
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-ink-soft">Alt-Text SEO Coverage</span>
+                        <span className="text-xs font-medium text-ink-soft">Alt text coverage</span>
                         <Sparkles className="w-4 h-4 text-accent" />
                     </div>
                     <div className="flex items-baseline gap-2 mt-1.5">
                         <span className="text-lg font-bold text-ink">{altTextCoverage}%</span>
-                        <span className="text-[11px] text-ink-soft">WCAG 2.1 Compliant</span>
                     </div>
                     <div className="w-full bg-wash h-1.5 overflow-hidden mt-2">
-                        <div className="bg-ink h-full transition-all" style={{ width: `${altTextCoverage}%` }} />
+                        <div className="bg-action h-full motion-safe:transition-all" style={{ width: `${altTextCoverage}%` }} />
                     </div>
                 </div>
 
-                {/* Attention Items */}
-                <div
-                    onClick={() => setSelectedSeoFilter(missingAltCount > 0 ? 'missing_alt' : 'all')}
-                    className={`p-4 border transition-all cursor-pointer ${missingAltCount > 0
-                            ? 'bg-accent border-accent hover:bg-accent'
-                            : 'bg-paper border-rule hover:bg-paper'
-                        }`}
-                >
-                    <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-ink-soft">SEO Action Required</span>
-                        <AlertTriangle className={`w-4 h-4 ${missingAltCount > 0 ? 'text-accent' : 'text-ink-faint'}`} />
-                    </div>
-                    <div className="text-lg font-bold text-ink mt-1.5">
-                        {missingAltCount > 0 ? `${missingAltCount} Assets Missing Alt-Text` : 'All Alt-Texts Complete!'}
-                    </div>
-                    <div className="text-[11px] text-accent mt-0.5">
-                        {missingAltCount > 0 ? 'Click to filter and generate with AI →' : 'Optimized for Google Image Search'}
-                    </div>
-                </div>
+                <button type="button" className="bg-paper border border-rule p-4 text-left hover:border-action"
+                    aria-pressed={selectedSeoFilter === 'missing_alt'}
+                    onClick={() => setSelectedSeoFilter(selectedSeoFilter === 'missing_alt' ? 'all' : 'missing_alt')}>
+                    <span className="flex items-center justify-between text-xs font-medium text-ink-soft">
+                        Missing alt text <AlertTriangle size={16} />
+                    </span>
+                    <span className="block text-lg font-bold mt-1.5">{missingAltCount}</span>
+                    <span className="text-xs text-action">{selectedSeoFilter === 'missing_alt' ? 'Clear filter' : 'View assets →'}</span>
+                </button>
             </div>
 
-            {/* Filter and Control Bar */}
-            <div className="bg-paper border border-rule p-3.5 space-y-3 ">
+            <div className="studio-media-filters rounded-xl bg-paper border border-rule p-4 space-y-3">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                     {/* Search */}
                     <div className="relative flex-1">
@@ -715,7 +680,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search assets by title, filename, SEO alt-text, or tags..."
+                            aria-label="Search assets" placeholder="Search assets…"
                             className="w-full pl-9 pr-3 py-1.5 text-xs bg-paper border border-rule focus:outline-hidden focus:border-accent focus:border-accent transition-all text-ink placeholder:text-ink-faint"
                         />
                         {searchQuery && (
@@ -774,7 +739,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                 {/* Category Folders & SEO Quick Pills */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-rule">
                     {/* Folders */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 pb-1 text-xs">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-ink-faint mr-1">Folder:</span>
                         {[
                             { id: 'all', label: 'All Folders' },
@@ -798,8 +763,8 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                     </div>
 
                     {/* SEO Filters */}
-                    <div className="flex items-center gap-1.5 text-xs">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-ink-faint mr-1">SEO Audit:</span>
+                    <div className="flex items-center flex-wrap gap-1.5 text-xs">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-ink-faint mr-1">SEO:</span>
                         <button
                             type="button"
                             onClick={() => setSelectedSeoFilter(selectedSeoFilter === 'missing_alt' ? 'all' : 'missing_alt')}
@@ -863,7 +828,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                         return (
                             <div
                                 key={asset.id}
-                                className={`group bg-paper border transition-all overflow-hidden flex flex-col justify-between ${isSelectedForPicker
+                                className={`group rounded-xl bg-paper border transition-all overflow-hidden flex flex-col justify-between ${isSelectedForPicker
                                         ? 'border-ink ring-2 ring-accent-soft'
                                         : 'border-rule hover:border-rule '
                                     }`}
@@ -905,7 +870,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                             </span>
                                         ) : (
                                             <span
-                                                className="w-6 h-6 bg-accent text-paper flex items-center justify-center animate-bounce"
+                                                className="w-6 h-6 rounded-full bg-paper text-accent flex items-center justify-center"
                                                 title="Missing SEO Alt-Text! Click to generate with AI"
                                             >
                                                 <AlertTriangle className="w-3.5 h-3.5" />
@@ -955,7 +920,7 @@ export const MediaLibrary: React.FC<MediaLibraryProps> = ({
                                                     <span className="font-semibold text-ink">Alt:</span> {asset.altText}
                                                 </p>
                                             ) : (
-                                                <p className="text-[11px] text-paper bg-accent p-1.5 border border-accent flex items-center gap-1">
+                                                <p className="media-warning text-xs rounded p-1.5 flex items-center gap-1">
                                                     <AlertTriangle className="w-3 h-3 text-accent shrink-0" />
                                                     <span className="font-medium">Missing SEO Alt-Text</span>
                                                 </p>

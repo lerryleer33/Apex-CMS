@@ -7,6 +7,7 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { ApiResponse, CollectionSchema, ContentItem, ContentStatus, FieldValue, WebhookSubscription } from './types';
 import { Sidebar, ActiveTab } from './components/Navbar';
+import './components/studio.css';
 import { ContentStudio } from './components/ContentStudio';
 // Every studio screen except the content list loads on first visit: the
 // bundle used to ship all eleven tabs (editor, media, SEO, simulator…)
@@ -100,6 +101,7 @@ export default function App() {
   // bundled demo rows that do not exist on the server.
   const [collections, setCollections] = useState<CollectionSchema[]>([]);
   const [items, setItems] = useState<ContentItem[]>([]);
+  const [loadingContent, setLoadingContent] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   // A failed write says so here. Local state only ever changes after the
   // server confirms — the studio used to apply the change locally and
@@ -161,6 +163,7 @@ export default function App() {
   const [selectedColSlug, setSelectedColSlug] = useState<string>('');
   const [activeTab, setActiveTab] = useState<ActiveTab>('content');
   const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
+  const [focusSearch, setFocusSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [webhooksCount, setWebhooksCount] = useState<number>(0);
   const [mediaCount, setMediaCount] = useState<number>(0);
@@ -199,6 +202,7 @@ export default function App() {
       }
 
       await refreshItems(schemas);
+      setLoadingContent(false);
 
       try {
         const whRes = await authFetchRef.current('/api/webhooks');
@@ -477,7 +481,7 @@ export default function App() {
     ? collections.find(c => c.slug === editingItem.collectionSlug) || activeCollection
     : undefined;
 
-  return (<div className="min-h-screen bg-paper text-ink font-sans antialiased selection:bg-accent selection:text-paper">
+  return (<div className="studio-shell min-h-screen bg-paper text-ink font-sans antialiased">
     {/* Sidebar navigation; content takes the full remaining width */}
     <Sidebar
       activeTab={activeTab}
@@ -486,8 +490,12 @@ export default function App() {
         setEditingItem(null);
       }}
       onNewContent={handleNewItem}
-      searchQuery={searchQuery}
-      setSearchQuery={setSearchQuery}
+      showingLibrary={activeTab === 'content' && !editingItem}
+      onSearch={() => {
+        setEditingItem(null);
+        setActiveTab('content');
+        setFocusSearch(true);
+      }}
       collectionsCount={collections.length}
       itemsCount={items.length}
       webhooksCount={webhooksCount}
@@ -516,7 +524,7 @@ export default function App() {
 
     {/* Primary Views */}
     <main>
-      <Suspense fallback={<div className="px-4 py-16 text-center text-sm text-ink-soft">Loading…</div>}>
+      <Suspense fallback={<StudioSkeleton />}>
       {editingItem && editingCollection ? (
         <ContentEditor
           item={editingItem}
@@ -536,7 +544,7 @@ export default function App() {
         />
       ) : (
         <>
-          {activeTab === 'content' && (
+          {activeTab === 'content' && (loadingContent ? <StudioSkeleton /> :
             <ContentStudio
               collections={collections}
               items={items}
@@ -549,6 +557,10 @@ export default function App() {
               onBatchDelete={handleBatchDelete}
               onReorderItems={handleReorderItems}
               globalSearch={searchQuery}
+              setGlobalSearch={setSearchQuery}
+              focusSearch={focusSearch}
+              onSearchFocused={() => setFocusSearch(false)}
+              onOpenSchema={() => setActiveTab('schema')}
             />
           )}
 
@@ -647,5 +659,15 @@ export default function App() {
     </main>
     </div>
   </div>
+  );
+}
+
+function StudioSkeleton() {
+  return (
+    <div className="studio-library studio-skeleton motion-safe:animate-pulse" role="status" aria-label="Loading Studio">
+      <div className="h-10 w-56 max-w-full" />
+      <div className="h-32" />
+      <div className="h-80" />
+    </div>
   );
 }
