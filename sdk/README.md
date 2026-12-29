@@ -9,12 +9,6 @@ Official TypeScript client for **Apex CMS**. Zero dependencies — global
 npm install @apex-cms/sdk
 ```
 
-Until published to npm, use it straight from the repository:
-
-```bash
-npm install github:lerryleer33/Modern-headless-CMS#main
-# or copy the sdk/ folder into your project
-```
 
 ## Quick start
 
