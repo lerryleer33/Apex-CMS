@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import './landing/landing.css';
 
 function Block({ width = '100%', height = '1rem' }: { width?: string; height?: string }) {
   const style: CSSProperties = { width, height };
@@ -44,80 +45,23 @@ function DocsSkeleton() {
 function LandingSkeleton() {
   return (
     <div aria-hidden="true">
-      <div className="public-hero">
-        <div className="public-wrap public-hero-grid">
-          <div className="public-skeleton-stack">
-            <Block width="11rem" height=".8rem" />
-            <div className="public-skeleton-title">
-              <Block width="100%" height="100%" />
-              <Block width="73%" height="100%" />
-              <Block width="45%" height="100%" />
-            </div>
-            <Lines widths={['83%', '77%', '54%']} />
-            <div className="public-actions">
-              <Block width="8.4rem" height="2.875rem" />
-              <Block width="9.75rem" height="2.875rem" />
-            </div>
-          </div>
-          <div className="public-example">
-            <div className="public-example-heading">
-              <Block width="min(65%, 14rem)" height="1.4rem" />
-              <Block width="5rem" height="1rem" />
-            </div>
-            <div className="public-example-schema">
-              <Block width="7rem" height="1.6rem" />
-              <Block width="min(45%, 10rem)" height="1.1rem" />
-            </div>
-            <div className="public-example-body public-skeleton-stack">
-              <Block width="8.5rem" height="1.65rem" />
-              <Block width="8rem" height=".8rem" />
-              <Lines widths={['90%', '64%', '80%', '57%', '43%', '67%', '37%', '56%']} />
-              <Block width="10rem" height=".75rem" />
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="public-wrap public-section">
-        <Block width="min(75%, 25rem)" height="2.5rem" />
-        <div className="public-card-grid">
-          {[0, 1, 2].map(card => (
-            <div className="public-card" key={card}>
-              <Block width="44px" height="44px" />
-              <Block width="68%" height="1.1rem" />
-              <Lines widths={['100%', '78%']} />
-              <Block width="54%" height=".85rem" />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="public-studio">
-        <div className="public-wrap public-section">
-          <Block width="min(75%, 24rem)" height="2.5rem" />
-          <div className="public-feature-grid">
-            {Array.from({ length: 9 }, (_, index) => (
-              <div className="public-feature" key={index}>
-                <Block width="21px" height="21px" />
-                <div className="public-skeleton-stack">
-                  <Block width="75%" height="1.1rem" />
-                  <Lines widths={['100%', '89%', '66%']} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div className="public-wrap public-section public-deploy">
-        <div className="public-skeleton-stack">
-          <Block width="min(100%, 34rem)" height="2.5rem" />
-          <Lines widths={['80%', '60%']} />
-        </div>
-        <Block width="10rem" height="2.875rem" />
-      </div>
-      <div className="public-footer">
+      <div className="lp-hero">
         <div className="public-wrap">
-          <Block width="6rem" height="1.2rem" />
-          <Block width="10rem" height=".85rem" />
+          <div className="public-skeleton-stack">
+            <Block width="min(80%, 46rem)" height="clamp(2.4rem, 6.6vw, 5.6rem)" />
+            <Block width="min(96%, 60rem)" height="clamp(2.4rem, 6.6vw, 5.6rem)" />
+            <Lines widths={['min(90%, 32rem)', 'min(70%, 25rem)']} />
+          </div>
+          <div className="lp-bench">
+            <div className="lp-panel lp-skeleton-panel" />
+            <div className="lp-wires" />
+            <div className="lp-panel lp-skeleton-panel" />
+          </div>
         </div>
+      </div>
+      <div className="public-wrap lp-band public-skeleton-stack">
+        <Block width="min(75%, 25rem)" height="3rem" />
+        <Lines widths={['60%', '45%']} />
       </div>
     </div>
   );

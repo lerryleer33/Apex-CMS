@@ -86,7 +86,7 @@ export default function App() {
 
   const docs = authScreen === 'docs';
   return (
-    <div className="public-site">
+    <div className={docs ? 'public-site' : 'public-site public-landing'}>
       <PublicHeader docs={docs} />
       <Suspense key={authScreen} fallback={<PublicPageSkeleton docs={docs} />}>
         {docs ? <DocsPage /> : <LandingPage />}
