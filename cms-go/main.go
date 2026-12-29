@@ -148,6 +148,7 @@ func main() {
 		_ = r.SetTrustedProxies(nil)
 	}
 	r.Use(gin.Logger(), gin.Recovery())
+	r.Use(middleware.PublicCache(), middleware.Gzip())
 
 	// CORS for headless consumer frontends + header identifikasi CMS.
 	r.Use(func(c *gin.Context) {
