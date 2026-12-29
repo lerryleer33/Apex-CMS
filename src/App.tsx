@@ -134,20 +134,15 @@ export default function App() {
       setItems([]);
       return;
     }
-    const failed: string[] = [];
-    const pages = await Promise.all(cols.map(async (col) => {
-      try {
-        const res = await authFetchRef.current(`/api/content/${encodeURIComponent(col.slug)}?limit=1000`);
-        const data = await apiOrThrow(res);
-        return Array.isArray(data.data) ? data.data as ContentItem[] : [];
-      } catch (e) {
-        failed.push(col.slug);
-        return [] as ContentItem[];
-      }
-    }));
-    setItems(pages.flat());
-    if (failed.length > 0) {
-      setLoadError(`Could not load items for: ${failed.join(', ')}. What is shown for them is not the server's state.`);
+    // One request for the whole workspace; fetching per collection was
+    // an N+1 that grew with every content type.
+    try {
+      const res = await authFetchRef.current('/api/content');
+      const data = await apiOrThrow(res);
+      setItems(Array.isArray(data.data) ? data.data as ContentItem[] : []);
+    } catch (e) {
+      setItems([]);
+      setLoadError(`Could not load content items. What is shown is not the server's state.`);
     }
   };
 

@@ -107,6 +107,20 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 	ctx := c.Request.Context()
 	counts := gin.H{"collections": 0, "contentCreated": 0, "contentUpdated": 0, "media": 0, "skipped": 0}
 
+	// Preload existence indexes once; the loops below write per row
+	// (merge semantics) but must not read per row.
+	existingCols, _ := d.Queries.ListCollections(ctx)
+	colBySlug := map[string]*store.CollectionSchema{}
+	for i := range existingCols {
+		colBySlug[existingCols[i].Slug] = &existingCols[i]
+	}
+	existingContent, _ := d.Queries.ListAllContent(ctx)
+	contentByKey := map[string]*store.ContentItem{}
+	for i := range existingContent {
+		contentByKey[existingContent[i].CollectionSlug+"/"+existingContent[i].Slug] = &existingContent[i]
+	}
+	existingMedia, _ := d.Queries.ListMediaIDs(ctx)
+
 	for _, col := range backup.Collections {
 		col.Slug = slugify(col.Slug)
 		if col.Slug == "" {
@@ -120,7 +134,7 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 			col.CreatedAt = time.Now().UTC()
 		}
 		col.UpdatedAt = time.Now().UTC()
-		if existing, err := d.Queries.GetCollectionBySlugOrID(ctx, col.Slug); err == nil && existing != nil {
+		if existing := colBySlug[col.Slug]; existing != nil {
 			col.ID = existing.ID
 			if err := d.Queries.UpsertCollection(ctx, col, col.Slug); err != nil {
 				fail(c, http.StatusInternalServerError, "collection "+col.Slug+": "+err.Error())
@@ -133,6 +147,8 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 				return
 			}
 		}
+		stored := col
+		colBySlug[col.Slug] = &stored
 		counts["collections"] = counts["collections"].(int) + 1
 	}
 
@@ -150,8 +166,8 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 		// Same rules as the normal write path: the collection must exist
 		// and the data must satisfy its schema, or the row is skipped
 		// and counted instead of landing as an orphan or corrupt item.
-		col, cerr := d.Queries.GetCollectionBySlugOrID(ctx, item.CollectionSlug)
-		if cerr != nil || col == nil {
+		col := colBySlug[item.CollectionSlug]
+		if col == nil {
 			counts["skipped"] = counts["skipped"].(int) + 1
 			continue
 		}
@@ -163,9 +179,9 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 		if item.PublishAt != nil && item.Status != store.StatusDraft {
 			item.PublishAt = nil
 		}
-		existing, err := d.Queries.GetContentBySlug(ctx, item.CollectionSlug, item.Slug)
+		existing := contentByKey[item.CollectionSlug+"/"+item.Slug]
 		hookEvent := store.HookBeforeCreate
-		if err == nil && existing != nil {
+		if existing != nil {
 			hookEvent = store.HookBeforeUpdate
 		}
 		hooked, herr := pluginhooks.Run(ctx, d.Queries, hookEvent, item.CollectionSlug, item.Slug, string(item.Status), item.Data)
@@ -178,7 +194,7 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 			counts["skipped"] = counts["skipped"].(int) + 1
 			continue
 		}
-		if err == nil && existing != nil {
+		if existing != nil {
 			dataPatch, _ := json.Marshal(item.Data)
 			seoPatch, _ := json.Marshal(item.SEO)
 			status := string(item.Status)
@@ -221,7 +237,7 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 			counts["skipped"] = counts["skipped"].(int) + 1
 			continue
 		}
-		if existing, err := d.Queries.GetMedia(ctx, asset.ID); err == nil && existing != nil {
+		if existingMedia[asset.ID] {
 			counts["skipped"] = counts["skipped"].(int) + 1
 			continue
 		}
@@ -229,6 +245,7 @@ func (d *Deps) ImportBackup(c *gin.Context) {
 			counts["skipped"] = counts["skipped"].(int) + 1
 			continue
 		}
+		existingMedia[asset.ID] = true
 		counts["media"] = counts["media"].(int) + 1
 	}
 

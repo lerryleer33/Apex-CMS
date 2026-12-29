@@ -1386,3 +1386,77 @@ func scanAPIKey(row rowScanner) (*APIKey, error) {
 	}
 	return &k, nil
 }
+
+// GetContentByIDs loads many items in one query (batch operations used
+// to fetch them one by one).
+func (q *Queries) GetContentByIDs(ctx context.Context, ids []string) (map[string]*ContentItem, error) {
+	ws := auth.WorkspaceFromContext(ctx)
+	rows, err := q.Pool.Query(ctx,
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by
+		 FROM content_items WHERE workspace_id = $1 AND id = ANY($2) AND deleted_at IS NULL`, ws, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]*ContentItem{}
+	for rows.Next() {
+		var it ContentItem
+		var data, seo []byte
+		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy); err != nil {
+			return nil, err
+		}
+		if err := unmarshalItem(&it, data, seo); err != nil {
+			return nil, err
+		}
+		item := it
+		out[it.ID] = &item
+	}
+	return out, rows.Err()
+}
+
+// SoftDeleteContentBatch trashes many items in one UPDATE.
+func (q *Queries) SoftDeleteContentBatch(ctx context.Context, ids []string, deletedBy string) ([]ContentItem, error) {
+	ws := auth.WorkspaceFromContext(ctx)
+	rows, err := q.Pool.Query(ctx,
+		`UPDATE content_items SET deleted_at = now(), deleted_by = $3, publish_at = NULL, updated_at = now()
+		 WHERE workspace_id = $1 AND id = ANY($2) AND deleted_at IS NULL
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by`,
+		ws, ids, deletedBy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ContentItem{}
+	for rows.Next() {
+		var it ContentItem
+		var data, seo []byte
+		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy); err != nil {
+			return nil, err
+		}
+		if err := unmarshalItem(&it, data, seo); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// ListMediaIDs returns every media id in the workspace (backup import
+// existence checks without a query per asset).
+func (q *Queries) ListMediaIDs(ctx context.Context) (map[string]bool, error) {
+	ws := auth.WorkspaceFromContext(ctx)
+	rows, err := q.Pool.Query(ctx, `SELECT id FROM media_assets WHERE workspace_id = $1`, ws)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}

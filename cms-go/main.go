@@ -269,6 +269,7 @@ func main() {
 	api.POST("/content/batch/delete", writeRole, deps.BatchDelete)
 	api.POST("/content-batch/status", writeRole, deps.BatchStatus)
 	api.POST("/content-batch/delete", writeRole, deps.BatchDelete)
+	api.GET("/content", deps.ListAllContentItems)
 	api.GET("/content/:collection", deps.ListContent)
 	api.GET("/content/:collection/:idOrSlug", deps.GetContent)
 	api.POST("/content/:collection", writeRole, deps.CreateContent)

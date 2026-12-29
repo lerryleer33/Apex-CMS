@@ -497,13 +497,18 @@ func (d *Deps) BatchStatus(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "Invalid target status. Must be draft, published, or archived.")
 		return
 	}
+	if len(body.IDs) > 500 {
+		fail(c, http.StatusBadRequest, "At most 500 items per batch.")
+		return
+	}
+	byID, _ := d.Queries.GetContentByIDs(c.Request.Context(), body.IDs)
 
 	updatedItems := make([]store.ContentItem, 0)
 	statusStr := string(body.Status)
 	collections := map[string]*store.CollectionSchema{}
 	for _, id := range body.IDs {
-		cur, err := d.Queries.GetContentByID(c.Request.Context(), id)
-		if err != nil {
+		cur := byID[id]
+		if cur == nil {
 			continue
 		}
 		// Batch-publishing obeys the same schema rules as publishing one
@@ -580,13 +585,14 @@ func (d *Deps) BatchDelete(c *gin.Context) {
 		return
 	}
 
-	deletedItems := make([]store.ContentItem, 0)
-	for _, id := range body.IDs {
-		item, err := d.Queries.SoftDeleteContent(c.Request.Context(), id, middleware.UserName(c))
-		if err != nil {
-			continue
-		}
-		deletedItems = append(deletedItems, *item)
+	if len(body.IDs) > 500 {
+		fail(c, http.StatusBadRequest, "At most 500 items per batch.")
+		return
+	}
+	deletedItems, err := d.Queries.SoftDeleteContentBatch(c.Request.Context(), body.IDs, middleware.UserName(c))
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
 	}
 
 	deletedIDs := make([]string, len(deletedItems))
@@ -622,4 +628,29 @@ func randomHex5() string {
 		now /= int64(len(chars))
 	}
 	return string(b)
+}
+
+// ListAllContentItems mirrors GET /api/content — every item in the
+// workspace in one query, so the studio does not fetch per collection.
+// Public readers only see published; restricted API keys cannot use
+// this route at all (scope check requires a collection path).
+func (d *Deps) ListAllContentItems(c *gin.Context) {
+	items, err := d.Queries.ListAllContent(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !middleware.CanReadUnpublished(c) {
+		published := make([]store.ContentItem, 0, len(items))
+		for _, item := range items {
+			if item.Status == store.StatusPublished {
+				published = append(published, item)
+			}
+		}
+		items = published
+	}
+	if items == nil {
+		items = []store.ContentItem{}
+	}
+	ok(c, items, gin.H{"meta": gin.H{"total": len(items)}})
 }
