@@ -114,7 +114,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
 }) => {
   const { role, permissions, setShowRoleModal, authFetch } = useAuth();
   const [activeTab, setActiveTab] = useState<'content' | 'seo' | 'history' | 'api'>('content');
-  const [formData, setFormData] = useState<Record<string, FieldValue>>(item.data || {});
+  const [formData, setFormData] = useState<Record<string, FieldValue>>(() => ({ ...(item.data || {}), ...(item.data?.slug || !item.slug ? {} : { slug: item.slug }) }));
   const [translations, setTranslations] = useState<Record<string, Record<string, FieldValue>>>(item.translations || {});
   const [showEnVariant, setShowEnVariant] = useState(false);
   // Relation options per target collection slug, loaded once.
@@ -222,16 +222,22 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   // Slug and meta title follow the title while the editor has not touched
   // them by hand. The old checks (!slug, !seo.metaTitle) followed only the
   // first keystroke, leaving a one-letter slug behind.
-  const slugTouchedRef = React.useRef(!isNew);
+  const slugTouchedRef = React.useRef(!isNew && !!(item.slug || item.data?.slug));
   const metaTitleTouchedRef = React.useRef(!isNew && !!item.seo?.metaTitle);
   const handleFieldChange = (key: string, value: FieldValue) => {
+    if (key === 'slug') slugTouchedRef.current = true;
     setFormData(prev => ({ ...prev, [key]: value }));
     if (key === 'title' || key === 'name') {
       if (!slugTouchedRef.current) {
-        setSlug(String(value)
+        const autoSlug = String(value)
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
-          .replace(/(^-|-$)+/g, ''));
+          .replace(/(^-|-$)+/g, '');
+        setSlug(autoSlug);
+        // Collections with their own slug field see it fill in too.
+        if (collection.fields.some(f => f.key === 'slug')) {
+          setFormData(prev => ({ ...prev, slug: autoSlug }));
+        }
       }
       if (!metaTitleTouchedRef.current) {
         setSeo(prev => ({ ...prev, metaTitle: String(value).slice(0, 60) }));
