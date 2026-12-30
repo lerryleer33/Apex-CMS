@@ -1,0 +1,13 @@
+{
+  "name": "@apex-cms/mcp",
+  "version": "1.0.0",
+  "description": "MCP connector for Apex CMS — connect Claude, Cursor, Antigravity, VS Code and any MCP agent to your Apex CMS",
+  "type": "module",
+  "bin": { "apex-cms-mcp": "index.mjs" },
+  "files": ["index.mjs", "README.md"],
+  "keywords": ["mcp", "apex-cms", "headless-cms", "ai-agent"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/lerryleer33/Modern-headless-CMS.git", "directory": "mcp-connector" },
+  "homepage": "https://apexcms.id",
+  "engines": { "node": ">=18" }
+}
