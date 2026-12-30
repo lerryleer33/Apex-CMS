@@ -7,6 +7,7 @@ import { HeroBench } from './landing/HeroBench';
 import { MediaCrop } from './landing/MediaCrop';
 import { RevisionScrubber } from './landing/RevisionScrubber';
 import { RulesDemo } from './landing/RulesDemo';
+import { SkillCopy } from './landing/SkillCopy';
 import { StudioTour } from './landing/StudioTour';
 import { REPO_URL } from './PublicHeader';
 
@@ -94,6 +95,8 @@ export function LandingPage() {
             </ul>
           </div>
         </section>
+
+        <SkillCopy />
 
         <section className="lp-deploy lp-band" aria-labelledby="deploy">
           <div className="public-wrap">
