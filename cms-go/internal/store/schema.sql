@@ -398,3 +398,21 @@ CREATE TABLE IF NOT EXISTS oauth_login_codes (
     used_at    TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_login_codes_user ON oauth_login_codes(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    actor TEXT NOT NULL DEFAULT '\,
+    role TEXT NOT NULL DEFAULT '\,
+    action TEXT NOT NULL,
+    collection_slug TEXT NOT NULL DEFAULT '\,
+    item_slug TEXT NOT NULL DEFAULT '\,
+    detail TEXT NOT NULL DEFAULT '\,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_audit_workspace_time ON audit_log(workspace_id, created_at DESC);
+
+ALTER TABLE collections ADD COLUMN IF NOT EXISTS require_approval BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS review_status TEXT NOT NULL DEFAULT '\;
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS reviewed_by TEXT NOT NULL DEFAULT '\;
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;

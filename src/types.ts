@@ -41,6 +41,7 @@ export interface CollectionSchema {
   description: string;
   icon: string;
   fields: FieldDefinition[];
+  requireApproval?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -73,6 +74,9 @@ export interface ContentItem {
   publishAt?: string;
   deletedAt?: string;
   deletedBy?: string;
+  reviewStatus?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
 }
 
 export interface ContentRevision {

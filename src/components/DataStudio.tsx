@@ -261,6 +261,12 @@ export const DataStudio: React.FC<DataStudioProps> = ({
                                     <p className="text-xs text-ink-soft mt-1">
                                         {activeCollection.description || 'Dynamic collection schema.'}
                                     </p>
+                                    <label className="flex items-center gap-2 mt-2 text-xs font-semibold text-ink cursor-pointer">
+                                        <input type="checkbox" checked={!!activeCollection.requireApproval}
+                                            disabled={!permissions.canManageCollections}
+                                            onChange={e => void onUpdateCollection({ ...activeCollection, requireApproval: e.target.checked })} />
+                                        Workflow approval — Editor publish menunggu persetujuan Admin
+                                    </label>
                                 </div>
 
                                 <div className="flex items-center gap-2">

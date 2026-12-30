@@ -53,14 +53,15 @@ type RelationDef struct {
 
 // CollectionSchema is a dynamic content collection definition.
 type CollectionSchema struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Slug        string            `json:"slug"`
-	Description string            `json:"description"`
-	Icon        string            `json:"icon"`
-	Fields      []FieldDefinition `json:"fields"`
-	CreatedAt   time.Time         `json:"createdAt"`
-	UpdatedAt   time.Time         `json:"updatedAt"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Slug            string            `json:"slug"`
+	Description     string            `json:"description"`
+	Icon            string            `json:"icon"`
+	Fields          []FieldDefinition `json:"fields"`
+	RequireApproval bool              `json:"requireApproval"`
+	CreatedAt       time.Time         `json:"createdAt"`
+	UpdatedAt       time.Time         `json:"updatedAt"`
 }
 
 // ContentStatus is the publication state of a content item.
@@ -101,6 +102,9 @@ type ContentItem struct {
 	PublishAt      *time.Time                 `json:"publishAt,omitempty"`
 	DeletedAt      *time.Time                 `json:"deletedAt,omitempty"`
 	DeletedBy      string                     `json:"deletedBy,omitempty"`
+	ReviewStatus   string                     `json:"reviewStatus,omitempty"`
+	ReviewedBy     string                     `json:"reviewedBy,omitempty"`
+	ReviewedAt     *time.Time                 `json:"reviewedAt,omitempty"`
 }
 
 // ContentRevision is an immutable snapshot of an item's content at save time.

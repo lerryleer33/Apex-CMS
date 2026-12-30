@@ -284,6 +284,8 @@ func main() {
 	api.POST("/content/:collection", writeRole, deps.CreateContent)
 	api.PUT("/content/:collection/:id", writeRole, deps.UpdateContent)
 	api.DELETE("/content/:collection/:id", writeRole, deps.DeleteContent)
+	api.POST("/content/:collection/:id/review", middleware.RequireRole(middleware.RoleAdmin), deps.ReviewContent)
+	api.GET("/audit-log", middleware.RequireRole(middleware.RoleAdmin), deps.ListAudit)
 	// Revision history (registered as separate subtrees so the :idOrSlug
 	// route above cannot swallow the literal "revisions" segment).
 	api.GET("/revisions/:collection/:id", writeRole, deps.ListRevisions)

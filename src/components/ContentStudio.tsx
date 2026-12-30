@@ -45,7 +45,22 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
     onReorderItems,
     globalSearch, setGlobalSearch, focusSearch, onSearchFocused, onOpenSchema
 }) => {
-    const { permissions, setShowRoleModal } = useAuth();
+    const { permissions, setShowRoleModal, authFetch, role } = useAuth();
+    const [reviewBusy, setReviewBusy] = useState<string>('');
+    const review = async (item: ContentItem, decision: 'approve' | 'reject') => {
+        setReviewBusy(item.id);
+        try {
+            const res = await authFetch(`/api/content/${item.collectionSlug}/${item.id}/review`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ decision }),
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok || body.success === false) throw new Error(body.error || `HTTP ${res.status}`);
+            window.location.reload();
+        } catch (e) {
+            alert(e instanceof Error ? e.message : 'Review gagal');
+        } finally { setReviewBusy(''); }
+    };
     const [statusFilter, setStatusFilter] = useState<string>('all');
 
     // Batch selection states
@@ -343,6 +358,16 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                                     </div>
                                     <div className="library-status">
                                         <span data-status={item.status}>{item.status}</span>
+                                        {item.reviewStatus === 'pending' && <span data-status="pending">menunggu approval</span>}
+                                        {item.reviewStatus === 'rejected' && <span data-status="rejected">ditolak{item.reviewedBy ? ` oleh ${item.reviewedBy}` : ''}</span>}
+                                        {item.reviewStatus === 'pending' && role === 'Admin' && (
+                                            <>
+                                                <button type="button" disabled={reviewBusy === item.id}
+                                                    onClick={e => { e.stopPropagation(); void review(item, 'approve'); }}>Approve</button>
+                                                <button type="button" disabled={reviewBusy === item.id}
+                                                    onClick={e => { e.stopPropagation(); void review(item, 'reject'); }}>Reject</button>
+                                            </>
+                                        )}
                                         {item.status === 'draft' && item.publishAt && (
                                             <time dateTime={item.publishAt}>Scheduled {new Date(item.publishAt).toLocaleString()}</time>
                                         )}

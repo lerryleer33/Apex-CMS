@@ -132,12 +132,13 @@ func (d *Deps) ListCollections(c *gin.Context) {
 // CreateCollection mirrors POST /api/collections.
 func (d *Deps) CreateCollection(c *gin.Context) {
 	var body struct {
-		Name        string                  `json:"name"`
-		Slug        string                  `json:"slug"`
-		Description string                  `json:"description"`
-		Icon        string                  `json:"icon"`
-		Fields      []store.FieldDefinition `json:"fields"`
-		SeedItems   []store.ContentItem     `json:"seedItems"`
+		Name            string                  `json:"name"`
+		Slug            string                  `json:"slug"`
+		Description     string                  `json:"description"`
+		Icon            string                  `json:"icon"`
+		Fields          []store.FieldDefinition `json:"fields"`
+		SeedItems       []store.ContentItem     `json:"seedItems"`
+		RequireApproval bool                    `json:"requireApproval"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil || body.Name == "" || body.Slug == "" {
 		fail(c, http.StatusBadRequest, "Name and slug are required")
@@ -164,14 +165,15 @@ func (d *Deps) CreateCollection(c *gin.Context) {
 		body.Icon = "Database"
 	}
 	col := store.CollectionSchema{
-		ID:          "col_" + itoa(now.UnixMilli()),
-		Name:        body.Name,
-		Slug:        cleanSlug,
-		Description: body.Description,
-		Icon:        body.Icon,
-		Fields:      body.Fields,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:              "col_" + itoa(now.UnixMilli()),
+		Name:            body.Name,
+		Slug:            cleanSlug,
+		Description:     body.Description,
+		Icon:            body.Icon,
+		Fields:          body.Fields,
+		RequireApproval: body.RequireApproval,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 	if err := d.Queries.InsertCollection(ctx, col); err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
@@ -191,6 +193,7 @@ func (d *Deps) CreateCollection(c *gin.Context) {
 			seeded++
 		}
 	}
+	d.audit(c, "collection.create", col.Slug, "", "")
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": col, "seededCount": seeded})
 }
 
@@ -238,6 +241,7 @@ func (d *Deps) UpdateCollection(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	d.audit(c, "collection.update", updated.Slug, "", "")
 	ok(c, updated, nil)
 }
 
@@ -256,6 +260,7 @@ func (d *Deps) DeleteCollection(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	d.audit(c, "collection.delete", target.Slug, "", "")
 	ok(c, nil, gin.H{"message": "Collection " + target.Name + " deleted"})
 }
 

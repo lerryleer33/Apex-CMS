@@ -2,13 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Plus, BookOpen, LogOut, Menu, X, FileText, Database, LayoutTemplate,
   Image, Trash2, SearchCheck, Braces, Webhook, MonitorSmartphone,
-  Users, Settings, Search, Inbox, MessageSquare, CalendarDays, BarChart3
+  Users, Settings, Search, Inbox, MessageSquare, CalendarDays, BarChart3, ScrollText
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ThemeToggle } from './ThemeToggle';
 import { ApexMark } from './PublicHeader';
 
-export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview' | 'trash' | 'inbox' | 'comments' | 'calendar' | 'analytics' | 'users' | 'settings';
+export type ActiveTab = 'content' | 'schema' | 'templates' | 'media' | 'seo' | 'api' | 'webhooks' | 'preview' | 'trash' | 'inbox' | 'comments' | 'calendar' | 'analytics' | 'users' | 'settings' | 'audit';
 
 interface SidebarProps {
   activeTab: ActiveTab;
@@ -61,6 +61,7 @@ const GROUPS: { label: string; tabs: { key: ActiveTab; label: string; icon: Reac
     tabs: [
       { key: 'users', label: 'Users', icon: <Users className="w-4 h-4" /> },
       { key: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+      { key: 'audit', label: 'Audit Log', icon: <ScrollText className="w-4 h-4" /> },
     ],
   },
 ];
@@ -157,7 +158,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <nav className="studio-nav studio-scroll" aria-label="Studio">
         {GROUPS.map((group) => {
           const tabs = group.tabs.filter(
-            (tab) => ((tab.key !== 'users' && tab.key !== 'settings') || permissions.canManageCollections)
+            (tab) => ((tab.key !== 'users' && tab.key !== 'settings' && tab.key !== 'audit') || permissions.canManageCollections)
               && ((tab.key !== 'inbox' && tab.key !== 'comments' && tab.key !== 'analytics') || permissions.canWriteContent)
           );
           if (tabs.length === 0) return null;

@@ -36,6 +36,7 @@ const FormInbox = lazy(() => import('./components/FormInbox').then(m => ({ defau
 const CommentsManager = lazy(() => import('./components/CommentsManager').then(m => ({ default: m.CommentsManager })));
 const ContentCalendar = lazy(() => import('./components/ContentCalendar').then(m => ({ default: m.ContentCalendar })));
 const Analytics = lazy(() => import('./components/Analytics').then(m => ({ default: m.Analytics })));
+const AuditLog = lazy(() => import('./components/AuditLog').then(m => ({ default: m.AuditLog })));
 import { readJsonResponse, readFailure } from './utils/apiResponse';
 import { findOrderField, formatOrder, orderValue } from './utils/orderField';
 
@@ -625,6 +626,9 @@ export default function App() {
 
           {activeTab === 'analytics' && (
             <Analytics />
+          )}
+          {activeTab === 'audit' && (
+            <AuditLog />
           )}
 
           {activeTab === 'seo' && (

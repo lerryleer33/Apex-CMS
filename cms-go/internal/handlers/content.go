@@ -234,6 +234,13 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		}
 		item.PublishAt = body.PublishAt
 	}
+	pendingReview := col.RequireApproval && body.Status == store.StatusPublished &&
+		middleware.GetRequestRole(c) != middleware.RoleAdmin
+	if pendingReview {
+		item.Status = store.StatusDraft
+		item.PublishedAt = nil
+		item.ReviewStatus = "pending"
+	}
 	if err := d.Queries.InsertContent(ctx, item); err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
@@ -248,6 +255,10 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		}
 	}
 
+	if pendingReview {
+		_ = d.Queries.SetReviewStatus(ctx, item.ID, "pending", "")
+	}
+	d.audit(c, "content.create", collection, item.Slug, string(item.Status))
 	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventCreate, collection, item)
 	c.JSON(http.StatusCreated, gin.H{"success": true, "data": item})
 }
@@ -418,6 +429,16 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 		publishAt = nil // published items are never scheduled
 	}
 
+	pendingReview := false
+	if statusPtr != nil && *statusPtr == string(store.StatusPublished) && cur.Status != store.StatusPublished &&
+		middleware.GetRequestRole(c) != middleware.RoleAdmin && cur.ReviewStatus != "approved" {
+		if col, cerr := d.Queries.GetCollectionBySlugOrID(c.Request.Context(), cur.CollectionSlug); cerr == nil && col.RequireApproval {
+			pendingReview = true
+			draft := string(store.StatusDraft)
+			statusPtr = &draft
+			publishedAt = nil
+		}
+	}
 	updated, err := d.Queries.UpdateContent(c.Request.Context(), cur.ID, statusPtr, slugPtr, dataPatch, seoPatch, publishedAt, publishAt)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
@@ -433,6 +454,11 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 		}
 	}
 
+	if pendingReview {
+		_ = d.Queries.SetReviewStatus(c.Request.Context(), updated.ID, "pending", "")
+		updated.ReviewStatus = "pending"
+	}
+	d.audit(c, "content.update", collection, updated.Slug, string(updated.Status))
 	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventUpdate, collection, *updated)
 	ok(c, updated, nil)
 }
@@ -531,6 +557,7 @@ func (d *Deps) DeleteContent(c *gin.Context) {
 		return
 	}
 
+	d.audit(c, "content.delete", collection, deleted.Slug, "")
 	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventDelete, collection, *deleted)
 	ok(c, nil, gin.H{"message": "Item moved to trash"})
 }
