@@ -67,6 +67,7 @@ export interface ListOptions {
   page?: number;
   /** Relation fields to embed, or ['*'] for all. */
   populate?: string[];
+  locale?: string;
   /** Project only these data fields. */
   fields?: string[];
 }
@@ -130,6 +131,7 @@ export function createClient(options: ClientOptions) {
             limit: opts.limit, page: opts.page,
             populate: opts.populate?.join(','),
             fields: opts.fields?.join(','),
+            locale: opts.locale,
           }));
           return {
             items: env.data,
@@ -139,9 +141,9 @@ export function createClient(options: ClientOptions) {
             pageCount: env.meta?.pageCount ?? 1,
           };
         },
-        async get(idOrSlug: string, opts: { populate?: string[] } = {}): Promise<ContentItem<T>> {
+        async get(idOrSlug: string, opts: { populate?: string[]; locale?: string } = {}): Promise<ContentItem<T>> {
           const env = await request<ContentItem<T>>('GET',
-            `${root}/${encodeURIComponent(idOrSlug)}` + qs({ populate: opts.populate?.join(',') }));
+            `${root}/${encodeURIComponent(idOrSlug)}` + qs({ populate: opts.populate?.join(','), locale: opts.locale }));
           return env.data;
         },
         async create(data: T, opts: { status?: ContentStatus; slug?: string; publishAt?: string } = {}): Promise<ContentItem<T>> {

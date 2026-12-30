@@ -67,6 +67,7 @@ func (d *Deps) ListContent(c *gin.Context) {
 		paginated = []store.ContentItem{}
 	}
 	d.filterFields(c, collection, paginated)
+	applyLocale(paginated, c.Query("locale"))
 	if c.Query("populate") != "" {
 		if col, err := d.Queries.GetCollectionBySlugOrID(c.Request.Context(), collection); err == nil {
 			d.populateRelations(c, col, paginated)
@@ -106,6 +107,7 @@ func (d *Deps) GetContent(c *gin.Context) {
 	{
 		items := []store.ContentItem{*item}
 		d.filterFields(c, collection, items)
+		applyLocale(items, c.Query("locale"))
 		item = &items[0]
 	}
 	if c.Query("populate") != "" {
@@ -127,6 +129,7 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		Status    store.ContentStatus        `json:"status"`
 		Slug      string                     `json:"slug"`
 		PublishAt *time.Time                 `json:"publishAt"`
+		Translations map[string]map[string]json.RawMessage `json:"translations"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, http.StatusBadRequest, err.Error())
@@ -218,6 +221,7 @@ func (d *Deps) CreateContent(c *gin.Context) {
 		SEO:            *seo,
 		CreatedAt:      now,
 		UpdatedAt:      now,
+		Translations:   cleanTranslations(body.Translations),
 	}
 	if body.Status == store.StatusPublished {
 		item.PublishedAt = nowPtr()
@@ -276,6 +280,7 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 		Status    store.ContentStatus        `json:"status"`
 		Slug      string                     `json:"slug"`
 		PublishAt *time.Time                 `json:"publishAt"`
+		Translations map[string]map[string]json.RawMessage `json:"translations"`
 	}
 	// Read the body once, then unmarshal it twice: once into the typed patch
 	// and once as a raw field map — so "publishAt": null can be distinguished
@@ -457,6 +462,11 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 	if pendingReview {
 		_ = d.Queries.SetReviewStatus(c.Request.Context(), updated.ID, "pending", "")
 		updated.ReviewStatus = "pending"
+	}
+	if patch.Translations != nil {
+		cleaned := cleanTranslations(patch.Translations)
+		_ = d.Queries.SetTranslations(c.Request.Context(), updated.ID, cleaned)
+		updated.Translations = cleaned
 	}
 	d.audit(c, "content.update", collection, updated.Slug, string(updated.Status))
 	go d.Dispatcher.Dispatch(c.Request.Context(), store.EventUpdate, collection, *updated)

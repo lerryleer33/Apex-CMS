@@ -589,6 +589,7 @@ func (d *Deps) GraphQL(c *gin.Context) {
 				continue
 			}
 			d.filterFields(c, collection, items)
+			applyLocale(items, argString(field.Args, "locale"))
 			list := []any{}
 			for _, m := range d.expandRelations(c, collection, items, field.Children) {
 				list = append(list, m)
@@ -615,6 +616,7 @@ func (d *Deps) GraphQL(c *gin.Context) {
 			}
 			one := []store.ContentItem{*item}
 			d.filterFields(c, collection, one)
+			applyLocale(one, argString(field.Args, "locale"))
 			data[field.Alias] = project(d.expandRelations(c, collection, one, field.Children)[0], field.Children)
 
 		default:

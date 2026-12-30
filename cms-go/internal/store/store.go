@@ -89,22 +89,24 @@ type SeoMetadata struct {
 
 // ContentItem is a single document inside a collection.
 type ContentItem struct {
-	WorkspaceID    string                     `json:"-"`
-	ID             string                     `json:"id"`
-	CollectionSlug string                     `json:"collectionSlug"`
-	Status         ContentStatus              `json:"status"`
-	Slug           string                     `json:"slug"`
-	Data           map[string]json.RawMessage `json:"data"`
-	SEO            SeoMetadata                `json:"seo"`
-	CreatedAt      time.Time                  `json:"createdAt"`
-	UpdatedAt      time.Time                  `json:"updatedAt"`
-	PublishedAt    *time.Time                 `json:"publishedAt,omitempty"`
-	PublishAt      *time.Time                 `json:"publishAt,omitempty"`
-	DeletedAt      *time.Time                 `json:"deletedAt,omitempty"`
-	DeletedBy      string                     `json:"deletedBy,omitempty"`
-	ReviewStatus   string                     `json:"reviewStatus,omitempty"`
-	ReviewedBy     string                     `json:"reviewedBy,omitempty"`
-	ReviewedAt     *time.Time                 `json:"reviewedAt,omitempty"`
+	WorkspaceID    string                                `json:"-"`
+	ID             string                                `json:"id"`
+	CollectionSlug string                                `json:"collectionSlug"`
+	Status         ContentStatus                         `json:"status"`
+	Slug           string                                `json:"slug"`
+	Data           map[string]json.RawMessage            `json:"data"`
+	SEO            SeoMetadata                           `json:"seo"`
+	CreatedAt      time.Time                             `json:"createdAt"`
+	UpdatedAt      time.Time                             `json:"updatedAt"`
+	PublishedAt    *time.Time                            `json:"publishedAt,omitempty"`
+	PublishAt      *time.Time                            `json:"publishAt,omitempty"`
+	DeletedAt      *time.Time                            `json:"deletedAt,omitempty"`
+	DeletedBy      string                                `json:"deletedBy,omitempty"`
+	ReviewStatus   string                                `json:"reviewStatus,omitempty"`
+	ReviewedBy     string                                `json:"reviewedBy,omitempty"`
+	ReviewedAt     *time.Time                            `json:"reviewedAt,omitempty"`
+	Translations   map[string]map[string]json.RawMessage `json:"translations,omitempty"`
+	Locale         string                                `json:"locale,omitempty"`
 }
 
 // ContentRevision is an immutable snapshot of an item's content at save time.

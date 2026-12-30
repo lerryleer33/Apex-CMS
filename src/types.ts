@@ -77,6 +77,8 @@ export interface ContentItem {
   reviewStatus?: string;
   reviewedBy?: string;
   reviewedAt?: string;
+  translations?: Record<string, Record<string, FieldValue>>;
+  locale?: string;
 }
 
 export interface ContentRevision {

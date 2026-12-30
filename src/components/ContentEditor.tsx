@@ -115,6 +115,8 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   const { role, permissions, setShowRoleModal, authFetch } = useAuth();
   const [activeTab, setActiveTab] = useState<'content' | 'seo' | 'history' | 'api'>('content');
   const [formData, setFormData] = useState<Record<string, FieldValue>>(item.data || {});
+  const [translations, setTranslations] = useState<Record<string, Record<string, FieldValue>>>(item.translations || {});
+  const [showEnVariant, setShowEnVariant] = useState(false);
   // Relation options per target collection slug, loaded once.
   const [relationOptions, setRelationOptions] = useState<Record<string, { slug: string; label: string }[]>>({});
   useEffect(() => {
@@ -441,6 +443,30 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     }
   };
 
+  const handleFillEnVariant = async () => {
+    const texts: Record<string, string> = {};
+    for (const field of collection.fields) {
+      if (!['text', 'textarea', 'markdown'].includes(field.type) || field.key === 'slug') continue;
+      const value = formData[field.key];
+      if (typeof value === 'string' && value.trim() !== '') texts[field.key] = value;
+    }
+    if (Object.keys(texts).length === 0) return;
+    setTranslating('en');
+    try {
+      const res = await authFetch('/api/ai/translate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texts, targetLang: 'en' })
+      });
+      const json = await readJsonResponse<any>(res);
+      if (!res.ok || !json.success) throw new Error(json.error || 'Terjemahan gagal');
+      setTranslations(prev => ({ ...prev, en: { ...(prev.en || {}), ...(json.data?.texts || {}) } }));
+      setShowEnVariant(true);
+      setAiFeedbackToast({ text: 'Varian English terisi AI. Periksa lalu simpan.', type: 'success' });
+    } catch (err) {
+      setAiFeedbackToast({ text: `Translate error: ${readFailure(err) || 'periksa log backend'}`, type: 'error' });
+    } finally { setTranslating(null); }
+  };
+
   // Apply selected items from AI generation
   const handleApplyGeneratedContent = (mode: 'replace' | 'append' = 'replace') => {
     if (!generatedResultModal) return;
@@ -533,6 +559,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
       slug,
       status,
       data: formData,
+      translations,
       seo,
       updatedAt: new Date().toISOString(),
       publishedAt: status === 'published' && !item.publishedAt ? new Date().toISOString() : item.publishedAt,
@@ -1036,6 +1063,30 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                     <span>{translating === 'id' ? 'Menerjemahkan...' : 'Translate ke Indonesia'}</span>
                   </button>
                 </div>
+                <button type="button" onClick={() => setShowEnVariant(v => !v)}
+                  className="w-full flex items-center justify-center gap-2 bg-paper hover:bg-wash text-ink border border-rule px-3 py-2 text-xs font-semibold cursor-pointer">
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{showEnVariant ? 'Sembunyikan varian English (i18n)' : 'Varian English (i18n)'}</span>
+                </button>
+                {showEnVariant && (
+                  <div className="border border-rule p-3 space-y-3 bg-wash">
+                    <p className="text-xs text-ink-soft">Field kosong memakai bahasa utama. Konsumen API membaca varian ini dengan <code>?locale=en</code>.</p>
+                    <button type="button" onClick={() => void handleFillEnVariant()} disabled={translating !== null}
+                      className="px-3 py-1.5 text-xs font-semibold bg-accent text-white rounded disabled:opacity-50">
+                      Isi varian EN dengan AI
+                    </button>
+                    {collection.fields.filter(f => ['text', 'textarea', 'markdown'].includes(f.type) && f.key !== 'slug').map(field => (
+                      <label key={field.id} className="block">
+                        <span className="text-xs font-bold text-ink">{field.name} (EN)</span>
+                        <textarea rows={field.type === 'text' ? 1 : 3}
+                          value={String(translations.en?.[field.key] ?? '')}
+                          placeholder={String(formData[field.key] ?? '')}
+                          onChange={e => setTranslations(prev => ({ ...prev, en: { ...(prev.en || {}), [field.key]: e.target.value } }))}
+                          className="mt-1 w-full border border-rule bg-paper text-ink px-2 py-1.5 text-sm" />
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Dynamic Field Form */}

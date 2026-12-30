@@ -65,6 +65,7 @@ type ListOptions struct {
 	Page     int
 	Populate []string
 	Fields   []string
+	Locale   string
 }
 
 type ListResult struct {
@@ -102,6 +103,9 @@ func (ct *Content) List(ctx context.Context, opts ListOptions) (*ListResult, err
 	}
 	if len(opts.Populate) > 0 {
 		q.Set("populate", strings.Join(opts.Populate, ","))
+	}
+	if opts.Locale != "" {
+		q.Set("locale", opts.Locale)
 	}
 	if len(opts.Fields) > 0 {
 		q.Set("fields", strings.Join(opts.Fields, ","))

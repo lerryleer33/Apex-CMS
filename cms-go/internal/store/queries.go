@@ -183,7 +183,7 @@ func (q *Queries) ListContentPage(ctx context.Context, collection, status, searc
 	}
 	args = append(args, limit, offset)
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items WHERE `+where+` ORDER BY `+order+fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)-1, len(args)),
 		args...)
 	if err != nil {
@@ -209,7 +209,7 @@ func (q *Queries) WorkspaceExists(ctx context.Context, id string) (bool, error) 
 func (q *Queries) ListAllContent(ctx context.Context) ([]ContentItem, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items WHERE workspace_id = $1 AND deleted_at IS NULL`, ws)
 	if err != nil {
 		return nil, err
@@ -226,10 +226,10 @@ func (q *Queries) GetContentBySlug(ctx context.Context, collection, slug string)
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items WHERE workspace_id = $1 AND collection_slug = $2 AND slug = $3 AND deleted_at IS NULL`,
 		ws, collection, slug).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		return nil, err
 	}
@@ -243,10 +243,10 @@ func (q *Queries) GetContent(ctx context.Context, collection, idOrSlug string) (
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items WHERE workspace_id = $1 AND collection_slug = $2 AND (id = $3 OR slug = $3) AND deleted_at IS NULL`,
 		ws, collection, idOrSlug).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		return nil, err
 	}
@@ -261,9 +261,9 @@ func (q *Queries) GetContentByID(ctx context.Context, id string) (*ContentItem, 
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL`, ws, id).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		return nil, err
 	}
@@ -284,9 +284,9 @@ func (q *Queries) InsertContent(ctx context.Context, it ContentItem) error {
 		return err
 	}
 	_, err = q.Pool.Exec(ctx,
-		`INSERT INTO content_items (id, workspace_id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		it.ID, ws, it.CollectionSlug, it.Status, it.Slug, data, seo, it.CreatedAt, it.UpdatedAt, it.PublishedAt, it.PublishAt)
+		`INSERT INTO content_items (id, workspace_id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, translations)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		it.ID, ws, it.CollectionSlug, it.Status, it.Slug, data, seo, it.CreatedAt, it.UpdatedAt, it.PublishedAt, it.PublishAt, translationsJSON(it))
 	return err
 }
 
@@ -307,9 +307,9 @@ func (q *Queries) UpdateContent(ctx context.Context, id string, status, slug *st
 		   publish_at   = $7,
 		   updated_at   = now()
 		 WHERE workspace_id = $8 AND id = $1 AND deleted_at IS NULL
-		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at`,
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations`,
 		id, status, slug, dataPatch, seoPatch, publishedAt, publishAt, ws).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		return nil, err
 	}
@@ -325,9 +325,9 @@ func (q *Queries) DeleteContent(ctx context.Context, id string) (*ContentItem, e
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
 		`DELETE FROM content_items WHERE workspace_id = $1 AND id = $2
-		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at`,
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations`,
 		ws, id).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +340,7 @@ func (q *Queries) DeleteContent(ctx context.Context, id string) (*ContentItem, e
 // DueScheduledContent returns draft items whose publish_at has passed.
 func (q *Queries) DueScheduledContent(ctx context.Context, now time.Time) ([]ContentItem, error) {
 	rows, err := q.Pool.Query(ctx,
-		`SELECT workspace_id, id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT workspace_id, id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items
 		 WHERE status = 'draft' AND publish_at IS NOT NULL AND publish_at <= $1 AND deleted_at IS NULL`, now)
 	if err != nil {
@@ -352,7 +352,7 @@ func (q *Queries) DueScheduledContent(ctx context.Context, now time.Time) ([]Con
 		var it ContentItem
 		var data, seo []byte
 		if err := rows.Scan(&it.WorkspaceID, &it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo,
-			&it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt); err != nil {
+			&it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations); err != nil {
 			return nil, err
 		}
 		if err := unmarshalItem(&it, data, seo); err != nil {
@@ -376,9 +376,9 @@ func (q *Queries) PublishIfDue(ctx context.Context, id string, now time.Time) (*
 		   publish_at   = NULL,
 		   updated_at   = now()
 		 WHERE id = $1 AND status = 'draft' AND publish_at IS NOT NULL AND publish_at <= $2 AND deleted_at IS NULL AND review_status <> 'pending'
-		 RETURNING workspace_id, id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at`,
+		 RETURNING workspace_id, id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations`,
 		id, now).
-		Scan(&it.WorkspaceID, &it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		Scan(&it.WorkspaceID, &it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
@@ -1158,9 +1158,9 @@ func (q *Queries) SoftDeleteContent(ctx context.Context, id, deletedBy string) (
 	err := q.Pool.QueryRow(ctx,
 		`UPDATE content_items SET deleted_at = now(), deleted_by = $3, publish_at = NULL, updated_at = now()
 		 WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL
-		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at`,
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations`,
 		ws, id, deletedBy).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		return nil, err
 	}
@@ -1174,7 +1174,7 @@ func (q *Queries) SoftDeleteContent(ctx context.Context, id, deletedBy string) (
 func (q *Queries) ListTrash(ctx context.Context) ([]ContentItem, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items WHERE workspace_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500`, ws)
 	if err != nil {
 		return nil, err
@@ -1189,9 +1189,9 @@ func (q *Queries) GetTrashedContent(ctx context.Context, id string) (*ContentIte
 	var it ContentItem
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NOT NULL`, ws, id).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		return nil, err
 	}
@@ -1221,8 +1221,8 @@ func (q *Queries) RestoreFromTrash(ctx context.Context, id string) (*ContentItem
 		    ELSE slug END,
 		  updated_at  = now()
 		 WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NOT NULL
-		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at`, ws, id).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations`, ws, id).
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		return nil, err
 	}
@@ -1294,9 +1294,9 @@ func (q *Queries) PurgeTrashItem(ctx context.Context, id string) (*ContentItem, 
 	var data, seo []byte
 	err := q.Pool.QueryRow(ctx,
 		`DELETE FROM content_items WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NOT NULL
-		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at`,
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations`,
 		ws, id).
-		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt)
+		Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations)
 	if err != nil {
 		return nil, err
 	}
@@ -1343,7 +1343,7 @@ func scanContentItems(rows interface {
 		var it ContentItem
 		var data, seo []byte
 		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo,
-			&it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt); err != nil {
+			&it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations); err != nil {
 			return nil, err
 		}
 		if err := unmarshalItem(&it, data, seo); err != nil {
@@ -1392,7 +1392,7 @@ func scanAPIKey(row rowScanner) (*APIKey, error) {
 func (q *Queries) GetContentByIDs(ctx context.Context, ids []string) (map[string]*ContentItem, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items WHERE workspace_id = $1 AND id = ANY($2) AND deleted_at IS NULL`, ws, ids)
 	if err != nil {
 		return nil, err
@@ -1402,7 +1402,7 @@ func (q *Queries) GetContentByIDs(ctx context.Context, ids []string) (map[string
 	for rows.Next() {
 		var it ContentItem
 		var data, seo []byte
-		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt); err != nil {
+		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations); err != nil {
 			return nil, err
 		}
 		if err := unmarshalItem(&it, data, seo); err != nil {
@@ -1420,7 +1420,7 @@ func (q *Queries) SoftDeleteContentBatch(ctx context.Context, ids []string, dele
 	rows, err := q.Pool.Query(ctx,
 		`UPDATE content_items SET deleted_at = now(), deleted_by = $3, publish_at = NULL, updated_at = now()
 		 WHERE workspace_id = $1 AND id = ANY($2) AND deleted_at IS NULL
-		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at`,
+		 RETURNING id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations`,
 		ws, ids, deletedBy)
 	if err != nil {
 		return nil, err
@@ -1430,7 +1430,7 @@ func (q *Queries) SoftDeleteContentBatch(ctx context.Context, ids []string, dele
 	for rows.Next() {
 		var it ContentItem
 		var data, seo []byte
-		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt); err != nil {
+		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations); err != nil {
 			return nil, err
 		}
 		if err := unmarshalItem(&it, data, seo); err != nil {
@@ -1466,7 +1466,7 @@ func (q *Queries) ListMediaIDs(ctx context.Context) (map[string]bool, error) {
 func (q *Queries) GetContentBySlugs(ctx context.Context, collection string, slugs []string) (map[string]*ContentItem, error) {
 	ws := auth.WorkspaceFromContext(ctx)
 	rows, err := q.Pool.Query(ctx,
-		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at
+		`SELECT id, collection_slug, status, slug, data, seo, created_at, updated_at, published_at, publish_at, deleted_at, deleted_by, review_status, reviewed_by, reviewed_at, translations
 		 FROM content_items WHERE workspace_id = $1 AND collection_slug = $2 AND slug = ANY($3) AND deleted_at IS NULL`,
 		ws, collection, slugs)
 	if err != nil {
@@ -1477,7 +1477,7 @@ func (q *Queries) GetContentBySlugs(ctx context.Context, collection string, slug
 	for rows.Next() {
 		var it ContentItem
 		var data, seo []byte
-		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt); err != nil {
+		if err := rows.Scan(&it.ID, &it.CollectionSlug, &it.Status, &it.Slug, &data, &seo, &it.CreatedAt, &it.UpdatedAt, &it.PublishedAt, &it.PublishAt, &it.DeletedAt, &it.DeletedBy, &it.ReviewStatus, &it.ReviewedBy, &it.ReviewedAt, &it.Translations); err != nil {
 			return nil, err
 		}
 		if err := unmarshalItem(&it, data, seo); err != nil {
@@ -1487,4 +1487,27 @@ func (q *Queries) GetContentBySlugs(ctx context.Context, collection string, slug
 		out[it.Slug] = &item
 	}
 	return out, rows.Err()
+}
+
+func translationsJSON(it ContentItem) []byte {
+	if it.Translations == nil {
+		return []byte("{}")
+	}
+	raw, err := json.Marshal(it.Translations)
+	if err != nil {
+		return []byte("{}")
+	}
+	return raw
+}
+
+// SetTranslations replaces an item's locale variants.
+func (q *Queries) SetTranslations(ctx context.Context, id string, translations map[string]map[string]json.RawMessage) error {
+	raw, err := json.Marshal(translations)
+	if err != nil {
+		return err
+	}
+	_, err = q.Pool.Exec(ctx,
+		`UPDATE content_items SET translations=$3 WHERE workspace_id=$1 AND id=$2`,
+		auth.WorkspaceFromContext(ctx), id, raw)
+	return err
 }

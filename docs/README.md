@@ -10,7 +10,8 @@ backed by PostgreSQL.
 - [Content API](content-api.md) — REST CRUD, filtering, populate, scheduling
 - [Relations](relations.md) — relation fields and populate
 - [Permissions](permissions.md)
-- [Workflow approval & audit log](workflow-audit.md) — roles, granular rules, API keys
+- [Workflow approval & audit log](workflow-audit.md)
+- [Content i18n](i18n.md) — roles, granular rules, API keys
 - [Media](media.md) — upload, import, AI alt text, image transforms
 - [GraphQL](graphql.md)
 - [Forms, comments, analytics](engagement.md)

@@ -32,7 +32,7 @@ class _Content:
         self._slug = slug
 
     def list(self, *, status=None, search=None, sort=None, limit=None,
-             page=None, populate=None, fields=None) -> dict:
+             page=None, populate=None, fields=None, locale=None) -> dict:
         q = {}
         if status: q["status"] = status
         if search: q["search"] = search
@@ -40,6 +40,7 @@ class _Content:
         if limit: q["limit"] = limit
         if page: q["page"] = page
         if populate: q["populate"] = ",".join(populate) if isinstance(populate, (list, tuple)) else populate
+        if locale: q["locale"] = locale
         if fields: q["fields"] = ",".join(fields) if isinstance(fields, (list, tuple)) else fields
         body = self._c._request("GET", f"/api/content/{self._slug}", query=q)
         meta = body.get("meta") or {}
@@ -47,9 +48,10 @@ class _Content:
                 "page": meta.get("page", 1), "limit": meta.get("limit", limit or 50),
                 "page_count": meta.get("pageCount", 1)}
 
-    def get(self, id_or_slug: str, *, populate=None) -> dict:
+    def get(self, id_or_slug: str, *, populate=None, locale=None) -> dict:
         q = {}
         if populate: q["populate"] = ",".join(populate) if isinstance(populate, (list, tuple)) else populate
+        if locale: q["locale"] = locale
         return self._c._request("GET", f"/api/content/{self._slug}/{id_or_slug}", query=q)["data"]
 
     def create(self, data: dict, *, status=None, slug=None, publish_at=None) -> dict:
