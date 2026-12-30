@@ -37,12 +37,12 @@
    Every color resolves through CSS variables so one class flips the theme. */
 
 :root {
-  --ui-action: #08624e;
-  --ui-action-hover: #064a3c;
+  --ui-action: #14407c;
+  --ui-action-hover: #0f3263;
   --ui-on-action: #ffffff;
-  --ui-action-text: #08624e;
-  --ui-action-wash: #e2f4e9;
-  --ui-focus: #087859;
+  --ui-action-text: #14407c;
+  --ui-action-wash: #e3ecfa;
+  --ui-focus: #2563eb;
   --ui-radius: 8px;
   --paper: #fafaf7;   /* page background  */
   --ink: #161616;     /* primary text / solid fills */
@@ -58,23 +58,23 @@
 }
 
 .dark {
-  --ui-action: #a1e3b8;
-  --ui-action-hover: #bceec9;
-  --ui-on-action: #12291e;
-  --ui-action-text: #a1e3b8;
-  --ui-action-wash: #213d31;
-  --ui-focus: #a1e3b8;
-  --paper: #161616;
-  --ink: #fafaf7;
-  --ink-soft: #c9c9c2;
-  --ink-faint: #9a9a92;
-  --rule: #2e2e2a;
+  --ui-action: #bcd6ff;
+  --ui-action-hover: #d7e6ff;
+  --ui-on-action: #0a1c38;
+  --ui-action-text: #bcd6ff;
+  --ui-action-wash: #1c3357;
+  --ui-focus: #bcd6ff;
+  --paper: #0a1424;
+  --ink: #eaf1ff;
+  --ink-soft: #c3d2ec;
+  --ink-faint: #93a8cc;
+  --rule: #22365a;
   --rule-strong: #fafaf7;
-  --wash: #1f1f1c;
+  --wash: #101f38;
   --accent: #ff4d3d;
   --accent-soft: color-mix(in srgb, #ff4d3d 20%, transparent);
-  --code-bg: #101010;
-  --code-fg: #fafaf7;
+  --code-bg: #060f1e;
+  --code-fg: #eaf1ff;
 }
 
 html {

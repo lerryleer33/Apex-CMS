@@ -1,24 +1,24 @@
 .studio-shell {
   --paper: #fff;
-  --ink: #152b23;
-  --ink-soft: #53665e;
-  --ink-faint: #607269;
-  --rule: #dce5df;
+  --ink: #15232b;
+  --ink-soft: #535e66;
+  --ink-faint: #606972;
+  --rule: #dcdfe5;
   --wash: #f1f6f3;
   --studio-canvas: #f6f9f7;
-  --studio-green: #13845d;
+  --studio-green: #135d84;
   --studio-amber: #945209;
   --studio-amber-bg: #fff3d9;
 }
 .dark .studio-shell {
-  --paper: #15271f;
-  --ink: #eff7f1;
-  --ink-soft: #b6cbbe;
-  --ink-faint: #9cb4a6;
-  --rule: #334b3f;
-  --wash: #1e342a;
-  --studio-canvas: #0f1d17;
-  --studio-green: #76dba7;
+  --paper: #151f27;
+  --ink: #eff1f7;
+  --ink-soft: #b6becb;
+  --ink-faint: #9ca6b4;
+  --rule: #333f4b;
+  --wash: #1e2a34;
+  --studio-canvas: #0f171d;
+  --studio-green: #76a7db;
   --studio-amber: #f9cf83;
   --studio-amber-bg: #48341b;
 }
@@ -140,7 +140,7 @@
 }
 .library-panel {
   background: var(--paper); border-radius: 1rem; border: 1px solid var(--rule);
-  box-shadow: 0 2px 5px #14362604;
+  box-shadow: 0 2px 5px #14263604;
   --gutter: clamp(1rem, 1.8vw, 1.65rem);
 }
 .library-intro { padding: 1.3rem var(--gutter) .6rem; }
@@ -212,7 +212,7 @@
 .library-toast, .library-dock {
   position: fixed; z-index: 41; left: 50%; bottom: 1.25rem; transform: translateX(-50%); width: max-content;
   max-width: calc(100% - 2rem); border-radius: .9rem; background: var(--ink); color: var(--paper);
-  box-shadow: 0 8px 32px #08231a30; gap: .4rem; padding: .5rem; font-size: .83rem; flex-wrap: wrap;
+  box-shadow: 0 8px 32px #081a2330; gap: .4rem; padding: .5rem; font-size: .83rem; flex-wrap: wrap;
 }
 .library-toast { bottom: auto; top: 1.25rem; padding: .9rem; }
 .library-dock strong { margin-inline: .5rem; font-weight: 550; }
