@@ -2,32 +2,41 @@
    Everything is scoped to .public-landing, set on the wrapper in App.tsx. */
 .public-landing {
   --lp-sans: 'Archivo', var(--font-sans);
-  --lp-field: #08624e;
-  --lp-field-deep: #054638;
-  --lp-field-line: #3a8371;
+  --lp-field: #0b1d3a;
+  --lp-field-deep: #071426;
+  --lp-field-line: #2c4a7c;
   --lp-on-field: #ffffff;
   --lp-on-field-soft: #cdebdc;
-  --lp-mint: #c4efd3;
-  --lp-on-mint: #08291f;
+  --lp-mint: #bcd6ff;
+  --lp-on-mint: #0a1c38;
   --lp-on-mint-soft: #234d3e;
   --lp-draft: #ff7a4d;
-  --lp-code: #06231c;
+  --lp-code: #060f1e;
   --lp-code-text: #e4f5ea;
   --lp-code-soft: #9cc4b0;
-  --public-bg: #ffffff;
-  --public-line: #d3dfd8;
+  --public-bg: #070d18;
+  --public-panel: #0c1626;
+  --public-text: #eaf1ff;
+  --public-muted: #a8bce0;
+  --public-line: #22365a;
+  --ui-action: #bcd6ff;
+  --ui-on-action: #0a1c38;
+  --ui-action-hover: #d7e6ff;
+  --ui-action-text: #9dc2ff;
+  --ui-action-wash: #12294d;
   font-family: var(--lp-sans);
 }
 .dark .public-landing {
-  --lp-field: #0b4a3b;
-  --lp-field-deep: #07352a;
-  --lp-field-line: #33705f;
-  --lp-mint: #17392d;
-  --lp-on-mint: #edf7ef;
+  --lp-field: #0b1d3a;
+  --lp-field-deep: #071426;
+  --lp-field-line: #2c4a7c;
+  --lp-mint: #bcd6ff;
+  --lp-on-mint: #0a1c38;
   --lp-on-mint-soft: #b5d3c1;
-  --lp-code: #071914;
-  --public-bg: #0d1713;
-  --public-line: #2f4a3f;
+  --lp-code: #060f1e;
+  --public-bg: #070d18;
+  --public-panel: #0c1626;
+  --public-line: #22365a;
 }
 .public-landing .public-header { position: sticky; top: 0; z-index: 20; }
 .public-landing :is(h1, h2, h3) { font-stretch: 112%; text-wrap: balance; }

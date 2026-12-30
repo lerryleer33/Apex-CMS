@@ -18,6 +18,9 @@ const studioFeatures = [
   { title: 'Forms, comments & analytics', href: '/docs/engagement', text: 'Collect submissions, moderate comments, see pageviews and referrers.' },
   { title: 'Webhooks & plugin hooks', href: '/docs/webhooks-hooks', text: 'Notify your apps on change. Validate or transform entries before they save.' },
   { title: 'Backup & restore', href: '/docs/backup', text: 'Export collections, entries and media metadata as JSON, then import them into another workspace.' },
+  { title: 'Content i18n', href: '/docs/i18n', text: 'Locale variants per entry with automatic fallback — read ?locale=en from REST, GraphQL, or any SDK.' },
+  { title: 'Approval workflow & audit log', href: '/docs/workflow-audit', text: 'Hold Editor publishes for Admin approval per collection, with every change recorded.' },
+  { title: 'Granular permissions', href: '/docs/permissions', text: 'Per-role, per-collection, per-field access enforced on REST, GraphQL, batch and populate.' },
 ];
 
 const installCommands = `git clone ${REPO_URL}.git
@@ -97,6 +100,7 @@ export function LandingPage() {
             <div>
               <h2 id="deploy">Run it on your own server</h2>
               <p className="lp-lede">The Go API and React Studio ship together, backed by PostgreSQL. You need Git and Docker with Compose.</p>
+              <p className="lp-lede">Official SDKs: <code>npm install @apex-cms/sdk</code> · <code>pip install apex-cms</code> · <code>composer require apex-cms/sdk</code> · Go module in the repo.</p>
               <div className="lp-actions">
                 <a className="public-button" href="/docs/deployment">Deployment guide <ArrowRight size={18} aria-hidden="true" /></a>
               </div>
