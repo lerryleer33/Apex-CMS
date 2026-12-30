@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { StudioMock } from './StudioMock';
 
 const screens = [
   {
@@ -17,7 +18,6 @@ const screens = [
 
 export function StudioTour() {
   const [active, setActive] = useState(0);
-  const [preload, setPreload] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
 
   function move(event: KeyboardEvent) {
@@ -41,14 +41,12 @@ export function StudioTour() {
             </button>
           ))}
         </div>
-        <div className="lp-tour-stage" role="tabpanel" id="lp-tour-screen" aria-labelledby={`lp-tour-${screens[active].id}`}>
-          {/* The first screen loads as it nears the viewport, then fetches the others so switching is instant. */}
-          {screens.map(({ id, alt }, index) => (
-            <picture key={id} data-active={index === active} aria-hidden={index !== active}>
-              <source media="(max-width: 760px)" srcSet={`/assets/landing/studio-${id}-mobile.webp`} width={780} height={1120} />
-              <img src={`/assets/landing/studio-${id}.webp`} width={1800} height={1125} alt={alt}
-                loading={preload ? 'eager' : 'lazy'} decoding="async" onLoad={() => setPreload(true)} />
-            </picture>
+        <div className="lp-tour-stage" role="tabpanel" id="lp-tour-screen" aria-labelledby={`lp-tour-${screens[active].id}`}
+          aria-label={screens[active].alt}>
+          {screens.map(({ id }, index) => (
+            <div key={id} className="lp-tour-screen" data-active={index === active} aria-hidden={index !== active}>
+              <StudioMock screen={id} />
+            </div>
           ))}
         </div>
       </div>
