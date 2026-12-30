@@ -300,7 +300,7 @@ func addWriteTools(s *sdkmcp.Server, b Backend, id Identity) {
 		Name:        "create_content",
 		Title:       "Create a content item",
 		Description: "Create a new item in a collection. The item starts as a draft unless a status is given, and every update is versioned so it can be restored.",
-		Annotations: &sdkmcp.ToolAnnotations{Title: "Create a content item", IdempotentHint: false},
+		Annotations: &sdkmcp.ToolAnnotations{Title: "Create a content item", DestructiveHint: boolPtr(false), IdempotentHint: false},
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in createContentArgs) (*sdkmcp.CallToolResult, any, error) {
 		if blocked := requireWrite(id, "create content"); blocked != nil {
 			return blocked, nil, nil
@@ -326,7 +326,7 @@ func addWriteTools(s *sdkmcp.Server, b Backend, id Identity) {
 		Name:        "update_content",
 		Title:       "Update a content item",
 		Description: "Change fields of an existing item. Only the fields you pass are touched; the previous version stays in the item's history.",
-		Annotations: &sdkmcp.ToolAnnotations{Title: "Update a content item", IdempotentHint: true},
+		Annotations: &sdkmcp.ToolAnnotations{Title: "Update a content item", DestructiveHint: boolPtr(false), IdempotentHint: true},
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in updateContentArgs) (*sdkmcp.CallToolResult, any, error) {
 		if blocked := requireWrite(id, "update content"); blocked != nil {
 			return blocked, nil, nil
@@ -358,7 +358,7 @@ func addWriteTools(s *sdkmcp.Server, b Backend, id Identity) {
 		Name:        "publish_content",
 		Title:       "Publish or unpublish an item",
 		Description: "Move an item between draft, published and archived. Passing publishAt schedules a draft instead of publishing it now.",
-		Annotations: &sdkmcp.ToolAnnotations{Title: "Publish or unpublish an item", IdempotentHint: true},
+		Annotations: &sdkmcp.ToolAnnotations{Title: "Publish or unpublish an item", DestructiveHint: boolPtr(false), IdempotentHint: true},
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in publishContentArgs) (*sdkmcp.CallToolResult, any, error) {
 		if blocked := requireWrite(id, "publish content"); blocked != nil {
 			return blocked, nil, nil
@@ -405,7 +405,7 @@ func addWriteTools(s *sdkmcp.Server, b Backend, id Identity) {
 		Name:        "optimize_seo",
 		Title:       "Optimise SEO metadata",
 		Description: "Ask the CMS's configured AI provider for a meta title, meta description, focus keyword and JSON-LD for a piece of content. Falls back to a rule-based generator when no provider is configured.",
-		Annotations: &sdkmcp.ToolAnnotations{Title: "Optimise SEO metadata", IdempotentHint: true},
+		Annotations: &sdkmcp.ToolAnnotations{Title: "Optimise SEO metadata", DestructiveHint: boolPtr(false), IdempotentHint: true},
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in optimizeSEOArgs) (*sdkmcp.CallToolResult, any, error) {
 		if blocked := requireWrite(id, "use AI features"); blocked != nil {
 			return blocked, nil, nil
@@ -427,7 +427,7 @@ func addWriteTools(s *sdkmcp.Server, b Backend, id Identity) {
 		Name:        "upload_media",
 		Title:       "Upload media",
 		Description: "Add an image or PDF to the media library from a public URL or base64 bytes, returning its stored URL for use in content fields and markdown. When altText is omitted, the CMS AI provider writes alt text, caption and tags from the title and context. Allowed types: jpg, png, webp, gif, svg, pdf, up to 25 MB.",
-		Annotations: &sdkmcp.ToolAnnotations{Title: "Upload media"},
+		Annotations: &sdkmcp.ToolAnnotations{Title: "Upload media", DestructiveHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in uploadMediaArgs) (*sdkmcp.CallToolResult, any, error) {
 		if blocked := requireWrite(id, "upload media"); blocked != nil {
 			return blocked, nil, nil
@@ -454,7 +454,7 @@ func addWriteTools(s *sdkmcp.Server, b Backend, id Identity) {
 		Name:        "translate_content",
 		Title:       "Translate content fields",
 		Description: "Translate a map of field texts between Indonesian and English with the CMS AI provider, preserving markdown, URLs and code. Returns the same keys translated; apply them with update_content.",
-		Annotations: &sdkmcp.ToolAnnotations{Title: "Translate content fields", IdempotentHint: true},
+		Annotations: &sdkmcp.ToolAnnotations{Title: "Translate content fields", DestructiveHint: boolPtr(false), IdempotentHint: true},
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in translateArgs) (*sdkmcp.CallToolResult, any, error) {
 		if blocked := requireWrite(id, "use AI features"); blocked != nil {
 			return blocked, nil, nil

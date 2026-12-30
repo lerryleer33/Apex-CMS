@@ -27,6 +27,7 @@ import { PublicHeader } from './components/PublicHeader';
 import { PublicPageSkeleton } from './components/PublicPageSkeleton';
 const LandingPage = lazy(() => import('./components/LandingPage').then(m => ({ default: m.LandingPage })));
 const DocsPage = lazy(() => import('./components/DocsPage'));
+const OAuthConsent = lazy(() => import('./components/OAuthConsent'));
 import { ForgotPasswordPage, LoginPage, OAuthCallbackPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './components/AuthPages';
 import { NotFoundPage } from './components/NotFoundPage';
 import { useAuth } from './context/AuthContext';
@@ -85,6 +86,10 @@ export default function App() {
 
   if (authScreen === 'oauth') {
     return <OAuthCallbackPage />;
+  }
+
+  if (authScreen === 'authorize') {
+    return <Suspense fallback={null}><OAuthConsent /></Suspense>;
   }
 
   if (authScreen === 'not-found') {

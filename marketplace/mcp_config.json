@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "apex-cms": {
+      "serverUrl": "https://apexcms.id/api/mcp",
+      "headers": { "x-api-key": "cms_..." }
+    }
+  }
+}

@@ -208,10 +208,19 @@ func main() {
 		}, nil
 	}))
 
+	// OAuth 2.1 authorization server for MCP marketplace clients.
+	r.GET("/.well-known/oauth-authorization-server", deps.OAuthDiscovery)
+	r.GET("/.well-known/oauth-protected-resource", deps.OAuthProtectedResource)
+	r.GET("/.well-known/oauth-protected-resource/api/mcp", deps.OAuthProtectedResource)
+	r.POST("/oauth/register", middleware.AuthAttemptThrottle(20), deps.OAuthRegister)
+	r.POST("/oauth/token", middleware.AuthAttemptThrottle(30), deps.OAuthToken)
+
 	// System & auth.
 	api := r.Group("/api")
 	{
 		api.GET("/health", deps.Health)
+		api.GET("/oauth/authorize-info", deps.OAuthAuthorizeInfo)
+		api.POST("/oauth/authorize", deps.OAuthAuthorizeApprove)
 		authGroup := api.Group("/auth")
 		{
 			authGroup.POST("/register", middleware.AuthAttemptThrottle(20), deps.Register)

@@ -211,6 +211,7 @@ func roleFromKey(role string) Role {
 func APIKeyRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !AuthenticatedByKey(c) {
+			c.Header("WWW-Authenticate", `Bearer resource_metadata="/.well-known/oauth-protected-resource"`)
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"success": false,
 				"error": "This endpoint requires a CMS API key. Create one in the studio's API tab " +

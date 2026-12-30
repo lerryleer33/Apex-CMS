@@ -87,6 +87,7 @@ export type AuthScreen =
   | 'reset'
   | 'verify'
   | 'oauth'
+  | 'authorize'
   | 'studio'
   | 'not-found';
 
@@ -211,7 +212,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const screen = resolveRoute(window.location.pathname, window.location.hash);
     // Gracefully rewrite legacy paths (e.g. /signin -> /login) in the address bar.
     // The OAuth callback keeps its #code=... fragment until the page exchanges it.
-    if (screen !== 'landing' && screen !== 'docs' && screen !== 'not-found' && screen !== 'oauth') {
+    if (screen !== 'landing' && screen !== 'docs' && screen !== 'not-found' && screen !== 'oauth' && screen !== 'authorize') {
       canonicalizeLegacyPath(screen);
     }
     return screen;

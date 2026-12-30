@@ -21,6 +21,7 @@ export const PATHS: Record<AppRoute, string> = {
   // OAuth callback: the provider redirects here, then the SPA exchanges the
   // one-time code in the URL fragment for a session.
   oauth: '/oauth/callback',
+  authorize: '/oauth/authorize',
   studio: '/studio',
   'not-found': '/404'
 };
@@ -73,6 +74,8 @@ export function resolveRoute(pathname: string, hash = ''): AppRoute {
       return 'verify';
     case '/oauth/callback':
       return 'oauth';
+    case '/oauth/authorize':
+      return 'authorize';
     case '/studio':
       return 'studio';
   }
