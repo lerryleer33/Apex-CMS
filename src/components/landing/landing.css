@@ -334,3 +334,20 @@
   .lp-mock-media { grid-template-columns: repeat(2, 1fr); }
   .lp-mock-seo { display: none; }
 }
+
+/* Agent section */
+.lp-eyebrow { letter-spacing: .22em; text-transform: uppercase; font-size: .72rem; font-weight: 700; color: var(--ui-action-text); margin-bottom: .8rem; }
+.lp-agent-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-top: 2.5rem; }
+.lp-agent-card { min-width: 0; display: flex; flex-direction: column; gap: .9rem; padding: clamp(1.4rem, 3vw, 2rem); border: 1px solid var(--public-line); border-radius: 16px; background: linear-gradient(160deg, var(--public-panel), var(--public-bg)); }
+.lp-agent-card h3 { font-size: 1.45rem; letter-spacing: -.02em; }
+.lp-agent-card p { color: var(--public-muted); line-height: 1.6; }
+.lp-agent-card code { color: var(--lp-mint); font-size: .92em; }
+.lp-agent-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: var(--ui-action-wash); color: var(--lp-mint); }
+.lp-steps { display: grid; gap: .45rem; counter-reset: step; color: var(--public-muted); }
+.lp-steps li { display: flex; gap: .65rem; align-items: baseline; }
+.lp-steps li::before { counter-increment: step; content: counter(step); display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--ui-action-wash); color: var(--lp-mint); font-size: .72rem; font-weight: 700; transform: translateY(3px); }
+.lp-cmd { margin-top: auto; padding: .9rem 1rem; border-radius: 10px; background: var(--lp-code); border: 1px solid var(--public-line); overflow-x: auto; }
+.lp-cmd code { font: .8rem/1.55 var(--font-mono); color: var(--lp-code-text); white-space: pre; }
+.lp-agent-card .lp-actions { margin-top: .2rem; }
+@media (max-width: 860px) { .lp-agent-grid { grid-template-columns: 1fr; } }
+.lp-agent-card .public-button.lp-ghost { background: transparent; color: var(--lp-mint); box-shadow: inset 0 0 0 1px var(--lp-field-line); }
