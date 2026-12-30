@@ -1,0 +1,17 @@
+{
+  "name": "apex-cms",
+  "displayName": "Apex CMS",
+  "description": "Read and write content in Apex CMS, a self-hosted headless CMS: collections, entries, media, SEO and AI translation over MCP.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Apex CMS",
+    "url": "https://apexcms.id"
+  },
+  "homepage": "https://apexcms.id",
+  "logo": "logo.png",
+  "suggestedPrompts": [
+    "List my Apex CMS collections",
+    "Draft a blog post in Apex CMS and publish it",
+    "Upload this image to Apex CMS media with alt text"
+  ]
+}

@@ -1,3 +1,8 @@
+---
+name: apex-cms-agent
+description: Read and write content in Apex CMS over MCP and REST — collections, entries, media, SEO, translation, SDKs.
+---
+
 # Apex CMS Agent
 
 Use when working with Apex CMS (Modern-headless-CMS): creating or
