@@ -39,3 +39,8 @@ scope, and per-minute/hour/day rate limits. Keys are stored hashed and
 shown once. Use a **Viewer, collection-scoped** key in frontends and a
 separate **Editor** key for agents/integrations so either can be
 revoked independently. Send as `x-api-key: cms_live_…`.
+
+Granular rules apply on every read/write path: REST list/get, GraphQL
+`content`/`item`, batch delete, the studio-wide `GET /api/content`
+list, and populated relation targets (REST `?populate=` and GraphQL
+subfield expansion).

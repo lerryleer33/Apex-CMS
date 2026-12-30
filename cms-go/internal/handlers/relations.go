@@ -88,14 +88,26 @@ func (d *Deps) populateRelations(c *gin.Context, col *store.CollectionSchema, it
 		if err != nil {
 			continue
 		}
+		targetPerm := d.permissionFor(c, f.Relation.Collection)
 		embed := func(slug string) json.RawMessage {
 			target := found[slug]
 			if target == nil || (publicOnly && target.Status != store.StatusPublished) {
 				return json.RawMessage("null")
 			}
+			if targetPerm != nil && !targetPerm.CanRead {
+				return json.RawMessage("null")
+			}
+			clone := *target
+			clone.Data = map[string]json.RawMessage{}
+			for k, v := range target.Data {
+				clone.Data[k] = v
+			}
+			one := []store.ContentItem{clone}
+			d.filterFields(c, f.Relation.Collection, one)
+			data := one[0].Data
 			raw, _ := json.Marshal(map[string]interface{}{
 				"id": target.ID, "slug": target.Slug, "status": target.Status,
-				"collectionSlug": target.CollectionSlug, "data": target.Data,
+				"collectionSlug": target.CollectionSlug, "data": data,
 			})
 			return raw
 		}

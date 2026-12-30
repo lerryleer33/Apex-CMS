@@ -411,6 +411,96 @@ func argInt(args map[string]any, key string, fallback int) int {
 	return fallback
 }
 
+// expandRelations replaces relation slugs inside data with embedded
+// target items when the selection asks for subfields, e.g.
+// data { author { slug data { name } } }. One bulk query per field.
+func (d *Deps) expandRelations(c *gin.Context, collection string, items []store.ContentItem, children []gqlField) []map[string]any {
+	maps := make([]map[string]any, len(items))
+	for i, item := range items {
+		maps[i] = itemMap(item)
+	}
+	var dataChildren []gqlField
+	for _, child := range children {
+		if child.Name == "data" {
+			dataChildren = child.Children
+		}
+	}
+	if len(dataChildren) == 0 || len(items) == 0 {
+		return maps
+	}
+	col, err := d.Queries.GetCollectionBySlugOrID(c.Request.Context(), collection)
+	if err != nil || col == nil {
+		return maps
+	}
+	publicOnly := !middleware.CanReadUnpublished(c)
+	for _, f := range col.Fields {
+		if f.Type != store.FieldRelation || f.Relation == nil {
+			continue
+		}
+		wanted := false
+		for _, child := range dataChildren {
+			if child.Name == f.Key && len(child.Children) > 0 {
+				wanted = true
+			}
+		}
+		if !wanted {
+			continue
+		}
+		slugSet := map[string]bool{}
+		var slugs []string
+		for _, item := range items {
+			for _, slug := range relationSlugs(item.Data[f.Key], f.Relation.Many) {
+				if !slugSet[slug] {
+					slugSet[slug] = true
+					slugs = append(slugs, slug)
+				}
+			}
+		}
+		if len(slugs) == 0 {
+			continue
+		}
+		found, err := d.Queries.GetContentBySlugs(c.Request.Context(), f.Relation.Collection, slugs)
+		if err != nil {
+			continue
+		}
+		targetPerm := d.permissionFor(c, f.Relation.Collection)
+		embed := func(slug string) any {
+			target := found[slug]
+			if target == nil || (publicOnly && target.Status != store.StatusPublished) {
+				return nil
+			}
+			if targetPerm != nil && !targetPerm.CanRead {
+				return nil
+			}
+			clone := *target
+			clone.Data = map[string]json.RawMessage{}
+			for k, v := range target.Data {
+				clone.Data[k] = v
+			}
+			one := []store.ContentItem{clone}
+			d.filterFields(c, f.Relation.Collection, one)
+			return itemMap(one[0])
+		}
+		for i, item := range items {
+			values := relationSlugs(item.Data[f.Key], f.Relation.Many)
+			dataMap, _ := maps[i]["data"].(map[string]any)
+			if dataMap == nil {
+				continue
+			}
+			if f.Relation.Many {
+				parts := make([]any, 0, len(values))
+				for _, slug := range values {
+					parts = append(parts, embed(slug))
+				}
+				dataMap[f.Key] = parts
+			} else if len(values) == 1 {
+				dataMap[f.Key] = embed(values[0])
+			}
+		}
+	}
+	return maps
+}
+
 // GraphQL mirrors POST /api/graphql {query, variables}. Visibility
 // follows the REST rules: anonymous and Viewer identities only ever see
 // published content, whatever status argument they pass.
@@ -487,15 +577,21 @@ func (d *Deps) GraphQL(c *gin.Context) {
 			if offset < 0 {
 				offset = 0
 			}
+			if perm := d.permissionFor(c, collection); perm != nil && !perm.CanRead {
+				errs = append(errs, gin.H{"message": "Your role may not read content in " + collection + ".", "path": []string{field.Alias}})
+				data[field.Alias] = nil
+				continue
+			}
 			items, _, err := d.Queries.ListContentPage(ctx, collection, status, argString(field.Args, "search"), "", true, limit, offset)
 			if err != nil {
 				errs = append(errs, gin.H{"message": err.Error(), "path": []string{field.Alias}})
 				data[field.Alias] = nil
 				continue
 			}
+			d.filterFields(c, collection, items)
 			list := []any{}
-			for _, item := range items {
-				list = append(list, itemMap(item))
+			for _, m := range d.expandRelations(c, collection, items, field.Children) {
+				list = append(list, m)
 			}
 			data[field.Alias] = project(list, field.Children)
 
@@ -507,12 +603,19 @@ func (d *Deps) GraphQL(c *gin.Context) {
 				data[field.Alias] = nil
 				continue
 			}
+			if perm := d.permissionFor(c, collection); perm != nil && !perm.CanRead {
+				errs = append(errs, gin.H{"message": "Your role may not read content in " + collection + ".", "path": []string{field.Alias}})
+				data[field.Alias] = nil
+				continue
+			}
 			item, err := d.Queries.GetContent(ctx, collection, slug)
 			if err != nil || item == nil || (publicReader && item.Status != store.StatusPublished) {
 				data[field.Alias] = nil
 				continue
 			}
-			data[field.Alias] = project(itemMap(*item), field.Children)
+			one := []store.ContentItem{*item}
+			d.filterFields(c, collection, one)
+			data[field.Alias] = project(d.expandRelations(c, collection, one, field.Children)[0], field.Children)
 
 		default:
 			errs = append(errs, gin.H{

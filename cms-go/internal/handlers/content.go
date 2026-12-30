@@ -175,6 +175,10 @@ func (d *Deps) CreateContent(c *gin.Context) {
 			return
 		}
 		body.Data = hooked
+		if err := d.checkRelations(c, col, body.Data); err != nil {
+			fail(c, http.StatusUnprocessableEntity, "hook output failed validation: "+err.Error())
+			return
+		}
 		if err := validateContentData(col, body.Data, body.Status == store.StatusPublished); err != nil {
 			fail(c, http.StatusUnprocessableEntity, "hook output failed validation: "+err.Error())
 			return
@@ -334,6 +338,10 @@ func (d *Deps) UpdateContent(c *gin.Context) {
 			return
 		}
 		if col, cerr := d.Queries.GetCollectionBySlugOrID(c.Request.Context(), cur.CollectionSlug); cerr == nil {
+			if err := d.checkRelations(c, col, hooked); err != nil {
+				fail(c, http.StatusUnprocessableEntity, "hook output failed validation: "+err.Error())
+				return
+			}
 			if err := validateContentData(col, hooked, effectiveStatus == store.StatusPublished); err != nil {
 				fail(c, http.StatusUnprocessableEntity, "hook output failed validation: "+err.Error())
 				return
@@ -644,7 +652,26 @@ func (d *Deps) BatchDelete(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "At most 500 items per batch.")
 		return
 	}
-	deletedItems, err := d.Queries.SoftDeleteContentBatch(c.Request.Context(), body.IDs, middleware.UserName(c))
+	// Granular rules: only delete items whose collection allows it.
+	existing, _ := d.Queries.GetContentByIDs(c.Request.Context(), body.IDs)
+	permCache := map[string]bool{}
+	allowedIDs := make([]string, 0, len(body.IDs))
+	for _, id := range body.IDs {
+		item := existing[id]
+		if item == nil {
+			continue
+		}
+		allowed, seen := permCache[item.CollectionSlug]
+		if !seen {
+			perm := d.permissionFor(c, item.CollectionSlug)
+			allowed = perm == nil || perm.CanDelete
+			permCache[item.CollectionSlug] = allowed
+		}
+		if allowed {
+			allowedIDs = append(allowedIDs, id)
+		}
+	}
+	deletedItems, err := d.Queries.SoftDeleteContentBatch(c.Request.Context(), allowedIDs, middleware.UserName(c))
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
@@ -703,6 +730,35 @@ func (d *Deps) ListAllContentItems(c *gin.Context) {
 			}
 		}
 		items = published
+	}
+	// Granular rules per collection: hide unreadable, strip fields.
+	permCache := map[string]*store.RolePermission{}
+	visible := make([]store.ContentItem, 0, len(items))
+	for _, item := range items {
+		perm, seen := permCache[item.CollectionSlug]
+		if !seen {
+			perm = d.permissionFor(c, item.CollectionSlug)
+			permCache[item.CollectionSlug] = perm
+		}
+		if perm != nil && !perm.CanRead {
+			continue
+		}
+		visible = append(visible, item)
+	}
+	items = visible
+	byCollection := map[string][]int{}
+	for i, item := range items {
+		byCollection[item.CollectionSlug] = append(byCollection[item.CollectionSlug], i)
+	}
+	for collection, idxs := range byCollection {
+		group := make([]store.ContentItem, len(idxs))
+		for j, idx := range idxs {
+			group[j] = items[idx]
+		}
+		d.filterFields(c, collection, group)
+		for j, idx := range idxs {
+			items[idx] = group[j]
+		}
 	}
 	if items == nil {
 		items = []store.ContentItem{}

@@ -18,3 +18,8 @@ not. Max 20 root fields, `limit` clamped 1–200.
 
 API keys restricted to specific collections cannot use GraphQL; use an
 unrestricted Viewer key or REST.
+
+Relation fields expand when you select subfields, e.g.
+`data { author { slug data { name } } }` embeds the target item
+(published only for public readers; granular permissions apply to the
+target too). Without subfields the relation stays a slug (or slug list).
